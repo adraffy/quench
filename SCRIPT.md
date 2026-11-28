@@ -1,0 +1,90 @@
+# Script mode — implementation sketch
+
+Milestones 6 + 7 of [PLAN.md](PLAN.md): `quench deploy/foo.ts` runs a TypeScript deployment script, shows the plan, and executes it with browser-signed transactions. Picker mode stays as is; script mode reuses its pieces (artifacts, store, prepare/finalize, verification, wallet, profiles, anvil).
+
+## User journey
+
+```sh
+quench new deploy/ens.ts          # scaffold a script + editor types (once)
+quench deploy/ens.ts --dry        # simulate, print the plan, exit (CI-friendly; --json for JSON)
+quench deploy/ens.ts              # simulate, open the browser: review the plan, Execute, sign each step
+```
+
+1. **Build + typegen.** `forge build`, then `.quench/` gets fresh types for this project's contracts and recorded labels.
+2. **Precheck.** Run the script against a **simulation** (an anvil fork of the target chain). Version errors, reverts and script exceptions are printed and quench exits non-zero; the browser never opens.
+3. **Review.** The page shows the plan: each step, decoded args, dependencies (`← #2`), predicted addresses, gas, cost. When a wallet connects, the plan is re-simulated with that sender.
+4. **Execute.** One click. The script runs again for real; each transaction step waits for the wallet to sign it, then for its receipt. Deployments are recorded as they confirm.
+5. **Verify** what was ticked.
+
+## The script
+
+```ts
+// deploy/ens.ts
+import { script } from "quench";
+
+export default script(async ({ deploy, use, at, env, wallet, log }) => {
+	const owner = env.OWNER ?? wallet.address;
+	const registry = await deploy("ENSRegistry", []);
+	const resolver = await deploy("PublicResolver", [registry.address, owner], { version: 2 });
+	await registry.setResolver(ZERO_HASH, resolver.address); // transaction step
+	log("resolver at", resolver.address, "name", await resolver.name(node)); // read, no step
+});
+```
+
+API as in PLAN.md: `deploy`, `use`, `at`, typed handles (`handle.fn(...)`, `handle.with({ value, gas })`), low-level `send` / `read`, plus `env`, `wallet` (`address`, `chainId`), `chain`, and `log` (shown in the plan and terminal).
+
+### How `import "quench"` works
+
+The script lives in the user's project, which doesn't depend on quench (it's installed globally).
+
+- **At runtime** quench registers `"quench"` as a Bun virtual module (`plugin({ setup(b) { b.module("quench", …) } })`) before importing the script, so the import resolves to quench's own script runtime. Nothing to install. (Checked: a plain `onResolve` hook doesn't catch bare imports from files outside the package; the virtual module does.)
+- **In the editor** types come from `.quench/quench.d.ts`, generated from the artifacts. `quench new` (or `quench types`) adds a small `tsconfig.json` mapping `"quench"` to it, only if the project has none (otherwise it prints the two lines to add). The generated types are self-contained (no viem), so they work without `node_modules`.
+
+### Typegen
+
+From each artifact's ABI:
+
+- `deploy<"Token">(name, args: [name: string, symbol: string, decimals: Uint, supply: Uint, holder: Address], opts?)` → `Handle<"Token">`
+- handle methods per function; `view`/`pure` return decoded outputs (`bigint` for ints, objects for named tuples); others return a `Receipt`. Overloads by signature: `handle["setAddr(bytes32,uint256,bytes)"]`.
+- `use<"USDC">()` typed from recorded labels (all chains in `deployments/`), mapping each label to its artifact.
+- Solidity → TS: `uintN`/`intN` → `bigint | number | string` in (`bigint` out), `address` → `` `0x${string}` ``, `bytes*` → hex string, `bool`, `string`, arrays, tuples → named objects.
+
+## Engine
+
+One script function, run against a **backend**:
+
+| | Simulation | Live |
+|---|---|---|
+| chain | anvil fork of the target (fork of the throwaway anvil with `--anvil`) | the real chain |
+| sender | `--from`, else the connected wallet, else the last deployer on record, else a funded placeholder | the connected wallet |
+| transactions | sent on the fork as the sender (`anvil_impersonateAccount`), mined instantly | the browser signs each; quench waits for the receipt |
+| records | in-memory overlay on the store (later `use()`s see them) | written to `deployments/` as each confirms |
+| reads | the fork | the real chain |
+
+- **Steps.** Every `deploy` (new or reused), `use`, `at`, transaction call and `log` becomes a step: kind, label/version, target, calldata, value, result address, gas used, decoded args.
+- **Version resolution** for `deploy` exactly as PLAN.md: no record → deploy; same code + args → reuse; different → error with the diff; must increase.
+- **Dependencies.** Any arg (recursively, into tuples/arrays) or target equal to an address from an earlier step gets a `← #n` link.
+- **Divergence check.** The live run compares each step with the plan (kind, target, calldata, value). A mismatch stops the run before signing anything else.
+- **Cost.** `gasUsed` from the simulation × current fees; total at the top. USD as in picker mode.
+- The script runs at least twice (simulation, then live). Side effects in it (`fetch`, files) happen each time; documented.
+
+## Server + UI
+
+- `GET /api/plan` → steps, errors, logs, totals, simulation sender; `POST /api/plan/simulate` re-simulates with the connected wallet.
+- `POST /api/run` starts the live run; `GET /api/run` (polled ~1s) returns progress and the **step waiting for a signature** (`{to, data, value}`); the page sends it through the wallet and `POST /api/run/signed` with the hash.
+- **Script view** replaces the contract picker: plan table (step, action, address, gas, cost), rows expand to decoded args and dependencies; version errors inline with the fix; logs; "Execute" (red on mainnet); live progress per step (waiting for signature / pending / confirmed / reused); verify checkboxes as in picker mode.
+- `--anvil` works the same (built-in wallet signs each step).
+
+## Phases
+
+1. **Engine + `--dry`.** Script loading (Bun plugin), `quench` runtime module, ctx API, simulation backend (anvil fork + impersonation), version resolution, dependencies, plan table / JSON, precheck errors. Testable headless against the example project.
+2. **Typegen + `quench new`.** `.quench/quench.d.ts`, tsconfig mapping, a starter script for the example project; typecheck test.
+3. **Live run + plan UI.** Run API, signing loop, divergence check, records, script view in the page, verification.
+
+Each phase ends usable: phase 1 already gives `--dry` plans in CI.
+
+## Decisions
+
+- **`import { script } from "quench"`** resolved by quench at runtime, typed via `.quench/` + a tsconfig path; quench only creates `tsconfig.json` if there isn't one.
+- **One Execute click, then one wallet prompt per transaction** (EIP-5792 batching later, per PLAN.md).
+- **Simulation sender** when nothing better is known: a funded placeholder; access-controlled calls may then revert in `--dry`, which the plan says.

@@ -77,6 +77,17 @@ export function installedVersion(globalDir: string): string | undefined {
 	return m?.[1] ?? m?.[2];
 }
 
+/** Run `bun <args>` against the global install in `bunInstall`; true if it succeeded. */
+async function bunGlobal(bunInstall: string, args: string[]) {
+	console.log(c.gray(`  running   bun ${args.join(" ")}`));
+	const proc = Bun.spawn([process.execPath, ...args], {
+		stdout: "inherit",
+		stderr: "inherit",
+		env: { ...process.env, BUN_INSTALL: bunInstall },
+	});
+	return (await proc.exited) === 0;
+}
+
 export async function upgrade() {
 	const how = detectInstall();
 	if (how.kind === "checkout") {
@@ -90,27 +101,37 @@ export async function upgrade() {
 		);
 	}
 	let target = upgradeSpec(how.spec);
+	let want: string | undefined; // the commit we expect to end up on (GitHub installs)
 	const before = installedVersion(how.globalDir);
 	const repo = githubRepo(how.spec);
 	if (repo) {
-		const sha = await latestCommit(repo);
-		if (before && sha.startsWith(before)) {
+		want = await latestCommit(repo);
+		if (before && want.startsWith(before)) {
 			console.log(c.green(`  already up to date (${before})`));
 			return;
 		}
-		target = `${PKG}@github:${repo}#${sha.slice(0, 7)}`;
+		target = `${PKG}@github:${repo}#${want.slice(0, 7)}`;
 	}
 	// <BUN_INSTALL>/install/global → reinstall into the same place, whatever $BUN_INSTALL says now
 	const bunInstall = dirname(dirname(how.globalDir));
 	console.log(c.gray(`  current   ${before ?? "unknown"}`));
-	console.log(c.gray(`  running   bun add -g ${target}`));
-	const proc = Bun.spawn([process.execPath, "add", "-g", target], {
-		stdout: "inherit",
-		stderr: "inherit",
-		env: { ...process.env, BUN_INSTALL: bunInstall },
-	});
-	if ((await proc.exited) !== 0) throw new QuenchError("upgrade failed (see bun's output above)");
-	const after = installedVersion(how.globalDir);
+	if (!(await bunGlobal(bunInstall, ["add", "-g", target]))) throw new QuenchError("upgrade failed (see bun's output above)");
+
+	let after = installedVersion(how.globalDir);
+	const stale = want ? !after || !want.startsWith(after) : after === before;
+	if (stale) {
+		// bun can keep the old commit (its lockfile wins); removing first forces a fresh install.
+		// Only done after a successful add, so a network failure never leaves quench uninstalled.
+		console.log(c.yellow(`  bun kept ${after ?? "the old version"}; removing and reinstalling`));
+		await bunGlobal(bunInstall, ["remove", "-g", PKG]);
+		if (!(await bunGlobal(bunInstall, ["add", "-g", target]))) {
+			throw new QuenchError(`reinstall failed; run: bun add -g ${repo ? `github:${repo}` : PKG}`);
+		}
+		after = installedVersion(how.globalDir);
+	}
+	if (want && (!after || !want.startsWith(after))) {
+		throw new QuenchError(`still on ${after ?? "an unknown version"} instead of ${want.slice(0, 7)}; run: bun remove -g ${PKG} && bun add -g github:${repo}`);
+	}
 	console.log(after && after === before ? c.green(`  already up to date (${after})`) : c.green(`  upgraded ${before ?? "?"} → ${after ?? "?"}`));
 	console.log(c.gray("  restart quench to use the new version"));
 }
