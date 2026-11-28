@@ -11,6 +11,7 @@ import { finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { QuenchError } from "./errors.ts";
 import { ethUsd } from "./price.ts";
+import { buildUiCss } from "./ui-css.ts";
 import { run } from "./project.ts";
 import { toJSON } from "./json.ts";
 import type { StoredDeployment } from "./store.ts";
@@ -112,22 +113,22 @@ const DEV_RPC_METHODS = new Set([
 
 type Bundle = { js: string; css: string };
 let bundle: Promise<Bundle> | undefined;
-/** The browser UI (React + Tailwind), bundled from ui/main.tsx on first use. No build step. */
+/** The browser UI: React bundled by Bun, Tailwind CSS compiled from ui/ sources. No build step. */
 export function uiBundle(): Promise<Bundle> {
 	bundle ??= (async () => {
-		const { default: tailwind } = await import("bun-plugin-tailwind");
-		const res = await Bun.build({
-			entrypoints: [join(UI_DIR, "main.tsx")],
-			target: "browser",
-			minify: true,
-			plugins: [tailwind],
-			tsconfig: join(UI_DIR, "..", "tsconfig.json"),
-			define: { "process.env.NODE_ENV": JSON.stringify("production") },
-		} as Parameters<typeof Bun.build>[0]);
+		const [res, css] = await Promise.all([
+			Bun.build({
+				entrypoints: [join(UI_DIR, "main.tsx")],
+				target: "browser",
+				minify: true,
+				tsconfig: join(UI_DIR, "..", "tsconfig.json"),
+				define: { "process.env.NODE_ENV": JSON.stringify("production") },
+			} as Parameters<typeof Bun.build>[0]),
+			buildUiCss(UI_DIR),
+		]);
 		if (!res.success) throw new AggregateError(res.logs, "UI bundle failed");
 		const js = res.outputs.find((o) => o.kind === "entry-point");
-		const css = res.outputs.find((o) => o.path.endsWith(".css"));
-		return { js: await js!.text(), css: css ? await css.text() : "" };
+		return { js: await js!.text(), css };
 	})();
 	bundle.catch(() => (bundle = undefined));
 	return bundle;

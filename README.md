@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="ui/icon.svg" width="128" height="128" alt="quench icon">
+</p>
+
 # quench
 
 Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run one command in a forge repo, open the URL, connect a wallet, pick a contract, fill in its constructor, deploy.

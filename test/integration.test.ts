@@ -74,7 +74,10 @@ describe("server", () => {
 		expect(await page.text()).toContain('src="/main.js"');
 		const css = await fetch(base + "/main.css");
 		expect(css.status).toBe(200);
-		expect(await css.text()).toContain("--primary");
+		const cssText = await css.text();
+		expect(cssText).toContain("--primary");
+		// utility classes must be generated (they were missing for global installs under ~/.bun)
+		for (const cls of [".flex{", ".grid{", ".rounded-md{", ".animate-spin{"]) expect(cssText).toContain(cls);
 		const js = await fetch(base + "/main.js");
 		expect(js.status).toBe(200);
 		expect(js.headers.get("content-type")).toContain("javascript");
