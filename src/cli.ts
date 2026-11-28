@@ -177,7 +177,7 @@ async function main() {
 		else if (!values["no-build"]) process.stdout.write("\n");
 	});
 
-	const row = (k: string, v: string) => console.log(`  ${c.gray(k.padEnd(9))} ${v}`);
+	const row = (k: string, v: string) => console.log(`  ${c.gray(k.padStart(9))}  ${v}`);
 	const { chain } = ctx.chain;
 	const deployable = ctx.contracts.filter((x) => x.deployable && x.category === "src").length;
 	const b = ctx.project.build;
@@ -222,7 +222,7 @@ async function main() {
 	if (!ctx.chain.create2) row("warning", c.yellow("no CREATE2 factory on this chain; only CREATE is available"));
 	if (server.resumed) row("pending", c.yellow(`finishing ${server.resumed} deployment${server.resumed === 1 ? "" : "s"} sent before quench last stopped`));
 	console.log();
-	for (const url of server.urls) console.log(`  ${c.bold("quench →")} ${c.cyan(c.underline(url))}`);
+	for (const url of server.urls) console.log(`  ${c.bold("quench →".padStart(9))}  ${c.cyan(c.underline(url))}`);
 	console.log();
 	if (!isLoopback(host ?? "127.0.0.1")) {
 		console.log(c.yellow(`  listening on ${host}: anyone who can reach this port and has the URL (with its token) can use it`));

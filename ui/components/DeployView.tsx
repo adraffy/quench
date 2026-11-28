@@ -321,6 +321,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 }) {
 	const { session } = useApp();
 	const sym = session.chain.nativeCurrency.symbol;
+	const argErrorPaths = (contract.ctor?.inputs ?? []).map((x, i) => x.name || `arg${i}`);
 	const usd = price && "usd" in price ? price.usd : undefined;
 
 	if (phase.kind === "done") {
@@ -331,9 +332,9 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> deployed
 				</div>
 				<Block icon={<MapPin />} label="Deployed address"><Hex value={r.address} nowrap className="text-success" /></Block>
-				<Row label="Transaction"><Hex value={r.transactionHash} kind="tx" short /></Row>
-				<Row label="Record">{r.ephemeral ? <span className="text-muted-foreground" title={r.file}>temp (anvil)</span> : <span className="font-mono text-xs">{r.file}</span>}</Row>
-				{!session.anvil && <Row label="Verify"><VerifyStatus d={r} /></Row>}
+				<Row wide label="Transaction"><Hex value={r.transactionHash} kind="tx" short /></Row>
+				<Row wide label="Record">{r.ephemeral ? <span className="text-muted-foreground" title={r.file}>temp (anvil)</span> : <span className="font-mono text-xs">{r.file}</span>}</Row>
+				{!session.anvil && <Row wide label="Verify"><VerifyStatus d={r} /></Row>}
 			</div>
 		);
 	}
@@ -352,8 +353,11 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 		return <p className="text-sm text-muted-foreground">{noWallet ? "Connect a wallet to preview a CREATE deployment." : previewing ? "Simulating…" : "—"}</p>;
 	}
 
-	const unplaced = p.errors.filter((e) => !e.path);
-	const placed = p.errors.filter((e) => e.path);
+	// errors on constructor fields show under the field; others (salt, method, version, value) can be
+	// out of sight (e.g. in the collapsed Advanced section), so show their messages here
+	const argPaths = new Set(argErrorPaths);
+	const unplaced = p.errors.filter((e) => !e.path || !argPaths.has(e.path.split(/[.[]/)[0]!));
+	const placed = p.errors.filter((e) => e.path && argPaths.has(e.path.split(/[.[]/)[0]!));
 	const f = p.fees;
 	return (
 		<div className="grid gap-2.5">
@@ -487,14 +491,15 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 				<span className="flex items-center gap-2 font-medium text-primary">
 					<Loader2 className="size-4 animate-spin" /> Waiting for confirmation…
 				</span>
-				<span className="inline-flex items-center text-muted-foreground">
-					tx{" "}
+				{/* hash centered under the title; "tx" and the copy button hang on either side */}
+				<span className="grid h-6 w-full grid-cols-[1fr_auto_1fr] items-center gap-1 text-xs leading-none text-muted-foreground">
+					<span className="justify-self-end">tx</span>
 					{href ? (
-						<a className="ml-1 font-mono text-xs underline-offset-2 hover:underline" href={href} target="_blank" rel="noreferrer">{shortAddr(phase.hash)}</a>
+						<a className="font-mono underline-offset-2 hover:underline" href={href} target="_blank" rel="noreferrer">{shortAddr(phase.hash)}</a>
 					) : (
-						<span className="ml-1 font-mono text-xs">{shortAddr(phase.hash)}</span>
+						<span className="font-mono">{shortAddr(phase.hash)}</span>
 					)}
-					<CopyButton text={phase.hash} />
+					<CopyButton text={phase.hash} className="justify-self-start" />
 				</span>
 			</div>
 		);

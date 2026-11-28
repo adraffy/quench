@@ -57,9 +57,9 @@ export function Hint({ children, tip }: { children: React.ReactNode; tip: React.
 	);
 }
 
-export function Row({ label, children, className }: { label: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Row({ label, children, className, wide = false }: { label: React.ReactNode; children: React.ReactNode; className?: string; wide?: boolean }) {
 	return (
-		<div className={cn("grid grid-cols-[6.5rem_1fr] items-baseline gap-3 text-sm", className)}>
+		<div className={cn("grid items-baseline gap-3 text-sm", wide ? "grid-cols-[5.5rem_1fr]" : "grid-cols-[4.25rem_1fr]", className)}>
 			<span className="flex items-center justify-end gap-1 text-right text-muted-foreground [&_svg]:size-3.5">{label}</span>
 			<span className="min-w-0">{children}</span>
 		</div>

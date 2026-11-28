@@ -27,7 +27,7 @@ test("a .ts argument is a script; a missing one is a clear error", () => {
 test("script options without a script are an error", () => {
 	const r = quench("--dry");
 	expect(r.code).toBe(1);
-	expect(r.err).toContain("--dry, --json and --from are for scripts");
+	expect(r.err).toContain("--dry, --json, --from and --set are for scripts");
 });
 
 test("unknown options point at --help", () => {
