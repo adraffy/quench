@@ -10,6 +10,8 @@ import { finalize, prepare } from "./deploy.ts";
 import { QuenchError } from "./errors.ts";
 import { toJSON } from "./json.ts";
 import type { StoredDeployment } from "./store.ts";
+import type { Verifier, VerifyJob } from "./verify.ts";
+import { runVerify, verifierAvailability, verifyArgs, VERIFIERS } from "./verify.ts";
 
 const UI_DIR = join(import.meta.dir, "..", "ui");
 const PREPARED_TTL = 60 * 60_000;
@@ -49,6 +51,8 @@ function summarize(r: StoredDeployment) {
 		transactionHash: r.transactionHash,
 		verified: r.verified,
 		file: r.file,
+		readonly: r.readonly,
+		ephemeral: r.ephemeral,
 	};
 }
 
@@ -80,6 +84,20 @@ export function candidates(ctx: Context, type: string) {
 
 const STATIC = new Set(["index.html", "styles.css"]);
 
+const DEV_RPC_METHODS = new Set([
+	"eth_chainId",
+	"eth_sendTransaction",
+	"eth_getTransactionReceipt",
+	"eth_getTransactionByHash",
+	"eth_blockNumber",
+	"eth_getBalance",
+	"eth_getCode",
+	"eth_call",
+	"eth_estimateGas",
+	"eth_gasPrice",
+	"eth_maxPriorityFeePerGas",
+]);
+
 let bundle: Promise<string> | undefined;
 /** The browser UI, bundled from ui/main.ts on first use (Bun's bundler; no build step). */
 export function uiBundle(): Promise<string> {
@@ -101,7 +119,36 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const loopback = isLoopback(hostname);
 	const token = opts.token ?? Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
 	const prepared = new Map<string, Prepared>();
+	const jobs = new Map<string, VerifyJob>();
 	let port = 0;
+
+	const verifiers = () => {
+		if (ctx.anvil) return Object.fromEntries(VERIFIERS.map((v) => [v, "not available on a local anvil chain"])) as Record<Verifier, string>;
+		return verifierAvailability(ctx.project.config);
+	};
+
+	const startVerify = (label: string, version: number, verifier: Verifier): VerifyJob => {
+		const key = `${label}@${version}:${verifier}`;
+		const existing = jobs.get(key);
+		if (existing?.status === "running") return existing;
+		const r = ctx.store.get(label, version)!;
+		const job: VerifyJob = { label, version, verifier, status: "running", output: "", startedAt: Date.now() };
+		jobs.set(key, job);
+		void runVerify(ctx.project.root, verifyArgs(ctx.project.root, ctx.chain.chain.id, r, verifier))
+			.then(({ ok, output }) => {
+				job.output = output.slice(-4000);
+				job.status = ok ? "verified" : "failed";
+				if (ok) {
+					const cur = ctx.store.get(label, version);
+					if (cur && !cur.readonly) ctx.store.update(label, version, { verified: { ...cur.verified, [verifier]: true } });
+				}
+			})
+			.catch((err) => {
+				job.output = String((err as Error).message);
+				job.status = "failed";
+			});
+		return job;
+	};
 
 	const gc = () => {
 		const now = Date.now();
@@ -124,6 +171,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				rpc: { url: redact(ctx.chain.rpcUrl), source: ctx.chain.rpcSource },
 				create2: ctx.chain.create2,
 				factory: CREATE2_FACTORY,
+				verifiers: verifiers(),
+				anvil: ctx.anvil ? { fork: ctx.anvil.fork, forkBlock: ctx.anvil.forkBlock, spawned: ctx.anvil.spawned, accounts: ctx.anvil.accounts } : null,
 			});
 		}
 		if (method === "GET" && path === "/api/contracts") {
@@ -134,6 +183,45 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (method === "GET" && path === "/api/deployments") {
 			ctx.store.reload();
 			return json(ctx.store.all().map(summarize));
+		}
+		if (method === "GET" && path === "/api/verify") {
+			return json([...jobs.values()]);
+		}
+		if (method === "POST" && path === "/api/verify") {
+			let body: { label?: string; version?: number; verifier?: string };
+			try {
+				body = await req.json();
+			} catch {
+				return fail(400, "invalid JSON");
+			}
+			const verifier = body.verifier as Verifier;
+			if (!VERIFIERS.includes(verifier)) return fail(400, `verifier must be one of ${VERIFIERS.join(", ")}`);
+			const why = verifiers()[verifier];
+			if (why) return fail(400, why);
+			const r = typeof body.label === "string" && typeof body.version === "number" ? ctx.store.get(body.label, body.version) : undefined;
+			if (!r) return fail(404, "no such deployment");
+			return json(startVerify(r.label, r.version, verifier));
+		}
+		if (method === "POST" && path === "/api/dev/rpc") {
+			// The built-in anvil wallet: forwards to quench's own anvil, whose accounts are unlocked.
+			if (!ctx.anvil) return fail(404, "only available on anvil");
+			let body: { method?: string; params?: unknown[] };
+			try {
+				body = await req.json();
+			} catch {
+				return fail(400, "invalid JSON");
+			}
+			if (!body.method || !DEV_RPC_METHODS.has(body.method)) return fail(400, `method not allowed: ${body.method}`);
+			if (body.method === "eth_sendTransaction") {
+				const from = String((body.params?.[0] as { from?: string })?.from ?? "").toLowerCase();
+				if (!ctx.anvil.accounts.some((a) => a.toLowerCase() === from)) return fail(400, "from must be an anvil account");
+			}
+			try {
+				return json({ result: await ctx.chain.client.request({ method: body.method, params: body.params ?? [] } as never) });
+			} catch (err) {
+				const e = err as { code?: number; shortMessage?: string; message?: string };
+				return json({ error: { code: e.code ?? -32000, message: e.shortMessage ?? e.message ?? String(err) } });
+			}
 		}
 		if (method === "GET" && path === "/api/code") {
 			const address = new URL(req.url).searchParams.get("address") ?? "";

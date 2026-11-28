@@ -52,6 +52,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await app?.server.stop();
+	app?.ctx.cleanup();
 	anvil?.stop();
 	project?.cleanup();
 });
@@ -84,10 +85,19 @@ describe("server", () => {
 		expect((await api("/api/code?address=0x4e59b44847b379578588920cA78FbF26c0B4956C")).data.contract).toBe(true);
 	});
 
-	test("session", async () => {
+	test("session: an --rpc pointing at anvil is detected via anvil_nodeInfo", async () => {
 		const { data } = await api("/api/session");
 		expect(data.chain.id).toBe(31337);
 		expect(data.create2).toBe(true);
+		expect(data.anvil.fork).toBeNull();
+		expect(data.anvil.spawned).toBe(false);
+		expect(data.anvil.accounts[0]).toBe(ALICE);
+		expect(data.chain.explorer).toBeNull();
+		expect(data.verifiers.sourcify).toMatch(/anvil/);
+	});
+
+	test("records on anvil go to a temp folder, not deployments/", () => {
+		expect(app.ctx.store.dir.startsWith(project.dir)).toBe(false);
 	});
 
 	test("contracts: deployable, categories, ctor", async () => {
@@ -115,7 +125,7 @@ describe("deploy flow", () => {
 		expect(prep.label).toBe("A");
 		expect(prep.version).toBe(1);
 		expect(record.address).toBe(prep.predictedAddress);
-		const file = join(project.dir, "deployments", "31337", "A", "v1.json");
+		const file = join(app.ctx.store.dir, "A", "v1.json");
 		expect(existsSync(file)).toBe(true);
 		const saved = JSON.parse(readFileSync(file, "utf8"));
 		expect(saved.artifact).toBe("src/Fixtures.sol:A");
@@ -195,7 +205,7 @@ describe("deploy flow", () => {
 		const hash = await send({ to: ALICE, data: "0x", value: 0n });
 		const res = await api("/api/submitted", { prepareId: prep.data.prepareId, txHash: hash });
 		expect(res.status).toBe(409);
-		expect(existsSync(join(project.dir, "deployments", "31337", "Fake"))).toBe(false);
+		expect(existsSync(join(app.ctx.store.dir, "Fake"))).toBe(false);
 	});
 });
 

@@ -11,7 +11,12 @@ export type Provider = {
 };
 
 export type WalletInfo = { uuid: string; name: string; icon: string; rdns: string };
-export type WalletEntry = { info: WalletInfo; provider: Provider };
+export type WalletEntry = {
+	info: WalletInfo;
+	provider: Provider;
+	/** quench's built-in anvil wallet: pick among anvil's unlocked accounts. */
+	dev?: { accounts: Address[]; select(a: Address): void };
+};
 
 type State = {
 	wallets: WalletEntry[];
@@ -33,14 +38,14 @@ export function setCodeCheck(fn: (a: Address) => Promise<boolean>) {
 	checkCode = fn;
 }
 
-export function discover() {
+export function discover({ reconnect = true } = {}) {
 	window.addEventListener("eip6963:announceProvider", ((e: CustomEvent<WalletEntry>) => {
 		const entry = e.detail;
 		if (!entry?.info?.uuid || wallet.wallets.some((w) => w.info.uuid === entry.info.uuid)) return;
 		wallet.wallets.push(entry);
 		emit();
 		// reconnect silently to the last wallet used
-		if (!wallet.current && store.get<string>("wallet") === entry.info.rdns) void connect(entry, { silent: true });
+		if (reconnect && !wallet.current && store.get<string>("wallet") === entry.info.rdns) void connect(entry, { silent: true });
 	}) as EventListener);
 	window.dispatchEvent(new Event("eip6963:requestProvider"));
 	// legacy injected provider, if nothing announces itself
@@ -82,8 +87,37 @@ export async function connect(entry: WalletEntry, { silent = false } = {}) {
 	p.on?.("accountsChanged", onAccounts);
 	p.on?.("chainChanged", onChain);
 	wallet.chainId = Number(await p.request({ method: "eth_chainId" }));
-	store.set("wallet", entry.info.rdns);
+	if (!entry.dev) store.set("wallet", entry.info.rdns);
 	await setAccount(accounts[0]);
+}
+
+/** quench's built-in wallet for its anvil: signs with anvil's unlocked accounts via the server. */
+export function addDevWallet(accounts: Address[], call: (method: string, params: unknown) => Promise<unknown>) {
+	let selected = accounts[0];
+	const listeners = new Map<string, Set<(...a: any[]) => void>>();
+	const provider: Provider = {
+		async request({ method, params }) {
+			if (method === "eth_accounts" || method === "eth_requestAccounts") return selected ? [selected] : [];
+			if (method === "wallet_switchEthereumChain") return null;
+			return call(method, params ?? []);
+		},
+		on: (ev, fn) => void (listeners.get(ev) ?? listeners.set(ev, new Set()).get(ev)!).add(fn),
+		removeListener: (ev, fn) => void listeners.get(ev)?.delete(fn),
+	};
+	const entry: WalletEntry = {
+		info: { uuid: "quench-anvil", name: "Anvil test account", icon: "", rdns: "quench.anvil" },
+		provider,
+		dev: {
+			accounts,
+			select(a) {
+				selected = a;
+				listeners.get("accountsChanged")?.forEach((fn) => fn([a]));
+			},
+		},
+	};
+	wallet.wallets.unshift(entry);
+	emit();
+	return connect(entry, { silent: true });
 }
 
 export function disconnect({ forget = true } = {}) {

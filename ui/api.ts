@@ -40,6 +40,20 @@ export type Session = {
 	rpc: { url: string; source: "flag" | "foundry" | "default" };
 	create2: boolean;
 	factory: Address;
+	/** null = available, otherwise why not. */
+	verifiers: Record<Verifier, string | null>;
+	anvil: { fork: string | null; forkBlock: number | null; spawned: boolean; accounts: Address[] } | null;
+};
+
+export type Verifier = "etherscan" | "sourcify";
+
+export type VerifyJob = {
+	label: string;
+	version: number;
+	verifier: Verifier;
+	status: "running" | "verified" | "failed";
+	output: string;
+	startedAt: number;
 };
 
 export type ContractInfo = {
@@ -68,6 +82,8 @@ export type Deployment = {
 	transactionHash: Hex;
 	verified: Record<string, boolean>;
 	file: string;
+	readonly?: boolean;
+	ephemeral?: boolean;
 };
 
 export type Candidates = { interface: string | null; matched: boolean; deployments: Deployment[] };

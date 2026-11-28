@@ -17,6 +17,11 @@
     "test": "bun test",
     "check": "tsc --noEmit"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adraffy/quench.git"
+  },
+  "homepage": "https://github.com/adraffy/quench",
   "license": "MIT",
   "dependencies": {
     "viem": "^2.58.8"

@@ -16,6 +16,10 @@ usage:
 options:
   --chain <id|name>   target chain (default: 1, mainnet)
   --rpc <url>         RPC URL (default: foundry.toml rpc_endpoints, then the chain's public RPC)
+  --anvil             deploy to a throwaway anvil that quench starts: fresh, or a fork
+                      of --chain/--rpc if given. Uses anvil's test accounts (no
+                      browser wallet needed); records aren't saved to deployments/.
+                      An --rpc that points at an anvil is detected and treated the same.
   --root <dir>        project directory (default: nearest foundry.toml upward from cwd)
   --port <n>          server port (default: 4321, or the next free one)
   --host <addr>       interface to listen on (default: 127.0.0.1). Use 0.0.0.0 to
@@ -37,6 +41,7 @@ async function main() {
 			open: { type: "boolean" },
 			"no-open": { type: "boolean" },
 			"no-build": { type: "boolean" },
+			anvil: { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
@@ -55,7 +60,8 @@ async function main() {
 
 	const { ctx, server } = await startApp({
 		cwd: values.root,
-		chain: values.chain ?? (values.rpc ? undefined : "1"),
+		chain: values.chain ?? (values.rpc || values.anvil ? undefined : "1"),
+		anvil: values.anvil,
 		rpc: values.rpc,
 		build: !values["no-build"],
 		port,
@@ -65,11 +71,19 @@ async function main() {
 	const { chain } = ctx.chain;
 	const deployable = ctx.contracts.filter((c) => c.deployable && c.category === "src").length;
 	console.log();
-	console.log(`  chain     ${chain.name} (${chain.id})${chain.id === 1 ? "  ← mainnet" : ""}`);
-	console.log(`  rpc       ${redact(ctx.chain.rpcUrl)} (${ctx.chain.rpcSource})`);
+	console.log(`  chain     ${chain.name} (${chain.id})${chain.id === 1 && !ctx.anvil ? "  ← mainnet" : ""}`);
+	if (ctx.anvil) {
+		const a = ctx.anvil;
+		const what = a.fork ? `fork of ${a.fork} at block ${a.forkBlock}` : "fresh chain";
+		console.log(`  anvil     ${what} · ${a.spawned ? "started by quench" : "already running"} at ${a.url}`);
+		console.log(`  wallet    built-in: ${a.accounts.length} unlocked test accounts`);
+		console.log(`  records   kept in a temp folder until quench exits${a.fork ? "; real records shown read-only" : ""}`);
+	} else {
+		console.log(`  rpc       ${redact(ctx.chain.rpcUrl)} (${ctx.chain.rpcSource})`);
+	}
 	console.log(`  project   ${ctx.root}`);
 	console.log(`  contracts ${deployable} deployable in src, ${ctx.contracts.length} artifacts total`);
-	console.log(`  records   ${ctx.store.all().length} in ${ctx.store.dir}`);
+	if (!ctx.anvil) console.log(`  records   ${ctx.store.all().length} in ${ctx.store.dir}`);
 	if (!ctx.chain.create2) console.log(`  warning   no CREATE2 factory on this chain; only CREATE is available`);
 	console.log();
 	console.log(`  quench → ${server.url}`);
@@ -88,6 +102,7 @@ async function main() {
 
 	const stop = async () => {
 		await server.stop();
+		ctx.cleanup();
 		process.exit(0);
 	};
 	process.on("SIGINT", stop);

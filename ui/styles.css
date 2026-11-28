@@ -74,6 +74,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .chain.mainnet { border-color: var(--mainnet); color: var(--mainnet); }
 .chain.mainnet .dot { background: var(--mainnet); }
 .chain.testnet .dot { background: var(--testnet); }
+.chain.anvil { border-style: dashed; }
+.chain.anvil .dot { background: var(--warn); }
+.account-select { width: auto; padding: 4px 8px; }
 .tabs { display: flex; gap: 4px; }
 .tab { background: none; border: 0; padding: 6px 10px; border-radius: 6px; color: var(--dim); font: inherit; cursor: pointer; }
 .tab:hover { background: var(--panel-2); }
@@ -89,7 +92,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .actions .menu { right: auto; left: 0; }
 .menu-item { display: flex; gap: 8px; align-items: center; width: 100%; padding: 8px 10px; background: none; border: 0; border-radius: 6px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .menu-item:hover { background: var(--panel-2); }
-.tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); color: var(--dim); }
+.tag { white-space: nowrap; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); color: var(--dim); }
 .banner { padding: 10px 20px; background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: center; }
 
 /* controls */
@@ -199,6 +202,15 @@ fieldset.tuple > legend { padding: 0 6px; }
 .pending { display: flex; align-items: center; gap: 8px; padding: 10px; justify-content: center; }
 .spinner { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* verification */
+.verify-row { margin-top: 10px; gap: 14px; align-items: center; }
+.vcell { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.vstat { display: inline-flex; gap: 5px; align-items: center; font-size: 12.5px; }
+.vstat.ok { color: var(--ok); }
+.vstat.err { color: var(--err); }
+.btn.retry { border-color: var(--err); color: var(--err); }
+.tag + .tag, b + .tag { margin-left: 6px; }
 
 /* deployments */
 .deployments { padding: 20px 28px; max-width: 1100px; }

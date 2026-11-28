@@ -16,6 +16,7 @@ import type { ChainContext } from "./chain.ts";
 import { CREATE2_FACTORY } from "./chain.ts";
 import { codeHash } from "./codehash.ts";
 import { QuenchError } from "./errors.ts";
+import type { Project } from "./project.ts";
 import type { DeploymentRecord, StoredDeployment } from "./store.ts";
 import { Store } from "./store.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
@@ -65,10 +66,23 @@ export type PrepareResult = {
 	errors: { path?: string; message: string }[];
 };
 
+export type AnvilInfo = {
+	url: string;
+	/** Name of the forked chain, or null for a fresh chain. */
+	fork: string | null;
+	forkBlock: number | null;
+	/** quench started this anvil (`--anvil`), vs. found one at --rpc. */
+	spawned: boolean;
+	accounts: Address[];
+};
+
 export type Context = {
+	project: Project;
 	chain: ChainContext;
 	store: Store;
 	contracts: Contract[];
+	/** Set when quench started its own anvil (`--anvil`). */
+	anvil?: AnvilInfo;
 };
 
 /** Default CREATE2 salt: keccak256(abi.encode(label, version)). */

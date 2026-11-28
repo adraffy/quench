@@ -1,11 +1,11 @@
 import type { Address, Hex } from "viem";
 import { formatEther, formatGwei } from "viem";
-import type { Candidates, ContractInfo, Deployment, PrepareInput, PrepareResult, Session } from "./api.ts";
+import type { Candidates, ContractInfo, Deployment, PrepareInput, PrepareResult, Session, Verifier, VerifyJob } from "./api.ts";
 import { api, ApiError, hasToken } from "./api.ts";
 import { debounce, h, replace, shortAddr, store } from "./dom.ts";
 import type { FormCtx } from "./form.ts";
 import { buildForm } from "./form.ts";
-import { connect, disconnect, discover, isUserRejection, onWallet, sendTransaction, setCodeCheck, switchChain, wallet } from "./wallet.ts";
+import { addDevWallet, connect, disconnect, discover, isUserRejection, onWallet, sendTransaction, setCodeCheck, switchChain, wallet } from "./wallet.ts";
 
 // Used to preview before a wallet is connected (CREATE2 only; the sender doesn't affect the address).
 const PREVIEW_SENDER: Address = "0x0000000000000000000000000000000000000001";
@@ -30,7 +30,11 @@ const state = {
 	previewSender: undefined as Address | undefined,
 	previewing: false,
 	phase: { kind: "idle" } as Phase,
+	jobs: [] as VerifyJob[],
 };
+
+const VERIFIER_NAMES: Record<Verifier, string> = { etherscan: "Etherscan", sourcify: "Sourcify" };
+const verifyAfter: Partial<Record<Verifier, HTMLInputElement>> = {};
 
 let form: ReturnType<typeof buildForm> | undefined;
 let refreshers: (() => void)[] = [];
@@ -106,7 +110,13 @@ async function refreshDeployments() {
 function renderHeader() {
 	const s = state.session!;
 	const c = s.chain;
-	const walletEl = wallet.account
+	const dev = wallet.current?.dev;
+	const walletEl = wallet.account && dev
+		? h("div", { class: "wallet" },
+				h("span", { class: "tag" }, "anvil account"),
+				h("select", { class: "input mono account-select", title: "anvil's unlocked test accounts", onChange: (e: Event) => dev.select((e.target as HTMLSelectElement).value as Address) },
+					dev.accounts.map((a, i) => h("option", { value: a, selected: a === wallet.account }, `#${i} ${shortAddr(a)}`))))
+		: wallet.account
 		? h("div", { class: "wallet" },
 				wallet.current?.info.icon && h("img", { src: wallet.current.info.icon, alt: "", class: "wallet-icon" }),
 				h("span", { class: "mono", title: wallet.account }, shortAddr(wallet.account)),
@@ -115,7 +125,7 @@ function renderHeader() {
 		: walletPicker();
 	replace(headerEl,
 		h("div", { class: "brand" }, "quench"),
-		h("div", { class: `chain${c.id === 1 ? " mainnet" : c.testnet ? " testnet" : ""}`, title: `RPC: ${s.rpc.url} (${s.rpc.source})` },
+		h("div", { class: `chain${s.anvil ? " anvil" : c.id === 1 ? " mainnet" : c.testnet ? " testnet" : ""}`, title: s.anvil ? `anvil at ${s.rpc.url}${s.anvil.fork ? `, forked at block ${s.anvil.forkBlock}` : ""}` : `RPC: ${s.rpc.url} (${s.rpc.source})` },
 			h("span", { class: "dot" }), c.name, h("span", { class: "dim" }, ` · ${c.id}`)),
 		h("nav", { class: "tabs" },
 			tabBtn("deploy", "Deploy"),
@@ -271,7 +281,10 @@ function renderDetail() {
 			h("div", { class: "row" },
 				h("label", { class: "opt grow" }, h("span", null, "Label"), opts.label),
 				h("label", { class: "opt" }, h("span", null, "Version"), opts.version)),
-			h("div", { class: "dim small" }, "Saved to ", h("span", { class: "mono", id: "record-path" }, recordPath())),
+			state.session!.anvil
+				? h("div", { class: "dim small" }, "On anvil, records are kept in a temp folder until quench exits (not saved to deployments/).")
+				: h("div", { class: "dim small" }, "Saved to ", h("span", { class: "mono", id: "record-path" }, recordPath())),
+			verifyAfterRow(),
 			advanced),
 		h("section", { class: "card preview-card" }, h("h2", null, "Preview"), previewEl, actionEl),
 	);
@@ -298,6 +311,77 @@ for (const el of [opts.create, opts.create2]) {
 		renderDetail();
 		schedulePreview();
 	});
+}
+
+// ---------- verification ----------
+
+function verifyAfterRow() {
+	const vs = state.session!.verifiers;
+	if (Object.values(vs).every((why) => why)) return null;
+	const saved = store.get<Verifier[]>("verifyAfter") ?? [];
+	return h("div", { class: "row verify-row" },
+		h("span", { class: "dim small" }, "Verify after deploy:"),
+		(Object.keys(vs) as Verifier[]).map((v) => {
+			const box = (verifyAfter[v] ??= h("input", { type: "checkbox", onChange: () => {
+				store.set("verifyAfter", (Object.keys(verifyAfter) as Verifier[]).filter((k) => verifyAfter[k]!.checked));
+			} }));
+			box.checked = !vs[v] && saved.includes(v);
+			box.disabled = !!vs[v];
+			return h("label", { class: "radio", title: vs[v] ?? "" }, box, VERIFIER_NAMES[v]);
+		}));
+}
+
+function upsertJob(job: VerifyJob) {
+	const i = state.jobs.findIndex((j) => j.label === job.label && j.version === job.version && j.verifier === job.verifier);
+	if (i >= 0) state.jobs[i] = job;
+	else state.jobs.push(job);
+}
+
+async function verify(d: { label: string; version: number }, verifier: Verifier) {
+	try {
+		upsertJob(await api<VerifyJob>("/api/verify", { label: d.label, version: d.version, verifier }));
+	} catch (err) {
+		upsertJob({ label: d.label, version: d.version, verifier, status: "failed", output: (err as Error).message, startedAt: Date.now() });
+	}
+	renderVerifyViews();
+	void pollJobs();
+}
+
+let polling = false;
+async function pollJobs() {
+	if (polling) return;
+	polling = true;
+	try {
+		while (state.jobs.some((j) => j.status === "running")) {
+			await new Promise((r) => setTimeout(r, 2000));
+			const before = state.jobs.filter((j) => j.status === "verified").length;
+			state.jobs = await api<VerifyJob[]>("/api/verify");
+			if (state.jobs.filter((j) => j.status === "verified").length !== before) await refreshDeployments();
+			renderVerifyViews();
+		}
+	} finally {
+		polling = false;
+	}
+}
+
+function renderVerifyViews() {
+	renderDeployments();
+	if (state.phase.kind === "done") renderPreview();
+}
+
+function verifyCell(d: Deployment) {
+	const vs = state.session!.verifiers;
+	const cur = state.deployments.find((x) => x.label === d.label && x.version === d.version) ?? d;
+	const items = (Object.keys(vs) as Verifier[]).flatMap((v) => {
+		const job = state.jobs.find((j) => j.label === d.label && j.version === d.version && j.verifier === v);
+		if (cur.verified[v]) return [h("span", { class: "vstat ok", title: job?.output ?? "" }, "✓ ", VERIFIER_NAMES[v])];
+		if (job?.status === "running") return [h("span", { class: "vstat" }, h("span", { class: "spinner" }), VERIFIER_NAMES[v])];
+		const failed = job?.status === "failed";
+		if (vs[v] || cur.readonly || cur.ephemeral) return failed ? [h("span", { class: "vstat err", title: job!.output }, "✗ ", VERIFIER_NAMES[v])] : [];
+		return [h("button", { type: "button", class: `btn small${failed ? " retry" : ""}`, title: failed ? job!.output : `forge verify-contract --verifier ${v}`, onClick: () => verify(d, v) },
+			failed ? `✗ retry ${VERIFIER_NAMES[v]}` : `Verify on ${VERIFIER_NAMES[v]}`)];
+	});
+	return items.length ? h("span", { class: "vcell" }, items) : h("span", { class: "dim" }, "—");
 }
 
 // ---------- preview ----------
@@ -369,7 +453,8 @@ function renderPreview(localErrors: string[] = [], note?: string) {
 		rows.push(h("div", { class: "notice ok" }, h("b", null, `${r.label} v${r.version}`), " deployed"),
 			kv("Address", explorerLink("address", r.address), copyBtn(r.address)),
 			kv("Transaction", explorerLink("tx", r.transactionHash, shortAddr(r.transactionHash))),
-			kv("Record", h("span", { class: "mono" }, r.file)));
+			kv("Record", r.ephemeral ? h("span", { class: "dim", title: r.file }, "temp (anvil)") : h("span", { class: "mono" }, r.file)));
+		if (!state.session!.anvil) rows.push(kv("Verify", verifyCell(r)));
 	} else if (localErrors.length) {
 		const missing = localErrors.filter((e) => e.endsWith(": required"));
 		const invalid = localErrors.filter((e) => !e.endsWith(": required"));
@@ -431,8 +516,9 @@ function renderAction() {
 		button = h("button", { type: "button", class: "btn primary big", onClick: () => switchChain(chain()).catch((e) => alert(e.message)) }, `Switch wallet to ${chain().name}`);
 	} else {
 		const ready = !!p?.ok && !state.previewing && state.previewSender === wallet.account;
-		button = h("button", { type: "button", class: `btn primary big${chain().id === 1 ? " danger" : ""}`, disabled: !ready || !c, onClick: deploy },
-			p?.label ? `Deploy ${p.label} v${p.version}${chain().id === 1 ? " to mainnet" : ""}` : "Deploy");
+		const realMainnet = chain().id === 1 && !state.session!.anvil;
+		button = h("button", { type: "button", class: `btn primary big${realMainnet ? " danger" : ""}`, disabled: !ready || !c, onClick: deploy },
+			p?.label ? `Deploy ${p.label} v${p.version}${realMainnet ? " to mainnet" : ""}` : "Deploy");
 	}
 	replace(actionEl, button, phase.kind === "error" && h("div", { class: "notice error" }, phase.message));
 }
@@ -461,6 +547,9 @@ async function deploy() {
 		saveDraft();
 		renderPreview();
 		await refreshDeployments();
+		for (const v of Object.keys(verifyAfter) as Verifier[]) {
+			if (verifyAfter[v]!.checked && !verifyAfter[v]!.disabled) void verify(record, v);
+		}
 	} catch (err) {
 		state.phase = isUserRejection(err)
 			? { kind: "idle" }
@@ -479,13 +568,13 @@ function renderDeployments() {
 			? h("table", { class: "table" },
 					h("thead", null, h("tr", null, ["Label", "Version", "Address", "Contract", "Deployed", "Method", "Verified"].map((t) => h("th", null, t)))),
 					h("tbody", null, rows.map((d) => h("tr", null,
-						h("td", null, h("b", null, d.label)),
+						h("td", null, h("b", null, d.label), d.readonly && h("span", { class: "tag", title: "from the real chain's records" }, "real"), d.ephemeral && h("span", { class: "tag" }, "anvil")),
 						h("td", null, `v${d.version}`),
 						h("td", null, explorerLink("address", d.address, shortAddr(d.address)), copyBtn(d.address)),
 						h("td", { class: "mono small", title: d.artifact }, d.artifact.split(":").at(-1)),
 						h("td", { title: `block ${d.block}` }, new Date(d.timestamp).toLocaleString()),
 						h("td", null, d.method.toUpperCase()),
-						h("td", null, Object.entries(d.verified).filter(([, v]) => v).map(([k]) => k).join(", ") || h("span", { class: "dim" }, "—"))))))
+						h("td", null, verifyCell(d))))))
 			: h("div", { class: "empty" }, "Nothing deployed on this chain yet."));
 }
 
@@ -518,7 +607,17 @@ async function boot() {
 		schedulePreview();
 		renderAction();
 	});
-	discover();
+	state.jobs = await api<VerifyJob[]>("/api/verify").catch(() => []);
+	void pollJobs();
+	const anvil = state.session.anvil;
+	discover({ reconnect: !anvil });
+	if (anvil) {
+		await addDevWallet(anvil.accounts, async (method, params) => {
+			const res = await api<{ result?: unknown; error?: { code: number; message: string } }>("/api/dev/rpc", { method, params });
+			if (res.error) throw Object.assign(new Error(res.error.message), res.error);
+			return res.result;
+		}).catch((e) => console.error(e));
+	}
 	const last = store.get<string>("selected");
 	state.selected = state.contracts.some((c) => c.id === last && c.deployable) ? last : undefined;
 	renderTab();

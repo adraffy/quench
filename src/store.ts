@@ -1,5 +1,5 @@
 import { linkSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, renameSync } from "node:fs";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import type { Abi, Address, Hex } from "viem";
 import { selectorsOf } from "./artifacts.ts";
 import { QuenchError } from "./errors.ts";
@@ -44,7 +44,23 @@ export type DeploymentRecord = {
 	verified: Record<string, boolean>;
 };
 
-export type StoredDeployment = DeploymentRecord & { file: string; selectors: Hex[] };
+export type StoredDeployment = DeploymentRecord & {
+	file: string;
+	selectors: Hex[];
+	/** From the real chain's records, shown on an anvil fork; can't be modified. */
+	readonly?: boolean;
+	/** Lives in a temp dir for a throwaway anvil chain. */
+	ephemeral?: boolean;
+};
+
+export type StoreOptions = {
+	/** Where new records are written (default: <root>/deployments/<chainId>). */
+	dir?: string;
+	/** Extra records to load read-only (e.g. the real chain's, on a fork). */
+	baseDir?: string;
+	/** Records in `dir` are throwaway (anvil). */
+	ephemeral?: boolean;
+};
 
 const LABEL_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const FILE_RE = /^v([1-9]\d*)\.json$/;
@@ -59,39 +75,58 @@ export class Store {
 	readonly dir: string;
 	private records: StoredDeployment[] = [];
 
+	readonly baseDir?: string;
+	readonly ephemeral: boolean;
+
 	constructor(
 		readonly root: string,
 		readonly chainId: number,
+		opts: StoreOptions = {},
 	) {
-		this.dir = join(root, "deployments", String(chainId));
+		this.dir = opts.dir ?? join(root, "deployments", String(chainId));
+		this.baseDir = opts.baseDir;
+		this.ephemeral = !!opts.ephemeral;
 		this.reload();
 	}
 
-	reload() {
+	private show(file: string) {
+		const r = relative(this.root, file);
+		return r.startsWith("..") ? file : r;
+	}
+
+	private load(dir: string, flags: { readonly?: boolean; ephemeral?: boolean }): StoredDeployment[] {
 		const records: StoredDeployment[] = [];
 		let labels: string[] = [];
 		try {
-			labels = readdirSync(this.dir, { withFileTypes: true })
+			labels = readdirSync(dir, { withFileTypes: true })
 				.filter((e) => e.isDirectory() && e.name !== "runs")
 				.map((e) => e.name);
 		} catch {}
 		for (const label of labels) {
-			for (const name of readdirSync(join(this.dir, label))) {
+			for (const name of readdirSync(join(dir, label))) {
 				const m = name.match(FILE_RE);
 				if (!m) continue;
-				const file = join(this.dir, label, name);
+				const file = join(dir, label, name);
 				let r: DeploymentRecord;
 				try {
 					r = JSON.parse(readFileSync(file, "utf8"));
 				} catch (err) {
-					throw new QuenchError(`could not parse ${relative(this.root, file)}: ${(err as Error).message}`);
+					throw new QuenchError(`could not parse ${this.show(file)}: ${(err as Error).message}`);
 				}
 				// the path is the source of truth for label + version
 				r.label = label;
 				r.version = Number(m[1]);
-				records.push({ ...r, file: relative(this.root, file), selectors: selectorsOf(r.abi ?? []) });
+				records.push({ ...r, file: this.show(file), selectors: selectorsOf(r.abi ?? []), ...flags });
 			}
 		}
+		return records;
+	}
+
+	reload() {
+		const records = [
+			...(this.baseDir ? this.load(this.baseDir, { readonly: true }) : []),
+			...this.load(this.dir, this.ephemeral ? { ephemeral: true } : {}),
+		];
 		records.sort((a, b) => a.block - b.block || a.txIndex - b.txIndex || a.label.localeCompare(b.label) || a.version - b.version);
 		this.records = records;
 	}
@@ -162,7 +197,8 @@ export class Store {
 	update(label: string, version: number, patch: Partial<Pick<DeploymentRecord, "verified">>) {
 		const r = this.get(label, version);
 		if (!r) throw new QuenchError(`no record for ${label} v${version}`);
-		const file = join(this.root, r.file);
+		if (r.readonly) throw new QuenchError(`${label} v${version} is read-only here`);
+		const file = isAbsolute(r.file) ? r.file : join(this.root, r.file);
 		const data: DeploymentRecord = JSON.parse(readFileSync(file, "utf8"));
 		Object.assign(data, patch);
 		const tmp = `${file}.${process.pid}.tmp`;
