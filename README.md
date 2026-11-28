@@ -100,8 +100,26 @@ Commit the `deployments/` folder to keep the records.
 
 Tick *Verify after deploy* (or use the buttons in the *Deployments* tab). quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
 
-- **Etherscan** needs `ETHERSCAN_API_KEY`, or an `[etherscan]` entry in `foundry.toml`.
+- **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
 - **Sourcify** needs no key.
+
+quench looks for `ETHERSCAN_API_KEY` in, from highest priority:
+
+1. your shell environment
+2. the project's `.env` (next to `foundry.toml`, wherever you run quench from)
+3. quench's global `~/.config/quench/.env` (or `$XDG_CONFIG_HOME/quench/.env`), for a default across projects
+
+…or an `[etherscan]` entry in `foundry.toml`. The startup banner says which one it's using.
+
+To set a global default:
+
+```sh
+mkdir -p ~/.config/quench
+echo 'ETHERSCAN_API_KEY=your-key' >> ~/.config/quench/.env
+chmod 600 ~/.config/quench/.env
+```
+
+Any variable in those `.env` files is available to quench and forge, so the global file also works for RPC keys referenced as `${VAR}` in `foundry.toml`.
 
 ## Development
 

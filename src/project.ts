@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { loadEnvFiles } from "./env.ts";
 import { QuenchError } from "./errors.ts";
 
 export type ForgeConfig = {
@@ -17,6 +18,8 @@ export type ForgeConfig = {
 export type Project = {
 	root: string;
 	config: ForgeConfig;
+	/** Variables filled in from the project's or quench's global .env, and which file. */
+	envSources: Record<string, string>;
 };
 
 export function findRoot(start: string): string {
@@ -63,7 +66,9 @@ export async function forgeBuild(root: string, { quiet = false } = {}) {
 
 export async function loadProject(start: string, { build = true, quiet = false } = {}): Promise<Project> {
 	const root = findRoot(start);
+	// before running forge, so forge (and `${VAR}`s in foundry.toml) see the same values
+	const envSources = loadEnvFiles(root);
 	if (build) await forgeBuild(root, { quiet });
 	const config = await forgeConfig(root);
-	return { root, config };
+	return { root, config, envSources };
 }

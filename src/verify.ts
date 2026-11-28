@@ -1,3 +1,4 @@
+import { globalEnvFile } from "./env.ts";
 import type { ForgeConfig } from "./project.ts";
 import type { StoredDeployment } from "./store.ts";
 
@@ -15,11 +16,33 @@ export type VerifyJob = {
 	startedAt: number;
 };
 
+/** Where the Etherscan key comes from, or undefined if there isn't one. */
+export function etherscanKeySource(
+	config: ForgeConfig,
+	envSources: Record<string, string> = {},
+	env: Record<string, string | undefined> = process.env,
+): string | undefined {
+	if (env.ETHERSCAN_API_KEY) return envSources.ETHERSCAN_API_KEY ?? "environment";
+	for (const [alias, e] of Object.entries(config.etherscan ?? {})) {
+		const key = e?.key;
+		if (!key) continue;
+		// `forge config --json` leaves ${VAR} unexpanded; it only works if VAR is set
+		const ref = key.match(/^\$\{(\w+)\}$/)?.[1];
+		if (ref && !env[ref]) continue;
+		return `foundry.toml [etherscan] ${alias}`;
+	}
+}
+
 /** Which verifiers can be used, and why not. */
-export function verifierAvailability(config: ForgeConfig, env = process.env): Record<Verifier, string | null> {
-	const hasKey = !!env.ETHERSCAN_API_KEY || Object.values(config.etherscan ?? {}).some((e) => !!e?.key);
+export function verifierAvailability(
+	config: ForgeConfig,
+	envSources: Record<string, string> = {},
+	env: Record<string, string | undefined> = process.env,
+): Record<Verifier, string | null> {
 	return {
-		etherscan: hasKey ? null : "no Etherscan API key (set ETHERSCAN_API_KEY or [etherscan] in foundry.toml)",
+		etherscan: etherscanKeySource(config, envSources, env)
+			? null
+			: `no Etherscan API key: set ETHERSCAN_API_KEY (shell, the project's .env, or ${globalEnvFile()}) or add [etherscan] to foundry.toml`,
 		sourcify: null,
 	};
 }

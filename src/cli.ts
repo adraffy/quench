@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { startApp } from "./app.ts";
 import { redact } from "./chain.ts";
 import { QuenchError } from "./errors.ts";
+import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
 import { isLoopback } from "./server.ts";
 
@@ -87,7 +88,11 @@ async function main() {
 	}
 	console.log(`  project   ${ctx.root}`);
 	console.log(`  contracts ${deployable} deployable in src, ${ctx.contracts.length} artifacts total`);
-	if (!ctx.anvil) console.log(`  records   ${ctx.store.all().length} in ${ctx.store.dir}`);
+	if (!ctx.anvil) {
+		console.log(`  records   ${ctx.store.all().length} in ${ctx.store.dir}`);
+		const key = etherscanKeySource(ctx.project.config, ctx.project.envSources);
+		console.log(`  verify    ${key ? `Etherscan (key from ${key.replace(homedir(), "~")}), Sourcify` : "Sourcify (no Etherscan key)"}`);
+	}
 	if (!ctx.chain.create2) console.log(`  warning   no CREATE2 factory on this chain; only CREATE is available`);
 	console.log();
 	for (const url of server.urls) console.log(`  quench → ${url}`);

@@ -4,6 +4,9 @@ import { join } from "node:path";
 
 export const FIXTURE = join(import.meta.dir, "fixtures", "project");
 
+// keep the developer's real ~/.config/quench/.env out of tests
+process.env.QUENCH_CONFIG_DIR = mkdtempSync(join(tmpdir(), "quench-config-"));
+
 /** Copy the fixture project (sources only) into a temp dir. */
 export function tempProject() {
 	const dir = mkdtempSync(join(tmpdir(), "quench-test-"));

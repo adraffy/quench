@@ -136,7 +136,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 
 	const verifiers = () => {
 		if (ctx.anvil) return Object.fromEntries(VERIFIERS.map((v) => [v, "not available on a local anvil chain"])) as Record<Verifier, string>;
-		return verifierAvailability(ctx.project.config);
+		return verifierAvailability(ctx.project.config, ctx.project.envSources);
 	};
 
 	const startVerify = (label: string, version: number, verifier: Verifier): VerifyJob => {
