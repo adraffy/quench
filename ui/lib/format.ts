@@ -53,3 +53,14 @@ export function saveFile(contents: string | Blob, filename: string, type = "appl
 	a.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** "0.8.38+commit.1835d247" → "solc 0.8.38"; "0.8.39+commit.a849fe3d.solar.0.3.1" → "Solar 0.3.1". */
+export function compilerLabel(version: string) {
+	const solar = version.match(/\bsolar\.(\d+\.\d+\.\d+[\w.-]*)/i);
+	return solar ? `Solar ${solar[1]}` : `solc ${version.split("+")[0]}`;
+}
+
+export const isSolarVersion = (version: string | undefined) => !!version && /\bsolar\b/i.test(version);
+
+export const SOLAR_VERIFY_HINT =
+	"Built with Solar, which Etherscan and Sourcify can't verify yet. To deploy a verifiable solc build, add a profile to foundry.toml (quench uses it automatically): [profile.quench] solc = \"0.8.x\"";

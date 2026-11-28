@@ -26,6 +26,8 @@ options:
                       browser wallet needed); records aren't saved to deployments/.
                       An --rpc that points at an anvil is detected and treated the same.
   --root <dir>        project directory (default: nearest foundry.toml upward from cwd)
+  --profile <name>    Foundry profile to build, deploy and verify with (default:
+                      $FOUNDRY_PROFILE, else [profile.quench] if foundry.toml has one)
   --port <n>          server port (default: 4321, or the next free one)
   --lan               listen on all interfaces and print this machine's LAN URL(s),
                       e.g. http://192.168.1.20:4321 (same as --host 0.0.0.0)
@@ -76,6 +78,7 @@ async function main() {
 			chain: { type: "string" },
 			rpc: { type: "string" },
 			root: { type: "string" },
+			profile: { type: "string" },
 			port: { type: "string" },
 			host: { type: "string" },
 			lan: { type: "boolean" },
@@ -136,6 +139,7 @@ async function main() {
 		build: !values["no-build"],
 		port,
 		hostname: host,
+		profile: values.profile,
 	}).finally(() => {
 		if (!values["no-build"] && process.stdout.isTTY) process.stdout.write("\r\x1b[K");
 		else if (!values["no-build"]) process.stdout.write("\n");
@@ -147,7 +151,7 @@ async function main() {
 	const b = ctx.project.build;
 	if (b) {
 		const what = b.compiled
-			? `compiled ${b.compiled.files} file${b.compiled.files === 1 ? "" : "s"} with solc ${b.compiled.solc.join(", ")}`
+			? `compiled ${b.compiled.files} file${b.compiled.files === 1 ? "" : "s"} with ${b.compiled.solc.join(", ")}`
 			: "up to date";
 		const issues = [
 			b.warnings.length && c.yellow(`${b.warnings.length} warning${b.warnings.length === 1 ? "" : "s"}`),
@@ -168,7 +172,16 @@ async function main() {
 		row("rpc", `${redact(ctx.chain.rpcUrl)} ${c.gray(`(${ctx.chain.rpcSource})`)}`);
 	}
 	row("project", ctx.root.replace(homedir(), "~"));
+	const prof = ctx.project.profile;
+	if (prof.name !== "default") {
+		const why = { flag: "--profile", env: "FOUNDRY_PROFILE", auto: "[profile.quench] in foundry.toml", default: "" }[prof.source];
+		row("profile", `${c.bold(prof.name)} ${c.gray(`(${why})`)}`);
+	}
 	row("contracts", `${deployable} deployable in src ${c.gray(`(${ctx.contracts.length} artifacts)`)}`);
+	if (ctx.staleArtifacts.length) {
+		const n = ctx.staleArtifacts.length;
+		row("", c.yellow(`ignored ${n} stale artifact${n === 1 ? "" : "s"} in out/ from an older build`) + c.gray(" — `forge clean` removes them"));
+	}
 	if (!ctx.anvil) {
 		row("records", `${ctx.store.all().length} in ${ctx.store.dir.replace(homedir(), "~")}`);
 		const key = etherscanKeySource(ctx.project.config, ctx.project.envSources);

@@ -81,8 +81,21 @@ quench runs `forge build`, prints a URL with an access token, and opens it in yo
 | `--port <n>` | Port. Default: 4321, or the next free one. |
 | `--open` / `--no-open` | Open the browser. Default: yes, unless running over SSH. |
 | `--root <dir>` | Project folder. Default: nearest `foundry.toml` upward. |
+| `--profile <name>` | Foundry profile to build, deploy and verify with. Default: `$FOUNDRY_PROFILE`, else `[profile.quench]` if `foundry.toml` has one. |
 | `--no-build` | Skip `forge build`. |
 | `-v`, `--verbose` | Show forge's full build output. By default quench prints a one-line summary (files compiled, warning and lint counts). |
+
+### Foundry profiles
+
+If `foundry.toml` has a `[profile.quench]`, quench uses it for everything it runs (`forge build`, `forge config`, `forge verify-contract`, the standard JSON download); `--profile` or `FOUNDRY_PROFILE` pick another. A profile only overrides the keys it sets, so this is a small way to deploy with different settings than you develop with. For example, to develop with Solar but deploy solc builds that can be verified:
+
+```toml
+[profile.default]
+solc = "solar"
+
+[profile.quench]
+solc = "0.8.39"
+```
 
 ### On anvil
 
@@ -116,6 +129,7 @@ Tick *Verify after deploy* (or use the buttons in the *Deployments* tab). quench
 
 - **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
 - **Sourcify** needs no key.
+- Neither can verify contracts built with **Solar** yet; quench says so instead of offering to verify. Deploy a solc build with a [profile](#foundry-profiles).
 
 The easiest way to add a key is the **Settings** dialog (gear icon): it saves the key to quench's global `.env` (below), for all projects.
 

@@ -86,6 +86,9 @@ export type ContractInfo = {
 	blocked?: string;
 	ctor: { inputs: readonly AbiParameter[]; stateMutability: string } | null;
 	compiler: string;
+	optimizer: { enabled: boolean; runs: number };
+	viaIR: boolean;
+	evmVersion: string | null;
 	deployments: number;
 };
 
@@ -101,6 +104,8 @@ export type Deployment = {
 	timestamp: string;
 	transactionHash: Hex;
 	verified: Record<string, boolean>;
+	/** compiler version string, e.g. "0.8.38+commit.…" or "…solar.0.3.1" */
+	compiler?: string;
 	file: string;
 	readonly?: boolean;
 	ephemeral?: boolean;

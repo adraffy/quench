@@ -60,7 +60,8 @@ Compiler run successful with warnings:
 Warning (2072): Unused local variable.
 warning[locked-ether]: contract can receive ETH but has no mechanism to send it out
 note[mixed-case-variable]: something`);
-	expect(s.compiled).toEqual({ files: 3, solc: ["0.8.38"] });
+	expect(s.compiled).toEqual({ files: 3, solc: ["solc 0.8.38"] });
+	expect(summarizeBuild("Compiling 5 files with Solar 0.8.39\nSolar 0.8.39 finished in 40.22ms").compiled).toEqual({ files: 5, solc: ["Solar 0.8.39"] });
 	expect(s.warnings).toEqual(["2072: Unused local variable."]);
 	expect(s.lints).toEqual(["locked-ether", "mixed-case-variable"]);
 	expect(summarizeBuild("No files changed, compilation skipped").compiled).toBeNull();

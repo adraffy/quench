@@ -67,8 +67,8 @@ export function verifyArgs(root: string, chainId: number, r: StoredDeployment, v
 }
 
 /** Run `forge verify-contract`; resolves with success + combined output. */
-export async function runVerify(root: string, args: string[], forge = process.env.QUENCH_FORGE ?? "forge") {
-	const proc = Bun.spawn([forge, ...args], { cwd: root, stdout: "pipe", stderr: "pipe", env: process.env });
+export async function runVerify(root: string, args: string[], env: Record<string, string | undefined> = process.env, forge = process.env.QUENCH_FORGE ?? "forge") {
+	const proc = Bun.spawn([forge, ...args], { cwd: root, stdout: "pipe", stderr: "pipe", env });
 	const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 	const output = (out + err).trim();
 	const ok = code === 0 && !/verification failed|fail(ed)? to verify|error:/i.test(output);

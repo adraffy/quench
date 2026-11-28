@@ -1,6 +1,7 @@
 import { Loader2, RotateCcw, ShieldCheck, ShieldX } from "lucide-react";
 import type { Deployment, Verifier } from "../api.ts";
 import { useApp } from "../context.ts";
+import { isSolarVersion, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 
@@ -10,6 +11,9 @@ export const VERIFIER_NAMES: Record<Verifier, string> = { etherscan: "Etherscan"
 export function VerifyStatus({ d }: { d: Deployment }) {
 	const { session, deployments, jobs, verify } = useApp();
 	const cur = deployments.find((x) => x.label === d.label && x.version === d.version) ?? d;
+	if (isSolarVersion(cur.compiler) && !Object.values(cur.verified).some(Boolean)) {
+		return <span className="cursor-help text-xs text-muted-foreground underline decoration-dotted" title={SOLAR_VERIFY_HINT}>Solar build · can't verify</span>;
+	}
 	const items = (Object.keys(session.verifiers) as Verifier[]).flatMap((v) => {
 		const job = jobs.find((j) => j.label === d.label && j.version === d.version && j.verifier === v);
 		const why = session.verifiers[v];

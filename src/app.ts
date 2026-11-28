@@ -5,7 +5,7 @@ import type { PublicClient } from "viem";
 import { getAddress } from "viem";
 import type { AnvilProcess } from "./anvil.ts";
 import { spawnAnvil } from "./anvil.ts";
-import { loadArtifacts } from "./artifacts.ts";
+import { lastStale, loadArtifacts } from "./artifacts.ts";
 import { findChain, resolveChain } from "./chain.ts";
 import type { Context } from "./deploy.ts";
 import { loadProject } from "./project.ts";
@@ -21,9 +21,16 @@ export type AppOptions = ServerOptions & {
 	quiet?: boolean;
 	/** Start a throwaway anvil: fresh, or a fork of --chain/--rpc when either is given. */
 	anvil?: boolean;
+	/** Foundry profile (default: $FOUNDRY_PROFILE, else `quench` if foundry.toml has it) */
+	profile?: string;
 };
 
-export type AppContext = Context & { root: string; cleanup(): void };
+export type AppContext = Context & {
+	root: string;
+	/** artifacts in out/ ignored as left over from an older build */
+	staleArtifacts: string[];
+	cleanup(): void;
+};
 
 export type AnvilNodeInfo = {
 	currentBlockNumber: string;
@@ -41,8 +48,9 @@ export async function anvilNodeInfo(client: PublicClient): Promise<AnvilNodeInfo
 }
 
 export async function createContext(opts: AppOptions = {}): Promise<AppContext> {
-	const project = await loadProject(opts.cwd ?? process.cwd(), { build: opts.build ?? true, quiet: opts.quiet });
+	const project = await loadProject(opts.cwd ?? process.cwd(), { build: opts.build ?? true, quiet: opts.quiet, profile: opts.profile });
 	const contracts = loadArtifacts(project);
+	const staleArtifacts = lastStale;
 	const endpoints = project.config.rpc_endpoints;
 
 	let proc: AnvilProcess | undefined;
@@ -68,7 +76,7 @@ export async function createContext(opts: AppOptions = {}): Promise<AppContext> 
 		const id = chain.chain.id;
 		const info = await anvilNodeInfo(chain.client);
 		if (!info) {
-			return { root: project.root, project, chain, store: new Store(project.root, id), contracts, cleanup };
+			return { root: project.root, project, chain, store: new Store(project.root, id), contracts, staleArtifacts, cleanup };
 		}
 
 		// Anvil (ours or one --rpc points at): unlocked test accounts, no explorer, throwaway records.
@@ -90,6 +98,7 @@ export async function createContext(opts: AppOptions = {}): Promise<AppContext> 
 			chain,
 			store,
 			contracts,
+			staleArtifacts,
 			anvil: {
 				url: chain.rpcUrl,
 				fork: forkName,

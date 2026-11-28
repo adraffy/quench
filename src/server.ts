@@ -12,7 +12,7 @@ import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.
 import { QuenchError } from "./errors.ts";
 import { ethUsd } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
-import { run } from "./project.ts";
+import { forgeEnv, run } from "./project.ts";
 import { toJSON } from "./json.ts";
 import type { StoredDeployment } from "./store.ts";
 import type { Verifier, VerifyJob } from "./verify.ts";
@@ -63,6 +63,7 @@ function summarize(r: StoredDeployment) {
 		timestamp: r.timestamp,
 		transactionHash: r.transactionHash,
 		verified: r.verified,
+		compiler: r.compiler?.version,
 		file: r.file,
 		readonly: r.readonly,
 		ephemeral: r.ephemeral,
@@ -80,6 +81,9 @@ function contractInfo(c: Contract, deployments: number) {
 		blocked: c.blocked,
 		ctor: c.ctor ?? null,
 		compiler: c.compiler.version,
+		optimizer: c.compiler.optimizer,
+		viaIR: c.compiler.viaIR,
+		evmVersion: c.compiler.evmVersion ?? null,
 		deployments,
 	};
 }
@@ -195,7 +199,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		const r = ctx.store.get(label, version)!;
 		const job: VerifyJob = { label, version, verifier, status: "running", output: "", startedAt: Date.now() };
 		jobs.set(key, job);
-		void runVerify(ctx.project.root, verifyArgs(ctx.project.root, ctx.chain.chain.id, r, verifier))
+		void runVerify(ctx.project.root, verifyArgs(ctx.project.root, ctx.chain.chain.id, r, verifier), forgeEnv(ctx.project.profile))
 			.then(({ ok, output }) => {
 				job.output = output.slice(-4000);
 				job.status = ok ? "verified" : "failed";
@@ -302,7 +306,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				if (c.compiler.optimizer.enabled) args.push("--num-of-optimizations", String(c.compiler.optimizer.runs));
 				if (c.compiler.evmVersion) args.push("--evm-version", c.compiler.evmVersion);
 				if (c.compiler.viaIR) args.push("--via-ir");
-				const { stdout, stderr, code } = await run(args, ctx.project.root);
+				const { stdout, stderr, code } = await run(args, ctx.project.root, { env: forgeEnv(ctx.project.profile) });
 				if (code !== 0) return fail(500, `forge couldn't produce the standard JSON input: ${stderr.trim().split("\n").at(-1)}`);
 				input = JSON.stringify(JSON.parse(stdout), null, 2);
 				standardJson.set(c.id, input);
@@ -325,6 +329,9 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (why) return fail(400, why);
 			const r = typeof body.label === "string" && typeof body.version === "number" ? ctx.store.get(body.label, body.version) : undefined;
 			if (!r) return fail(404, "no such deployment");
+			if (/\bsolar\b/i.test(r.compiler?.version ?? "")) {
+				return fail(400, `${r.label} v${r.version} was built with Solar, which ${verifier} can't verify yet; deploy a solc build (e.g. [profile.quench] solc = "0.8.x" in foundry.toml)`);
+			}
 			return json(startVerify(r.label, r.version, verifier));
 		}
 		if (method === "POST" && path === "/api/dev/rpc") {

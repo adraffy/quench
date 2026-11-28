@@ -187,6 +187,19 @@ describe("verification", () => {
 		expect(saved.verified.sourcify).toBe(true);
 	}, 30_000);
 
+	test("Solar builds can't be verified", async () => {
+		const file = join(ctx.store.dir, "Reverter", "v1.json");
+		const rec = JSON.parse(readFileSync(file, "utf8"));
+		rec.compiler.version = "0.8.39+commit.a849fe3d.solar.0.3.1";
+		mkdirSync(join(ctx.store.dir, "SolarThing"), { recursive: true });
+		writeFileSync(join(ctx.store.dir, "SolarThing", "v1.json"), JSON.stringify(rec));
+		ctx.store.reload();
+		const { status, data } = await api("/api/verify", { label: "SolarThing", version: 1, verifier: "sourcify" });
+		expect(status).toBe(400);
+		expect(data.error).toMatch(/Solar/);
+		expect(data.error).toContain("[profile.quench]");
+	});
+
 	test("etherscan needs a key", async () => {
 		const saved = process.env.ETHERSCAN_API_KEY;
 		delete process.env.ETHERSCAN_API_KEY;

@@ -6,7 +6,7 @@ import type { Address, Hex as HexT } from "viem";
 import type { ContractInfo, Deployment, PrepareInput, PrepareResult, Verifier } from "../api.ts";
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
-import { fmtGwei, fmtNative, fmtUsd, shortAddr } from "../lib/format.ts";
+import { compilerLabel, fmtGwei, fmtNative, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
@@ -145,7 +145,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			setPhase({ kind: "done", record });
 			setDraft({ version: "" });
 			await app.refreshDeployments();
-			for (const v of verifyAfter) if (!session.verifiers[v] && !session.anvil) app.verify(record, v);
+			if (!isSolarVersion(contract.compiler)) {
+				for (const v of verifyAfter) if (!session.verifiers[v] && !session.anvil) app.verify(record, v);
+			}
 		} catch (err) {
 			setPhase(isUserRejection(err) ? { kind: "idle" } : { kind: "error", message: err instanceof ApiError ? err.message : (err as Error).message.split("\n")[0]! });
 		}
@@ -159,7 +161,12 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			<div className="grid min-w-0 gap-4">
 				<div className="grid gap-1">
 					<h1 className="flex items-center gap-2 text-xl font-semibold"><FileCode2 className="size-5 text-muted-foreground" /> {contract.name}</h1>
-					<div className="font-mono text-xs text-muted-foreground">{contract.path} · solc {contract.compiler.split("+")[0]}</div>
+					<div className="font-mono text-xs text-muted-foreground">
+						{contract.path} · <span title={`compiled with ${contract.compiler}`}>{compilerLabel(contract.compiler)}</span>
+						{" · "}{contract.optimizer.enabled ? `optimizer ${contract.optimizer.runs.toLocaleString("en-US")} runs` : "optimizer off"}
+						{contract.viaIR && " · via-IR"}
+						{contract.evmVersion && ` · ${contract.evmVersion}`}
+					</div>
 					{contract.blocked && <div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{contract.blocked}</div>}
 				</div>
 
@@ -198,7 +205,13 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								? "On anvil, records are kept in a temp folder until quench exits (not saved to deployments/)."
 								: <>Saved to <span className="font-mono">deployments/{session.chain.id}/{label}/v{version}.json</span></>}
 						</p>
-						{!session.anvil && (
+						{!session.anvil && isSolarVersion(contract.compiler) && (
+							<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+								<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+								<span>{SOLAR_VERIFY_HINT}</span>
+							</p>
+						)}
+						{!session.anvil && !isSolarVersion(contract.compiler) && (
 							<div className="flex flex-wrap items-center gap-4 text-sm">
 								<span className="text-muted-foreground">Verify after deploy:</span>
 								{(Object.keys(session.verifiers) as Verifier[]).map((v) => (

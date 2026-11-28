@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { Abi, Hex } from "viem";
 import { toFunctionSelector } from "viem";
@@ -35,6 +35,8 @@ export type Contract = {
 	compiler: CompilerInfo;
 	rawMetadata: string;
 	artifactFile: string;
+	/** when the artifact file was written (ms) */
+	mtime: number;
 };
 
 type Artifact = {
@@ -134,16 +136,64 @@ export function loadArtifacts(project: Project): Contract[] {
 			},
 			rawMetadata: a.rawMetadata ?? "",
 			artifactFile: relative(project.root, file),
+			mtime: statSync(file).mtimeMs,
 		});
 	}
-	// same source compiled by several solc versions → disambiguate ids
+	const { kept, stale } = dropStale(contracts, { solar: /^solar\b/i.test(project.config.solc ?? "") });
+	lastStale = stale;
+	// same source compiled by several compilers in one build → disambiguate ids
 	const count = new Map<string, number>();
-	for (const c of contracts) count.set(c.fqn, (count.get(c.fqn) ?? 0) + 1);
-	for (const c of contracts) {
+	for (const c of kept) count.set(c.fqn, (count.get(c.fqn) ?? 0) + 1);
+	const ids = new Set<string>();
+	for (const c of kept) {
 		if (count.get(c.fqn)! > 1) c.id = `${c.fqn}@${c.compiler.version.split("+")[0]}`;
+		// ids must be unique, even if two artifacts report the same compiler version
+		let id = c.id;
+		for (let i = 2; ids.has(id); i++) id = `${c.id}#${i}`;
+		ids.add((c.id = id));
 	}
-	contracts.sort((a, b) => a.id.localeCompare(b.id));
-	return contracts;
+	kept.sort((a, b) => a.id.localeCompare(b.id));
+	return kept;
+}
+
+/** Artifacts the last `loadArtifacts` ignored as left over from an older build. */
+export let lastStale: string[] = [];
+
+/** How close two artifacts' write times must be to count as the same build. */
+const SAME_BUILD_MS = 10_000;
+
+const isSolar = (c: Contract) => /solar/i.test(c.compiler.version);
+
+/**
+ * forge keeps artifacts from earlier builds in out/ — e.g. after switching between
+ * Solar and solc, both `out/Foo.sol/Foo.json` and `out/src/Foo.sol/Foo.json` exist for
+ * the same contract. For each contract: prefer artifacts from the compiler the project
+ * is configured for (Solar or solc), then keep those written by the newest build
+ * (several only if one build compiled it with more than one compiler version).
+ */
+export function dropStale(contracts: Contract[], { solar = false } = {}): { kept: Contract[]; stale: string[] } {
+	const byFqn = new Map<string, Contract[]>();
+	for (const c of contracts) byFqn.set(c.fqn, [...(byFqn.get(c.fqn) ?? []), c]);
+	const kept: Contract[] = [];
+	const stale: string[] = [];
+	for (const group of byFqn.values()) {
+		if (group.length === 1) {
+			kept.push(group[0]!);
+			continue;
+		}
+		let current = group;
+		const sameKind = group.filter((c) => isSolar(c) === solar);
+		if (sameKind.length && sameKind.length < group.length) {
+			for (const c of group) if (!sameKind.includes(c)) stale.push(c.artifactFile);
+			current = sameKind;
+		}
+		const newest = Math.max(...current.map((c) => c.mtime));
+		for (const c of current) {
+			if (newest - c.mtime <= SAME_BUILD_MS) kept.push(c);
+			else stale.push(c.artifactFile);
+		}
+	}
+	return { kept, stale };
 }
 
 /** Find contracts by id, fqn, or bare name. */
