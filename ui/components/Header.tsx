@@ -107,7 +107,6 @@ export function WalletMenu({ big = false }: { big?: boolean }) {
 	if (w.account && dev) {
 		return (
 			<div className="flex items-center gap-2">
-				<Badge variant="outline" className="hidden sm:inline-flex"><FlaskConical /> anvil account</Badge>
 				<Select value={w.account} onValueChange={(a) => dev.select(a as Address)}>
 					<SelectTrigger size="sm" className="font-mono text-xs"><SelectValue /></SelectTrigger>
 					<SelectContent>

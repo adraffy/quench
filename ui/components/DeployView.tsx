@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, CheckCircle2, ChevronDown, Eye, Hammer, Tag, ChevronRight, Download, FileCode2, FileJson, Loader2, MapPin, Rocket, Settings2,
+	AlertTriangle, CheckCircle2, ChevronDown, Eye, Hammer, Tag, ChevronRight, Download, FileCode2, FileJson, Hash, Loader2, MapPin, Rocket, Settings2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -13,12 +13,11 @@ import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
-import { CopyButton, Hex, Hint, Row, SaltIcon, Ver } from "./common.tsx";
+import { CopyButton, Hex, Hint, Row, Ver } from "./common.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
 import { WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
-import { Section } from "./Section.tsx";
-import { Separator } from "./ui/separator.tsx";
+import { Section, SectionDivider } from "./Section.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu.tsx";
 import { Input } from "./ui/input.tsx";
@@ -331,7 +330,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				<div className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
 					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> deployed
 				</div>
-				<Block icon={<MapPin />} label="Address"><Hex value={r.address} nowrap /></Block>
+				<Block icon={<MapPin />} label="Deployed address"><Hex value={r.address} nowrap className="text-success" /></Block>
 				<Row label="Transaction"><Hex value={r.transactionHash} kind="tx" short /></Row>
 				<Row label="Record">{r.ephemeral ? <span className="text-muted-foreground" title={r.file}>temp (anvil)</span> : <span className="font-mono text-xs">{r.file}</span>}</Row>
 				{!session.anvil && <Row label="Verify"><VerifyStatus d={r} /></Row>}
@@ -381,14 +380,13 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					>
 						<Hex value={p.predictedAddress} nowrap className="text-warning" />
 						{p.salt && (
-							<span className="mt-0.5 flex items-center gap-1 text-muted-foreground" title="CREATE2 salt">
-								<SaltIcon className="size-3.5 shrink-0" />
-								<span className="font-mono text-[10px] break-all">{p.salt}</span>
+							<span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+								<Hash className="size-3" /> Salt <span className="font-mono" title={p.salt}>{shortAddr(p.salt)}</span>
 								<CopyButton text={p.salt} />
 							</span>
 						)}
 					</Block>
-					<Separator />
+					<SectionDivider />
 				</>
 			)}
 			{p.label && p.version !== undefined && <Row label="Record">{p.label} <Ver n={p.version} /></Row>}
@@ -485,9 +483,19 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 	} else if (phase.kind === "pending") {
 		const href = explorer("tx", phase.hash);
 		main = (
-			<div className="flex items-center justify-center gap-2 py-2 text-sm">
-				<Loader2 className="size-4 animate-spin" /> Waiting for confirmation…
-				{href ? <a className="font-mono text-xs text-primary" href={href} target="_blank" rel="noreferrer">{shortAddr(phase.hash)}</a> : <span className="font-mono text-xs">{shortAddr(phase.hash)}</span>}
+			<div className="grid justify-items-center gap-1 rounded-lg bg-primary/10 px-3 py-3 text-sm">
+				<span className="flex items-center gap-2 font-medium text-primary">
+					<Loader2 className="size-4 animate-spin" /> Waiting for confirmation…
+				</span>
+				<span className="inline-flex items-center text-muted-foreground">
+					tx{" "}
+					{href ? (
+						<a className="ml-1 font-mono text-xs underline-offset-2 hover:underline" href={href} target="_blank" rel="noreferrer">{shortAddr(phase.hash)}</a>
+					) : (
+						<span className="ml-1 font-mono text-xs">{shortAddr(phase.hash)}</span>
+					)}
+					<CopyButton text={phase.hash} />
+				</span>
 			</div>
 		);
 	} else if (phase.kind === "done") {

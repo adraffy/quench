@@ -70,14 +70,3 @@ export function Row({ label, children, className }: { label: React.ReactNode; ch
 export function Ver({ n, className }: { n: number | string; className?: string }) {
 	return <span className={cn("font-medium text-version", className)}>v{n}</span>;
 }
-
-/** A salt shaker (lucide has none), in lucide's style. */
-export function SaltIcon({ className }: { className?: string }) {
-	return (
-		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={cn("size-4", className)} aria-hidden="true">
-			<path d="M7 11h10l-1 9.2a1 1 0 0 1-1 .8H9a1 1 0 0 1-1-.8z" />
-			<path d="M7 11a5 5 0 0 1 10 0" />
-			<path d="M10.5 7.5h.01M13.5 7.5h.01M12 5.5h.01" />
-		</svg>
-	);
-}
