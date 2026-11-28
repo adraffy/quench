@@ -88,6 +88,14 @@ describe("server", () => {
 		expect((await fetch(base + "/../package.json")).status).toBe(404);
 	}, 30_000);
 
+	test("ping (the page's heartbeat)", async () => {
+		const { status, data } = await api("/api/ping");
+		expect(status).toBe(200);
+		expect(data.ok).toBe(true);
+		expect(typeof data.started).toBe("number");
+		expect((await fetch(base + "/api/ping")).status).toBe(401); // no token: page shows "restarted"
+	});
+
 	test("code: EOA vs contract", async () => {
 		expect((await api(`/api/code?address=${ALICE}`)).data.contract).toBe(false);
 		expect((await api("/api/code?address=0x4e59b44847b379578588920cA78FbF26c0B4956C")).data.contract).toBe(true);

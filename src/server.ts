@@ -166,6 +166,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const token = opts.token ?? Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
 	const prepared = new Map<string, Prepared>();
 	const jobs = new Map<string, VerifyJob>();
+	const started = Date.now();
 	const standardJson = new Map<string, string>();
 
 	const settingsView = () => {
@@ -222,6 +223,9 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 
 	const api = async (req: Request, path: string): Promise<Response> => {
 		const method = req.method;
+		if (method === "GET" && path === "/api/ping") {
+			return json({ ok: true, started });
+		}
 		if (method === "GET" && path === "/api/session") {
 			const { chain } = ctx.chain;
 			return json({

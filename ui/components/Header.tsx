@@ -1,8 +1,9 @@
-import { ChevronDown, FlaskConical, Layers, LogOut, Moon, Rocket, Settings, Sun, Wallet } from "lucide-react";
+import { ChevronDown, FlaskConical, Layers, LogOut, Moon, Rocket, Settings, Sun, Unplug, Wallet } from "lucide-react";
 import type { Address } from "viem";
 import { isUserRejection } from "../wallet.ts";
 import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
 import { useApp } from "../context.ts";
+import { useHeartbeat } from "../hooks/useHeartbeat.ts";
 import { QuenchIcon } from "./QuenchIcon.tsx";
 import { shortAddr } from "../lib/format.ts";
 import { setTheme, useTheme } from "../lib/theme.ts";
@@ -57,8 +58,28 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 					<WalletMenu />
 				</div>
 			</div>
+			<HeartbeatBanner />
 			<ChainBanner />
 		</header>
+	);
+}
+
+function HeartbeatBanner() {
+	const beat = useHeartbeat();
+	if (beat === "ok") return null;
+	return (
+		<div role="alert" className="flex flex-wrap items-center gap-2 border-t bg-destructive/10 px-4 py-2 text-sm text-destructive sm:px-6">
+			<Unplug className="size-4 shrink-0" />
+			{beat === "down" ? (
+				<span>
+					<b>quench stopped responding.</b> Start it again in your terminal, then open the new URL it prints. Nothing on this page can be deployed until then.
+				</span>
+			) : (
+				<span>
+					<b>quench was restarted,</b> so this page's link has expired. Open the new URL printed in your terminal.
+				</span>
+			)}
+		</div>
 	);
 }
 
