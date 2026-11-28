@@ -67,6 +67,23 @@ describe("server", () => {
 		expect(res.status).toBe(403);
 	});
 
+	test("serves the UI page, styles and bundled script", async () => {
+		const page = await fetch(base + "/");
+		expect(page.status).toBe(200);
+		expect(await page.text()).toContain('src="/main.js"');
+		expect((await fetch(base + "/styles.css")).status).toBe(200);
+		const js = await fetch(base + "/main.js");
+		expect(js.status).toBe(200);
+		expect(js.headers.get("content-type")).toContain("javascript");
+		expect((await js.text()).length).toBeGreaterThan(1000);
+		expect((await fetch(base + "/../package.json")).status).toBe(404);
+	}, 30_000);
+
+	test("code: EOA vs contract", async () => {
+		expect((await api(`/api/code?address=${ALICE}`)).data.contract).toBe(false);
+		expect((await api("/api/code?address=0x4e59b44847b379578588920cA78FbF26c0B4956C")).data.contract).toBe(true);
+	});
+
 	test("session", async () => {
 		const { data } = await api("/api/session");
 		expect(data.chain.id).toBe(31337);

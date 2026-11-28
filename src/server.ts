@@ -1,7 +1,7 @@
 import { hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import type { Hex } from "viem";
-import { isHex } from "viem";
+import { isAddress, isHex } from "viem";
 import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
 import { CREATE2_FACTORY, redact } from "./chain.ts";
@@ -78,6 +78,20 @@ export function candidates(ctx: Context, type: string) {
 	return { interface: name, matched: true, deployments: ctx.store.implementing(selectors).map(summarize) };
 }
 
+const STATIC = new Set(["index.html", "styles.css"]);
+
+let bundle: Promise<string> | undefined;
+/** The browser UI, bundled from ui/main.ts on first use (Bun's bundler; no build step). */
+export function uiBundle(): Promise<string> {
+	bundle ??= (async () => {
+		const res = await Bun.build({ entrypoints: [join(UI_DIR, "main.ts")], target: "browser", minify: true });
+		if (!res.success) throw new AggregateError(res.logs, "UI bundle failed");
+		return res.outputs[0]!.text();
+	})();
+	bundle.catch(() => (bundle = undefined));
+	return bundle;
+}
+
 export function isLoopback(host: string) {
 	return host === "localhost" || host === "::1" || host.startsWith("127.");
 }
@@ -105,6 +119,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 					nativeCurrency: chain.nativeCurrency,
 					explorer: chain.blockExplorers?.default.url ?? null,
 					testnet: !!chain.testnet,
+					publicRpc: chain.rpcUrls.default.http[0] ?? null,
 				},
 				rpc: { url: redact(ctx.chain.rpcUrl), source: ctx.chain.rpcSource },
 				create2: ctx.chain.create2,
@@ -119,6 +134,13 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (method === "GET" && path === "/api/deployments") {
 			ctx.store.reload();
 			return json(ctx.store.all().map(summarize));
+		}
+		if (method === "GET" && path === "/api/code") {
+			const address = new URL(req.url).searchParams.get("address") ?? "";
+			if (!isAddress(address)) return fail(400, "invalid address");
+			const code = await ctx.chain.client.getCode({ address });
+			// EIP-7702 delegated EOAs (0xef0100…) still sign as EOAs
+			return json({ contract: !!code && code !== "0x" && !code.toLowerCase().startsWith("0xef0100") });
 		}
 		if (method === "GET" && path === "/api/candidates") {
 			const type = new URL(req.url).searchParams.get("type");
@@ -183,11 +205,17 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			}
 		}
 		if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+		if (url.pathname === "/main.js") {
+			try {
+				return new Response(await uiBundle(), { headers: { "content-type": "text/javascript; charset=utf-8" } });
+			} catch (err) {
+				console.error(err);
+				return new Response(`UI build failed: ${(err as Error).message}`, { status: 500 });
+			}
+		}
 		const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-		if (rel.includes("..")) return new Response("not found", { status: 404 });
-		const file = Bun.file(join(UI_DIR, rel));
-		if (!(await file.exists())) return new Response("not found", { status: 404 });
-		return new Response(file);
+		if (!STATIC.has(rel)) return new Response("not found", { status: 404 });
+		return new Response(Bun.file(join(UI_DIR, rel)));
 	};
 
 	let server: ReturnType<typeof Bun.serve> | undefined;
@@ -202,6 +230,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	}
 	if (!server) throw new QuenchError(`ports ${first}–${first + 19} are all in use; pass --port`);
 	port = server.port!;
+	uiBundle().catch(() => {}); // warm up; errors surface on request
 	const urlHost = loopback
 		? "127.0.0.1"
 		: hostname === "0.0.0.0" || hostname === "::"
