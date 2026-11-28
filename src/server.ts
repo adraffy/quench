@@ -1,0 +1,216 @@
+import { hostname as osHostname } from "node:os";
+import { join } from "node:path";
+import type { Hex } from "viem";
+import { isHex } from "viem";
+import type { Contract } from "./artifacts.ts";
+import { findContracts } from "./artifacts.ts";
+import { CREATE2_FACTORY, redact } from "./chain.ts";
+import type { Context, Prepared, PrepareInput } from "./deploy.ts";
+import { finalize, prepare } from "./deploy.ts";
+import { QuenchError } from "./errors.ts";
+import { toJSON } from "./json.ts";
+import type { StoredDeployment } from "./store.ts";
+
+const UI_DIR = join(import.meta.dir, "..", "ui");
+const PREPARED_TTL = 60 * 60_000;
+
+export type ServerOptions = {
+	port?: number;
+	hostname?: string;
+	token?: string;
+};
+
+export type QuenchServer = {
+	url: string;
+	port: number;
+	token: string;
+	stop(): Promise<void>;
+};
+
+function json(data: unknown, status = 200) {
+	return new Response(toJSON(data), { status, headers: { "content-type": "application/json" } });
+}
+
+function fail(status: number, error: string) {
+	return json({ error }, status);
+}
+
+function summarize(r: StoredDeployment) {
+	return {
+		label: r.label,
+		version: r.version,
+		address: r.address,
+		artifact: r.artifact,
+		args: r.args,
+		deployer: r.deployer,
+		method: r.method,
+		block: r.block,
+		timestamp: r.timestamp,
+		transactionHash: r.transactionHash,
+		verified: r.verified,
+		file: r.file,
+	};
+}
+
+function contractInfo(c: Contract, deployments: number) {
+	return {
+		id: c.id,
+		fqn: c.fqn,
+		name: c.name,
+		path: c.path,
+		category: c.category,
+		deployable: c.deployable,
+		blocked: c.blocked,
+		ctor: c.ctor ?? null,
+		compiler: c.compiler.version,
+		deployments,
+	};
+}
+
+/** Deployments that could fill a param of `internalType: "contract IFoo"`. */
+export function candidates(ctx: Context, type: string) {
+	const name = type.replace(/^contract\s+/, "").replace(/\[\d*\]$/g, "").split(".").at(-1)!;
+	const ifaces = findContracts(ctx.contracts, name);
+	const all = ctx.store.all().map(summarize);
+	if (!ifaces.length) return { interface: null, matched: false, deployments: all };
+	const selectors = [...new Set(ifaces.flatMap((c) => c.selectors))];
+	if (!selectors.length) return { interface: name, matched: false, deployments: all };
+	return { interface: name, matched: true, deployments: ctx.store.implementing(selectors).map(summarize) };
+}
+
+export function isLoopback(host: string) {
+	return host === "localhost" || host === "::1" || host.startsWith("127.");
+}
+
+export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServer {
+	const hostname = opts.hostname ?? "127.0.0.1";
+	const loopback = isLoopback(hostname);
+	const token = opts.token ?? Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
+	const prepared = new Map<string, Prepared>();
+	let port = 0;
+
+	const gc = () => {
+		const now = Date.now();
+		for (const [k, p] of prepared) if (now - p.createdAt > PREPARED_TTL) prepared.delete(k);
+	};
+
+	const api = async (req: Request, path: string): Promise<Response> => {
+		const method = req.method;
+		if (method === "GET" && path === "/api/session") {
+			const { chain } = ctx.chain;
+			return json({
+				chain: {
+					id: chain.id,
+					name: chain.name,
+					nativeCurrency: chain.nativeCurrency,
+					explorer: chain.blockExplorers?.default.url ?? null,
+					testnet: !!chain.testnet,
+				},
+				rpc: { url: redact(ctx.chain.rpcUrl), source: ctx.chain.rpcSource },
+				create2: ctx.chain.create2,
+				factory: CREATE2_FACTORY,
+			});
+		}
+		if (method === "GET" && path === "/api/contracts") {
+			const counts = new Map<string, number>();
+			for (const r of ctx.store.all()) counts.set(r.artifact, (counts.get(r.artifact) ?? 0) + 1);
+			return json(ctx.contracts.map((c) => contractInfo(c, counts.get(c.fqn) ?? 0)));
+		}
+		if (method === "GET" && path === "/api/deployments") {
+			ctx.store.reload();
+			return json(ctx.store.all().map(summarize));
+		}
+		if (method === "GET" && path === "/api/candidates") {
+			const type = new URL(req.url).searchParams.get("type");
+			if (!type) return fail(400, "missing ?type=");
+			return json(candidates(ctx, type));
+		}
+		if (method === "POST" && path === "/api/prepare") {
+			let body: PrepareInput;
+			try {
+				body = await req.json();
+			} catch {
+				return fail(400, "invalid JSON");
+			}
+			if (!body || typeof body.contract !== "string" || typeof body.from !== "string") {
+				return fail(400, "contract and from are required");
+			}
+			gc();
+			ctx.store.reload();
+			const { result, prepared: p } = await prepare(ctx, body);
+			if (p) prepared.set(p.id, p);
+			return json(result);
+		}
+		if (method === "POST" && path === "/api/submitted") {
+			let body: { prepareId?: string; txHash?: string };
+			try {
+				body = await req.json();
+			} catch {
+				return fail(400, "invalid JSON");
+			}
+			const p = body.prepareId ? prepared.get(body.prepareId) : undefined;
+			if (!p) return fail(404, "unknown or expired prepareId; prepare again");
+			if (!body.txHash || !isHex(body.txHash) || body.txHash.length !== 66) return fail(400, "invalid txHash");
+			try {
+				const record = await finalize(ctx, p, body.txHash as Hex);
+				prepared.delete(p.id);
+				return json({ record: summarize(record) });
+			} catch (err) {
+				if (err instanceof QuenchError) return fail(409, err.message);
+				throw err;
+			}
+		}
+		return fail(404, "not found");
+	};
+
+	const fetch = async (req: Request): Promise<Response> => {
+		const url = new URL(req.url);
+		// DNS-rebinding guard when bound to loopback: only answer requests addressed to
+		// localhost. On other interfaces the Host varies, and the token is the guard.
+		if (loopback) {
+			const host = req.headers.get("host") ?? "";
+			if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}` && host !== `[::1]:${port}`) {
+				return new Response("bad host", { status: 403 });
+			}
+		}
+		if (url.pathname.startsWith("/api/")) {
+			if (req.headers.get("authorization") !== `Bearer ${token}`) return fail(401, "missing or bad token");
+			try {
+				return await api(req, url.pathname);
+			} catch (err) {
+				console.error(err);
+				return fail(500, (err as Error).message);
+			}
+		}
+		if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+		const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+		if (rel.includes("..")) return new Response("not found", { status: 404 });
+		const file = Bun.file(join(UI_DIR, rel));
+		if (!(await file.exists())) return new Response("not found", { status: 404 });
+		return new Response(file);
+	};
+
+	let server: ReturnType<typeof Bun.serve> | undefined;
+	const first = opts.port ?? 4321;
+	for (let p = first; p < first + 20; p++) {
+		try {
+			server = Bun.serve({ hostname, port: p, fetch, idleTimeout: 0 });
+			break;
+		} catch (err) {
+			if (opts.port === 0 || (err as { code?: string }).code !== "EADDRINUSE") throw err;
+		}
+	}
+	if (!server) throw new QuenchError(`ports ${first}–${first + 19} are all in use; pass --port`);
+	port = server.port!;
+	const urlHost = loopback
+		? "127.0.0.1"
+		: hostname === "0.0.0.0" || hostname === "::"
+			? osHostname()
+			: hostname.includes(":") ? `[${hostname}]` : hostname;
+	return {
+		url: `http://${urlHost}:${port}/#t=${token}`,
+		port,
+		token,
+		stop: () => server!.stop(true),
+	};
+}

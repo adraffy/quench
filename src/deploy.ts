@@ -1,0 +1,346 @@
+import type { Address, Hex } from "viem";
+import {
+	BaseError,
+	concat,
+	decodeErrorResult,
+	encodeAbiParameters,
+	encodeDeployData,
+	getAddress,
+	getContractAddress,
+	isHex,
+	keccak256,
+} from "viem";
+import type { Contract } from "./artifacts.ts";
+import { findContracts } from "./artifacts.ts";
+import type { ChainContext } from "./chain.ts";
+import { CREATE2_FACTORY } from "./chain.ts";
+import { codeHash } from "./codehash.ts";
+import { QuenchError } from "./errors.ts";
+import type { DeploymentRecord, StoredDeployment } from "./store.ts";
+import { Store } from "./store.ts";
+import { coerceArgs, parseInteger, ValueError } from "./values.ts";
+
+export type Method = "create2" | "create";
+
+export type PrepareInput = {
+	contract: string;
+	args?: unknown;
+	value?: string;
+	label?: string;
+	version?: number;
+	method?: Method;
+	salt?: Hex;
+	from: Address;
+};
+
+export type Prepared = {
+	id: string;
+	contract: Contract;
+	args: unknown[];
+	argsEncoded: Hex;
+	initcode: Hex;
+	label: string;
+	version: number;
+	method: Method;
+	salt?: Hex;
+	from: Address;
+	tx: { to: Address | null; data: Hex; value: bigint };
+	predicted: Address;
+	createdAt: number;
+};
+
+export type PrepareResult = {
+	ok: boolean;
+	prepareId?: string;
+	label?: string;
+	version?: number;
+	method?: Method;
+	salt?: Hex;
+	tx?: Prepared["tx"];
+	predictedAddress?: Address;
+	gas?: bigint;
+	fees?: { maxFeePerGas: bigint; maxPriorityFeePerGas?: bigint; baseFeePerGas?: bigint };
+	cost?: { max: bigint; likely: bigint };
+	warnings: string[];
+	errors: { path?: string; message: string }[];
+};
+
+export type Context = {
+	chain: ChainContext;
+	store: Store;
+	contracts: Contract[];
+};
+
+/** Default CREATE2 salt: keccak256(abi.encode(label, version)). */
+export function defaultSalt(label: string, version: number): Hex {
+	return keccak256(encodeAbiParameters([{ type: "string" }, { type: "uint256" }], [label, BigInt(version)]));
+}
+
+/** Hex revert data from a viem error, if any. */
+function revertData(err: unknown): Hex | undefined {
+	let found: Hex | undefined;
+	const visit = (e: unknown) => {
+		const d = (e as { data?: unknown })?.data;
+		if (typeof d === "string" && isHex(d) && d.length >= 10) found ??= d;
+		else if (d && typeof d === "object") {
+			const dd = (d as { data?: unknown }).data;
+			if (typeof dd === "string" && isHex(dd) && dd.length >= 10) found ??= dd;
+		}
+	};
+	if (err instanceof BaseError) err.walk((e) => (visit(e), false));
+	else visit(err);
+	return found;
+}
+
+export function describeRevert(err: unknown, contract?: Contract): string {
+	const data = revertData(err);
+	if (data) {
+		try {
+			const r = decodeErrorResult({ abi: contract?.abi ?? [], data });
+			if (r.errorName === "Error") return `reverted: ${r.args?.[0]}`;
+			if (r.errorName === "Panic") return `panicked: code 0x${(r.args?.[0] as bigint).toString(16)}`;
+			return `reverted: ${r.errorName}(${(r.args ?? []).map(String).join(", ")})`;
+		} catch {
+			return `reverted with data ${data.slice(0, 74)}${data.length > 74 ? "…" : ""}`;
+		}
+	}
+	const msg = err instanceof BaseError ? err.shortMessage : (err as Error)?.message;
+	return `reverted: ${msg ?? String(err)}`;
+}
+
+function isEoaCode(code: Hex | undefined) {
+	return !code || code === "0x" || code.toLowerCase().startsWith("0xef0100"); // EIP-7702 delegation
+}
+
+export async function prepare(ctx: Context, input: PrepareInput): Promise<{ result: PrepareResult; prepared?: Prepared }> {
+	const errors: PrepareResult["errors"] = [];
+	const warnings: string[] = [];
+	const done = (extra: Partial<PrepareResult> = {}) => ({ result: { ok: false, warnings, errors, ...extra } });
+
+	const matches = findContracts(ctx.contracts, input.contract);
+	if (matches.length !== 1) {
+		errors.push({
+			message: matches.length
+				? `"${input.contract}" is ambiguous: ${matches.map((c) => c.id).join(", ")}`
+				: `no contract "${input.contract}"`,
+		});
+		return done();
+	}
+	const contract = matches[0]!;
+	if (!contract.deployable) errors.push({ message: `${contract.id} is abstract or an interface` });
+	if (contract.blocked) errors.push({ message: `${contract.id} ${contract.blocked}` });
+
+	let from: Address | undefined;
+	try {
+		from = getAddress(input.from);
+	} catch {
+		errors.push({ path: "from", message: "invalid sender address" });
+	}
+
+	let args: unknown[] = [];
+	try {
+		args = coerceArgs(contract.ctor?.inputs ?? [], input.args ?? []);
+	} catch (err) {
+		if (!(err instanceof ValueError)) throw err;
+		errors.push({ path: err.path, message: err.message });
+	}
+
+	let value = 0n;
+	if (input.value !== undefined && input.value !== "") {
+		try {
+			value = parseInteger(input.value);
+			if (value < 0n) throw new Error("negative");
+		} catch (err) {
+			errors.push({ path: "value", message: `invalid value: ${(err as Error).message}` });
+		}
+		if (value > 0n && contract.ctor?.stateMutability !== "payable") {
+			errors.push({ path: "value", message: "constructor is not payable" });
+		}
+	}
+
+	const label = input.label?.trim() || contract.name;
+	const version = input.version ?? ctx.store.nextVersion(label);
+	const versionError = ctx.store.checkNewVersion(label, version);
+	if (versionError) errors.push({ path: "version", message: versionError });
+
+	const method: Method = input.method ?? "create2";
+	if (method === "create2" && !ctx.chain.create2) {
+		errors.push({ path: "method", message: `the CREATE2 factory (${CREATE2_FACTORY}) isn't deployed on ${ctx.chain.chain.name}` });
+	}
+	let salt: Hex | undefined;
+	if (method === "create2") {
+		salt = input.salt ?? defaultSalt(label, version);
+		if (!isHex(salt) || salt.length !== 66) errors.push({ path: "salt", message: "salt must be 32 bytes of hex" });
+	}
+
+	if (errors.length || !from) return done({ label, version, method, salt });
+
+	const initcode = encodeDeployData({ abi: contract.abi, bytecode: contract.bytecode, args } as Parameters<typeof encodeDeployData>[0]);
+	const argsEncoded = `0x${initcode.slice(contract.bytecode.length)}` as Hex;
+	const { client } = ctx.chain;
+
+	let tx: Prepared["tx"];
+	let predicted: Address;
+	if (method === "create2") {
+		tx = { to: CREATE2_FACTORY, data: concat([salt!, initcode]), value };
+		predicted = getContractAddress({ opcode: "CREATE2", from: CREATE2_FACTORY, salt: salt!, bytecode: initcode });
+	} else {
+		const code = await client.getCode({ address: from });
+		if (!isEoaCode(code)) {
+			errors.push({ path: "method", message: "CREATE needs an EOA sender; this account is a smart contract. Use CREATE2." });
+			return done({ label, version, method });
+		}
+		const nonce = await client.getTransactionCount({ address: from, blockTag: "pending" });
+		tx = { to: null, data: initcode, value };
+		predicted = getContractAddress({ from, nonce: BigInt(nonce) });
+		warnings.push("the address depends on your account's nonce; sending any other transaction first changes it");
+	}
+
+	const existing = await client.getCode({ address: predicted });
+	if (existing && existing !== "0x") {
+		errors.push({
+			path: method === "create2" ? "salt" : undefined,
+			message: `${predicted} already has code but quench has no record of it; use a different salt or version`,
+		});
+		return done({ label, version, method, salt, predictedAddress: predicted, tx });
+	}
+
+	const call = { account: from, to: tx.to ?? undefined, data: tx.data, value: tx.value };
+	// The CREATE2 factory drops revert data, so when it fails, replay the plain creation
+	// with the factory as sender (same msg.sender the constructor would see) for a reason.
+	const whyCreate2Failed = async () => {
+		try {
+			await client.call({ account: CREATE2_FACTORY, data: initcode, value });
+			return "constructor failed";
+		} catch (err) {
+			return describeRevert(err, contract);
+		}
+	};
+	try {
+		const res = await client.call(call);
+		if (method === "create2") {
+			const returned = res.data && res.data.length >= 42 ? getAddress(`0x${res.data.slice(-40)}`) : undefined;
+			if (returned !== predicted) errors.push({ message: `simulation: ${await whyCreate2Failed()}` });
+		}
+	} catch (err) {
+		const reason = method === "create2" && !revertData(err) ? await whyCreate2Failed() : describeRevert(err, contract);
+		errors.push({ message: `simulation: ${reason}` });
+	}
+
+	let gas: bigint | undefined;
+	let fees: PrepareResult["fees"];
+	let cost: PrepareResult["cost"];
+	if (!errors.length) {
+		try {
+			gas = await client.estimateGas(call);
+		} catch (err) {
+			errors.push({ message: `gas estimate: ${describeRevert(err, contract)}` });
+		}
+		try {
+			const block = await client.getBlock();
+			try {
+				const f = await client.estimateFeesPerGas();
+				fees = { maxFeePerGas: f.maxFeePerGas!, maxPriorityFeePerGas: f.maxPriorityFeePerGas, baseFeePerGas: block.baseFeePerGas ?? undefined };
+			} catch {
+				fees = { maxFeePerGas: await client.getGasPrice() };
+			}
+			if (gas) {
+				const likelyPrice = fees.baseFeePerGas !== undefined
+					? fees.baseFeePerGas + (fees.maxPriorityFeePerGas ?? 0n)
+					: fees.maxFeePerGas;
+				cost = { max: gas * fees.maxFeePerGas, likely: gas * likelyPrice };
+			}
+		} catch (err) {
+			warnings.push(`could not fetch fees: ${(err as Error).message.split("\n")[0]}`);
+		}
+	}
+
+	const base = { label, version, method, salt, tx, predictedAddress: predicted, gas, fees, cost };
+	if (errors.length) return done(base);
+
+	const prepared: Prepared = {
+		id: crypto.randomUUID(),
+		contract,
+		args,
+		argsEncoded,
+		initcode,
+		label,
+		version,
+		method,
+		salt,
+		from,
+		tx,
+		predicted,
+		createdAt: Date.now(),
+	};
+	return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, ...base } };
+}
+
+/** Wait for the deployment tx, check it did what was prepared, and record it. */
+export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout = 15 * 60_000 } = {}): Promise<StoredDeployment> {
+	const { client } = ctx.chain;
+	let receipt;
+	try {
+		receipt = await client.waitForTransactionReceipt({ hash, timeout });
+	} catch (err) {
+		throw new QuenchError(`no receipt for ${hash}: ${(err as Error).message.split("\n")[0]}`);
+	}
+	if (receipt.status !== "success") throw new QuenchError(`transaction ${hash} reverted`);
+
+	const tx = await client.getTransaction({ hash });
+	if (p.method === "create") {
+		const same =
+			tx.from.toLowerCase() === p.from.toLowerCase() &&
+			tx.to === null &&
+			tx.input.toLowerCase() === p.tx.data.toLowerCase() &&
+			tx.value === p.tx.value;
+		if (!same) throw new QuenchError(`transaction ${hash} isn't the prepared deployment`);
+		if (receipt.contractAddress?.toLowerCase() !== p.predicted.toLowerCase()) {
+			throw new QuenchError(`deployed to ${receipt.contractAddress}, expected ${p.predicted} (nonce changed?)`);
+		}
+	}
+	// For CREATE2 the address commits to the exact initcode + salt, so code at the
+	// predicted address (which was empty when prepared) proves the deployment. This also
+	// works for smart-account wallets, whose tx goes through the account, not the factory.
+	const code = await client.getCode({ address: p.predicted, blockNumber: receipt.blockNumber });
+	if (!code || code === "0x") throw new QuenchError(`no code at ${p.predicted} after ${hash}`);
+
+	const block = await client.getBlock({ blockNumber: receipt.blockNumber });
+	const c = p.contract;
+	const record: DeploymentRecord = {
+		address: p.predicted,
+		abi: c.abi,
+		args: p.args,
+		transactionHash: hash,
+		receipt: {
+			from: receipt.from,
+			to: receipt.to,
+			contractAddress: receipt.contractAddress ?? null,
+			transactionIndex: receipt.transactionIndex,
+			gasUsed: receipt.gasUsed.toString(),
+			effectiveGasPrice: receipt.effectiveGasPrice.toString(),
+			blockHash: receipt.blockHash,
+			blockNumber: Number(receipt.blockNumber),
+			status: 1,
+		},
+		bytecode: c.bytecode,
+		deployedBytecode: c.deployedBytecode,
+		metadata: c.rawMetadata,
+		label: p.label,
+		version: p.version,
+		artifact: c.fqn,
+		chainId: ctx.chain.chain.id,
+		block: Number(receipt.blockNumber),
+		txIndex: receipt.transactionIndex,
+		timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+		deployer: p.from,
+		method: p.method,
+		salt: p.salt,
+		value: p.tx.value ? p.tx.value.toString() : undefined,
+		codeHash: codeHash(c.bytecode, c.deployedBytecode),
+		argsEncoded: p.argsEncoded,
+		compiler: c.compiler,
+		verified: {},
+	};
+	return ctx.store.write(record);
+}

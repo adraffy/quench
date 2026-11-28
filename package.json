@@ -1,0 +1,28 @@
+{
+  "name": "@adraffy/quench",
+  "version": "0.0.1",
+  "description": "Browser-signed deployments for Foundry projects",
+  "type": "module",
+  "bin": {
+    "quench": "src/cli.ts"
+  },
+  "files": [
+    "src",
+    "ui"
+  ],
+  "engines": {
+    "bun": ">=1.2"
+  },
+  "scripts": {
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

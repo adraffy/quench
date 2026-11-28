@@ -1,0 +1,173 @@
+import { linkSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, renameSync } from "node:fs";
+import { join, relative } from "node:path";
+import type { Abi, Address, Hex } from "viem";
+import { selectorsOf } from "./artifacts.ts";
+import { QuenchError } from "./errors.ts";
+import { toJSON } from "./json.ts";
+
+export type DeploymentRecord = {
+	// hardhat-deploy compatible
+	address: Address;
+	abi: Abi;
+	args: unknown[];
+	transactionHash: Hex;
+	receipt: {
+		from: Address;
+		to: Address | null;
+		contractAddress: Address | null;
+		transactionIndex: number;
+		gasUsed: string;
+		effectiveGasPrice: string;
+		blockHash: Hex;
+		blockNumber: number;
+		status: 1 | 0;
+	};
+	bytecode: Hex;
+	deployedBytecode: Hex;
+	metadata: string;
+	// quench
+	label: string;
+	version: number;
+	artifact: string;
+	chainId: number;
+	block: number;
+	txIndex: number;
+	timestamp: string;
+	deployer: Address;
+	method: "create2" | "create";
+	salt?: Hex;
+	value?: string;
+	codeHash: Hex;
+	argsEncoded: Hex;
+	compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };
+	run?: string;
+	verified: Record<string, boolean>;
+};
+
+export type StoredDeployment = DeploymentRecord & { file: string; selectors: Hex[] };
+
+const LABEL_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+const FILE_RE = /^v([1-9]\d*)\.json$/;
+
+export function validateLabel(label: string) {
+	if (!LABEL_RE.test(label) || label.length > 100) {
+		return `invalid label "${label}" (letters, digits, "_", "-", "." only; can't start with "." or "-")`;
+	}
+}
+
+export class Store {
+	readonly dir: string;
+	private records: StoredDeployment[] = [];
+
+	constructor(
+		readonly root: string,
+		readonly chainId: number,
+	) {
+		this.dir = join(root, "deployments", String(chainId));
+		this.reload();
+	}
+
+	reload() {
+		const records: StoredDeployment[] = [];
+		let labels: string[] = [];
+		try {
+			labels = readdirSync(this.dir, { withFileTypes: true })
+				.filter((e) => e.isDirectory() && e.name !== "runs")
+				.map((e) => e.name);
+		} catch {}
+		for (const label of labels) {
+			for (const name of readdirSync(join(this.dir, label))) {
+				const m = name.match(FILE_RE);
+				if (!m) continue;
+				const file = join(this.dir, label, name);
+				let r: DeploymentRecord;
+				try {
+					r = JSON.parse(readFileSync(file, "utf8"));
+				} catch (err) {
+					throw new QuenchError(`could not parse ${relative(this.root, file)}: ${(err as Error).message}`);
+				}
+				// the path is the source of truth for label + version
+				r.label = label;
+				r.version = Number(m[1]);
+				records.push({ ...r, file: relative(this.root, file), selectors: selectorsOf(r.abi ?? []) });
+			}
+		}
+		records.sort((a, b) => a.block - b.block || a.txIndex - b.txIndex || a.label.localeCompare(b.label) || a.version - b.version);
+		this.records = records;
+	}
+
+	all(): StoredDeployment[] {
+		return this.records;
+	}
+
+	versions(label: string): StoredDeployment[] {
+		return this.records.filter((r) => r.label === label).sort((a, b) => a.version - b.version);
+	}
+
+	get(label: string, version: number) {
+		return this.records.find((r) => r.label === label && r.version === version);
+	}
+
+	latest(label: string) {
+		return this.versions(label).at(-1);
+	}
+
+	nextVersion(label: string) {
+		return (this.latest(label)?.version ?? 0) + 1;
+	}
+
+	/** Why `label` at `version` can't be newly deployed, or undefined if it can. */
+	checkNewVersion(label: string, version: number): string | undefined {
+		const bad = validateLabel(label);
+		if (bad) return bad;
+		if (!Number.isSafeInteger(version) || version < 1) return `version must be a positive integer`;
+		const existing = this.get(label, version);
+		if (existing) return `${label} v${version} is already deployed at ${existing.address} (${existing.file})`;
+		const latest = this.latest(label);
+		if (latest && version < latest.version) {
+			return `versions must increase: ${label} is already at v${latest.version}, so a new deployment must be v${latest.version + 1} or higher`;
+		}
+	}
+
+	/** Deployments whose ABI includes every given selector. */
+	implementing(selectors: Hex[]) {
+		const want = selectors.map((s) => s.toLowerCase());
+		return this.records.filter((r) => {
+			const have = new Set(r.selectors.map((s) => s.toLowerCase()));
+			return want.every((s) => have.has(s));
+		});
+	}
+
+	/** Write a new record. Fails if the file already exists. */
+	write(record: DeploymentRecord): StoredDeployment {
+		const bad = this.checkNewVersion(record.label, record.version);
+		if (bad) throw new QuenchError(bad);
+		const dir = join(this.dir, record.label);
+		mkdirSync(dir, { recursive: true });
+		const file = join(dir, `v${record.version}.json`);
+		const tmp = join(dir, `.v${record.version}.${process.pid}.${Date.now()}.tmp`);
+		writeFileSync(tmp, toJSON(record, 2) + "\n");
+		try {
+			linkSync(tmp, file); // atomic, and fails if the file exists
+		} catch (err) {
+			throw new QuenchError(`could not write ${relative(this.root, file)}: ${(err as Error).message}`);
+		} finally {
+			unlinkSync(tmp);
+		}
+		this.reload();
+		return this.get(record.label, record.version)!;
+	}
+
+	/** Update fields of an existing record (only used for verification status). */
+	update(label: string, version: number, patch: Partial<Pick<DeploymentRecord, "verified">>) {
+		const r = this.get(label, version);
+		if (!r) throw new QuenchError(`no record for ${label} v${version}`);
+		const file = join(this.root, r.file);
+		const data: DeploymentRecord = JSON.parse(readFileSync(file, "utf8"));
+		Object.assign(data, patch);
+		const tmp = `${file}.${process.pid}.tmp`;
+		writeFileSync(tmp, toJSON(data, 2) + "\n");
+		renameSync(tmp, file);
+		this.reload();
+	}
+}
