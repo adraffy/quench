@@ -1,0 +1,135 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Contract } from "../src/artifacts.ts";
+import { loadArtifacts } from "../src/artifacts.ts";
+import { loadProject } from "../src/project.ts";
+import { scaffold, starterPlan } from "../src/script/scaffold.ts";
+import { generateTypes, recordedLabels, writeTypes } from "../src/script/typegen.ts";
+import { EXAMPLE, tempProject } from "./helpers.ts";
+
+const TSC = join(import.meta.dir, "..", "node_modules", ".bin", "tsc");
+
+let project: ReturnType<typeof tempProject>;
+let contracts: Contract[];
+
+/** Run tsc on the project; returns "file(line,col): error TSxxxx: …" lines. */
+function tsc(dir: string): string[] {
+	const p = Bun.spawnSync([TSC, "-p", join(dir, "tsconfig.json"), "--pretty", "false"], { cwd: dir });
+	return p.stdout
+		.toString()
+		.split("\n")
+		.filter((l) => l.includes("error TS"))
+		.map((l) => l.slice(l.indexOf("deploy/")));
+}
+
+beforeAll(async () => {
+	project = tempProject(EXAMPLE);
+	const p = await loadProject(project.dir);
+	contracts = loadArtifacts(p);
+	writeTypes(project.dir, contracts);
+	writeFileSync(
+		join(project.dir, "tsconfig.json"),
+		JSON.stringify({
+			compilerOptions: { target: "ESNext", module: "ESNext", moduleResolution: "bundler", strict: true, noEmit: true, paths: { quench: ["./.quench/quench.d.ts"] } },
+			include: ["deploy", ".quench"],
+		}),
+	);
+}, 60_000);
+
+afterAll(() => project?.cleanup());
+
+describe("generated types", () => {
+	test("the example plan typechecks", () => {
+		expect(tsc(project.dir)).toEqual([]);
+	}, 60_000);
+
+	test("mistakes are editor errors", () => {
+		writeFileSync(
+			join(project.dir, "deploy", "bad.ts"),
+			`import { parseEther, plan } from "quench";
+export default plan()
+	.deploy("vault", "Vault", ({ token, wallet }) => [token, wallet, 1n])
+	.deploy("token", "Token", ({ wallet }) => ["T", "T", 18, wallet, wallet])
+	.deploy("nope", "Tokn", [])
+	.call("fund", ({ token }) => token.mint(1n))
+	.compute("bal", async ({ token, wallet }) => { const b: string = await token.balanceOf(wallet); return b; })
+	.deploy("reg", "Registry", ({ wallet }) => [wallet, "0x00", 7, ["a"]])
+	.deploy("split", "Splitter", ({ wallet }) => [[{ account: wallet, shares: "1.5 ether" }]], { value: parseEther("1") });
+`,
+		);
+		const errors = tsc(project.dir);
+		const lines = errors.map((e) => Number(e.match(/\((\d+),/)?.[1]));
+		expect(lines).toEqual([3, 4, 5, 6, 7]); // later unit · address as uint · no such contract · no such function · bigint as string
+		expect(errors[0]).toContain("Property 'token' does not exist");
+		expect(errors[2]).toContain('"Tokn"');
+		expect(errors[3]).toContain("Property 'mint' does not exist");
+	}, 60_000);
+
+	test("overloads and signatures", () => {
+		const fake = {
+			...contracts.find((c) => c.name === "Token")!,
+			abi: [
+				{ type: "function", name: "f", inputs: [{ name: "a", type: "uint256" }], outputs: [], stateMutability: "nonpayable" },
+				{ type: "function", name: "f", inputs: [{ name: "a", type: "address" }], outputs: [], stateMutability: "nonpayable" },
+				{ type: "function", name: "g", inputs: [], outputs: [{ name: "", type: "uint8" }, { name: "", type: "address" }], stateMutability: "view" },
+			],
+		} as Contract;
+		const d = generateTypes([fake]);
+		expect(d).toContain('"f"(a: IntLike): Promise<Receipt>;');
+		expect(d).toContain('"f"(a: AddressLike): Promise<Receipt>;');
+		expect(d).toContain('"f(uint256)"(a: IntLike): Promise<Receipt>;');
+		expect(d).toContain('"f(address)"(a: AddressLike): Promise<Receipt>;');
+		expect(d).toContain('"g"(): Promise<readonly [bigint, Address]>;');
+	});
+
+	test("labels from the records type use()", () => {
+		const dir = join(project.dir, "deployments", "1", "USDC");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "v1.json"), JSON.stringify({ artifact: "src/Token.sol:Token", abi: [] }));
+		expect(recordedLabels(project.dir)).toEqual({ USDC: "Token" });
+		expect(generateTypes(contracts, { USDC: "Token" })).toContain('"USDC": "Token";');
+	});
+});
+
+describe("quench new", () => {
+	test("starter plan for a contract", () => {
+		const text = starterPlan(contracts.find((c) => c.name === "Splitter"));
+		expect(text).toContain('.deploy("splitter", "Splitter", () => [');
+		expect(text).toContain("[] /* payees_: tuple[] */");
+		expect(starterPlan(undefined)).toContain('.compute("hello"');
+	});
+
+	test("creates the plan, tsconfig and .gitignore entry; never overwrites", () => {
+		const p = tempProject(EXAMPLE);
+		try {
+			writeFileSync(join(p.dir, ".gitignore"), "out/\n");
+			const r = scaffold(p.dir, join(p.dir, "deploy", "new.ts"), contracts.find((c) => c.name === "Token"));
+			expect(r).toEqual({ plan: join(p.dir, "deploy", "new.ts"), tsconfig: "created", gitignore: "added" });
+			expect(readFileSync(join(p.dir, "deploy", "new.ts"), "utf8")).toContain("quench deploy/new.ts --dry");
+			expect(JSON.parse(readFileSync(join(p.dir, "tsconfig.json"), "utf8")).compilerOptions.paths.quench).toEqual(["./.quench/quench.d.ts"]);
+			expect(readFileSync(join(p.dir, ".gitignore"), "utf8")).toBe("out/\n# quench: generated types\n.quench/\n");
+			// again: the plan exists → error; a second plan leaves tsconfig and .gitignore alone
+			expect(() => scaffold(p.dir, join(p.dir, "deploy", "new.ts"), undefined)).toThrow("already exists");
+			const r2 = scaffold(p.dir, join(p.dir, "deploy", "two.ts"), undefined);
+			expect(r2.tsconfig).toBe("has-mapping");
+			expect(r2.gitignore).toBe("present");
+		} finally {
+			p.cleanup();
+		}
+	});
+
+	test("an existing tsconfig is never edited", () => {
+		const p = tempProject(EXAMPLE);
+		try {
+			const mine = '{ "compilerOptions": { "strict": true } }\n';
+			writeFileSync(join(p.dir, "tsconfig.json"), mine);
+			expect(scaffold(p.dir, join(p.dir, "deploy", "x.ts"), undefined).tsconfig).toBe("needs-mapping");
+			expect(readFileSync(join(p.dir, "tsconfig.json"), "utf8")).toBe(mine);
+			expect(existsSync(join(p.dir, ".gitignore"))).toBe(false);
+		} finally {
+			p.cleanup();
+		}
+	});
+});
+

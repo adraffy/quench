@@ -3,3 +3,4 @@ test/**/out/
 test/**/cache/
 deployments/
 .DS_Store
+.quench/

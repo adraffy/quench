@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { homedir, hostname } from "node:os";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Address } from "viem";
 import { isAddress } from "viem";
@@ -11,7 +11,11 @@ import { c } from "./color.ts";
 import { QuenchError } from "./errors.ts";
 import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
+import { loadArtifacts } from "./artifacts.ts";
+import { loadProject } from "./project.ts";
 import { simulate } from "./script/engine.ts";
+import { scaffold, TSCONFIG_HINT } from "./script/scaffold.ts";
+import { writeTypes } from "./script/typegen.ts";
 import { formatPlan, planJSON } from "./script/plan.ts";
 import { isLoopback } from "./server.ts";
 import { upgrade, versionInfo } from "./upgrade.ts";
@@ -21,6 +25,8 @@ const HELP = `quench — browser-signed deployments for Foundry projects
 usage:
   quench [options]              pick a contract and deploy it from the browser
   quench <script.ts> [options]  run a deployment script (simulation + plan for now; see --dry)
+  quench new <plan.ts>          start a deployment plan (+ editor types)
+  quench types                  regenerate editor types (.quench/quench.d.ts)
   quench upgrade                update quench to the latest version
   quench version                show which quench this is (also: --version)
 
@@ -51,9 +57,14 @@ script options:
   -h, --help          show this help
 `;
 
-const COMMANDS: Record<string, () => Promise<void>> = {
-	upgrade,
-	version: printVersion,
+type Values = Record<string, string | string[] | boolean | undefined>;
+
+/** Subcommands: `quench <name> [args]`. */
+const COMMANDS: Record<string, { run: (args: string[], values: Values) => Promise<void>; args: number }> = {
+	upgrade: { run: () => upgrade(), args: 0 },
+	version: { run: () => printVersion(), args: 0 },
+	types: { run: (_, v) => typesCommand(v), args: 0 },
+	new: { run: (a, v) => newCommand(a[0], v), args: 1 },
 };
 
 /** Words people try that mean a command, for "did you mean". */
@@ -123,8 +134,11 @@ async function main() {
 	if (first !== undefined) {
 		const command = COMMANDS[first];
 		if (command) {
-			if (rest.length) throw new QuenchError(`\`quench ${first}\` takes no arguments`);
-			return command();
+			if (rest.length > command.args) {
+				throw new QuenchError(command.args ? `\`quench ${first}\` takes ${command.args} argument${command.args === 1 ? "" : "s"}` : `\`quench ${first}\` takes no arguments`);
+			}
+			await command.run(rest, values);
+			process.exit(process.exitCode ?? 0);
 		}
 		if (!/\.(ts|mts|js|mjs)$/.test(first)) {
 			const guess = suggest(first);
@@ -232,8 +246,6 @@ async function main() {
 	process.on("SIGTERM", stop);
 }
 
-type Values = Record<string, string | string[] | boolean | undefined>;
-
 /** `--set key=value` → { key: value }; values that look like JSON arrays/objects are parsed. */
 function parseSets(sets: string[] = []): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
@@ -270,6 +282,7 @@ async function runScript(path: string, values: Values) {
 		if (!values["no-build"]) say(process.stdout.isTTY && !json ? "\r\x1b[K" : "\n");
 	});
 	try {
+		writeTypes(ctx.project.root, ctx.contracts);
 		if (!json) say(c.gray("  simulating…"));
 		const plan = await simulate(ctx, resolve(path), { from: from as Address | undefined, values: parseSets(values.set as string[] | undefined) });
 		if (!json) say(process.stdout.isTTY ? "\r\x1b[K" : "\n");
@@ -286,6 +299,42 @@ async function runScript(path: string, values: Values) {
 	} finally {
 		ctx.cleanup();
 	}
+}
+
+/** Build (unless --no-build) and load the project, without a chain. */
+async function loadForTypes(values: Values) {
+	if (!values["no-build"]) process.stdout.write(c.gray("  forge build…"));
+	const project = await loadProject(values.root as string | undefined ?? process.cwd(), { build: !values["no-build"], profile: values.profile as string | undefined }).finally(() => {
+		if (!values["no-build"]) process.stdout.write(process.stdout.isTTY ? "\r\x1b[K" : "\n");
+	});
+	return { project, contracts: loadArtifacts(project) };
+}
+
+async function typesCommand(values: Values) {
+	const { project, contracts } = await loadForTypes(values);
+	const file = writeTypes(project.root, contracts);
+	console.log(`  ${c.green("wrote")} ${relative(process.cwd(), file) || file}`);
+	const tsconfig = join(project.root, "tsconfig.json");
+	if (!existsSync(tsconfig) || !/"quench"\s*:/.test(readFileSync(tsconfig, "utf8"))) {
+		console.log(c.gray(`  for editor types, map "quench" to it in tsconfig.json: ${TSCONFIG_HINT}`));
+	}
+}
+
+async function newCommand(path: string | undefined, values: Values) {
+	if (!path) throw new QuenchError("usage: quench new <plan.ts>   (e.g. quench new deploy/plan.ts)");
+	if (!/\.(ts|mts)$/.test(path)) throw new QuenchError(`a plan is a TypeScript file: ${path}.ts?`);
+	const { project, contracts } = await loadForTypes(values);
+	const pick = contracts.find((x) => x.deployable && !x.blocked && x.category === "src");
+	const r = scaffold(project.root, resolve(path), pick);
+	writeTypes(project.root, contracts);
+	const rel = (p: string) => relative(process.cwd(), p) || p;
+	console.log(`  ${c.green("created")} ${rel(r.plan)}${pick ? c.gray(` (deploys ${pick.name}; edit the arguments)`) : ""}`);
+	console.log(`  ${c.green("wrote")}   ${rel(join(project.root, ".quench", "quench.d.ts"))} ${c.gray("(editor types; regenerated on every run)")}`);
+	if (r.tsconfig === "created") console.log(`  ${c.green("created")} ${rel(join(project.root, "tsconfig.json"))} ${c.gray('(maps "quench" to the types)')}`);
+	if (r.tsconfig === "needs-mapping") console.log(c.yellow(`  add to your tsconfig.json for editor types: ${TSCONFIG_HINT}`));
+	if (r.gitignore === "added") console.log(`  ${c.green("added")}   .quench/ to .gitignore`);
+	console.log();
+	console.log(`  next: ${c.bold(`quench ${rel(r.plan)} --dry`)}`);
 }
 
 main().catch((err) => {

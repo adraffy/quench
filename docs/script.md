@@ -85,7 +85,7 @@ One script function, run against a **backend**:
 ## Phases
 
 1. ✅ **Engine + `--dry`.** Script loading (Bun plugin), `quench` runtime module, ctx API, simulation backend (anvil fork + impersonation), version resolution, dependencies, plan table / JSON, precheck errors. Testable headless against the example project.
-2. **Typegen + `quench new`.** `.quench/quench.d.ts`, tsconfig mapping, a starter script for the example project; typecheck test.
+2. ✅ **Typegen + `quench new`.** `.quench/quench.d.ts`, tsconfig mapping, a starter script for the example project; typecheck test.
 3. **Live run + plan UI.** Run API, signing loop, divergence check, records, script view in the page, verification.
 
 Each phase ends usable: phase 1 already gives `--dry` plans in CI.

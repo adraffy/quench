@@ -2,7 +2,7 @@ import { homedir, networkInterfaces, hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import type { Hex } from "viem";
 import { isAddress, isHex } from "viem";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
 import { CREATE2_FACTORY, redact } from "./chain.ts";
@@ -12,6 +12,7 @@ import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.
 import { QuenchError } from "./errors.ts";
 import { ethUsd } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
+import { writeTypes } from "./script/typegen.ts";
 import { forgeEnv, run } from "./project.ts";
 import { toJSON } from "./json.ts";
 import type { StoredDeployment } from "./store.ts";
@@ -399,6 +400,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (!body.txHash || !isHex(body.txHash) || body.txHash.length !== 66) return fail(400, "invalid txHash");
 			try {
 				const record = await finalize(ctx, p, body.txHash as Hex);
+				// keep editor types' labels current, if the project uses them
+				if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
 				prepared.delete(p.id);
 				return json({ record: summarize(record) });
 			} catch (err) {

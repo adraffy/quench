@@ -133,6 +133,7 @@ export default plan()
 ```
 
 ```sh
+quench new deploy/example.ts                    # start a plan (+ editor types)
 quench deploy/example.ts --dry                  # simulate and print the plan
 quench deploy/example.ts --dry --set symbol=EXX # a value for a prompt
 quench deploy/example.ts --json                 # the plan as JSON (CI)
@@ -151,6 +152,8 @@ The plan runs against an anvil fork of the target chain, so nothing is sent. The
 | `.compute(key, fn)` | A computed value: reads, fetches, math (no transactions). |
 
 `args`, `opts` and `address` can be values or functions of the earlier units. Contract values are handles: pass them anywhere an address goes, read with `await vault.totalDeposits()`, send with `await token.approve(…)` (in a `call`), `.with({ value })` for payable calls, `handle["f(uint256)"](…)` for overloads. `quench` also exports `parseEther`, `parseUnits`, `namehash`, `keccak256`, `zeroAddress` and a few more viem helpers.
+
+**Editor types.** quench writes `.quench/quench.d.ts` from your build output (regenerated on every run, or with `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` adds this when there's no tsconfig), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
 
 The plan runs once to simulate and again to execute, so side effects in its functions (requests, files) happen each time.
 

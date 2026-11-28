@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PublicClient } from "viem";
@@ -11,6 +11,7 @@ import type { Context } from "./deploy.ts";
 import { loadProject } from "./project.ts";
 import type { ServerOptions } from "./server.ts";
 import { startServer } from "./server.ts";
+import { writeTypes } from "./script/typegen.ts";
 import { Store } from "./store.ts";
 
 export type AppOptions = ServerOptions & {
@@ -51,6 +52,8 @@ export async function createContext(opts: AppOptions = {}): Promise<AppContext> 
 	const project = await loadProject(opts.cwd ?? process.cwd(), { build: opts.build ?? true, quiet: opts.quiet, profile: opts.profile });
 	const contracts = loadArtifacts(project);
 	const staleArtifacts = lastStale;
+	// refresh editor types if the project uses them (quench new / quench types created .quench/)
+	if (existsSync(join(project.root, ".quench"))) writeTypes(project.root, contracts);
 	const endpoints = project.config.rpc_endpoints;
 
 	let proc: AnvilProcess | undefined;

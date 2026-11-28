@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, Braces, CheckCircle2, ChevronRight, Download, FileCode2, FileJson, Fuel, Hash, Loader2, MapPin, Rocket, Settings2,
+	AlertTriangle, CheckCircle2, Eye, Hammer, Tag, ChevronRight, Download, FileCode2, FileJson, Fuel, Hash, Loader2, MapPin, Rocket, Settings2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -15,9 +15,9 @@ import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
 import { CopyButton, Hex, Hint, Row } from "./common.tsx";
 import { WalletMenu } from "./Header.tsx";
-import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
-import { Card, CardContent, CardHeader, CardTitle } from "./ui/card.tsx";
+import { Section } from "./Section.tsx";
+import { Separator } from "./ui/separator.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu.tsx";
 import { Input } from "./ui/input.tsx";
@@ -170,9 +170,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 					{contract.blocked && <div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{contract.blocked}</div>}
 				</div>
 
-				<Card>
-					<CardHeader><CardTitle>Constructor</CardTitle></CardHeader>
-					<CardContent className="grid gap-5">
+				<Section title="Constructor" icon={<Hammer />}>
+					<div className="grid gap-5">
 						{params.length ? (
 							<AbiForm params={params} values={draft.args} onChange={(args) => setDraft({ args })} ctx={formCtx} />
 						) : (
@@ -184,12 +183,11 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								<Input className="font-mono text-xs" placeholder="0, 1.5 ether, 1e18 (wei)" value={draft.value} onChange={(e) => setDraft({ value: e.target.value })} />
 							</div>
 						)}
-					</CardContent>
-				</Card>
+					</div>
+				</Section>
 
-				<Card>
-					<CardHeader><CardTitle>Record as</CardTitle></CardHeader>
-					<CardContent className="grid gap-4">
+				<Section title="Record as" icon={<Tag />}>
+					<div className="grid gap-4">
 						<div className="grid grid-cols-[1fr_6rem] gap-3">
 							<div className="grid gap-1.5">
 								<Label>Label</Label>
@@ -241,7 +239,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								<div className="grid gap-2 text-sm">
 									<label className={cn("flex items-center gap-2", !session.create2 && "opacity-50")}>
 										<input type="radio" name="method" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
-										CREATE2 <span className="text-muted-foreground">via the deterministic deployer; address known before signing</span>
+										CREATE2 <span className="text-muted-foreground">via the deterministic deployer</span>
 									</label>
 									<label className={cn("flex items-center gap-2", !canCreate && "opacity-50")}>
 										<input type="radio" name="method" disabled={!canCreate} checked={method === "create"} onChange={() => setDraft({ method: "create" })} />
@@ -256,13 +254,12 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								)}
 							</div>
 						</details>
-					</CardContent>
-				</Card>
+					</div>
+				</Section>
 			</div>
 
-			<Card className="xl:sticky xl:top-20">
-				<CardHeader><CardTitle>Preview</CardTitle></CardHeader>
-				<CardContent className="grid gap-3">
+			<Section title="Preview" icon={<Eye />} className="xl:sticky xl:top-20">
+				<div className="grid gap-3">
 					<PreviewBody
 						contract={contract}
 						preview={preview}
@@ -285,8 +282,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						onShowErrors={() => setShowAll(true)}
 						hasLocalErrors={localErrors.length > 0}
 					/>
-				</CardContent>
-			</Card>
+				</div>
+			</Section>
 		</div>
 	);
 }
@@ -345,24 +342,32 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			))}
 			{placed.length > 0 && <p className="text-sm text-destructive">Fix the highlighted field{placed.length === 1 ? "" : "s"}.</p>}
 			{p.predictedAddress && (
-				<Block
-					icon={<MapPin />}
-					label={p.method === "create2" ? "Predicted address" : "Address"}
-					note={p.method === "create2" ? (
-						<Hint tip="CREATE2: the address is fixed by the deployer, the salt and the init code (bytecode + constructor args), so it's known before you sign, and it's the same on every chain.">
-							CREATE2 · known before signing
-						</Hint>
-					) : (
-						<Hint tip="CREATE: the address depends on your account's nonce. Sending any other transaction first changes it.">CREATE · depends on your nonce</Hint>
-					)}
-				>
-					<Hex value={p.predictedAddress} nowrap />
-				</Block>
-			)}
-			{p.salt && (
-				<Row label={<span className="flex items-center gap-1"><Hash className="size-3.5" /> Salt</span>}>
-					<span className="inline-flex items-center"><span className="font-mono text-xs" title={p.salt}>{shortAddr(p.salt)}</span><CopyButton text={p.salt} /></span>
-				</Row>
+				<>
+					<Block
+						icon={<MapPin />}
+						label={
+							<>
+								Predicted address via{" "}
+								<Hint
+									tip={p.method === "create2"
+										? "The address is fixed by the deployer, the salt and the init code (bytecode + constructor args), so it's known before you sign, and it's the same on every chain."
+										: "The address depends on your account's nonce. Sending any other transaction first changes it."}
+								>
+									{p.method === "create2" ? "CREATE2" : "CREATE"}
+								</Hint>
+							</>
+						}
+					>
+						<Hex value={p.predictedAddress} nowrap className="text-warning" />
+						{p.salt && (
+							<span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+								<Hash className="size-3" /> salt <span className="font-mono" title={p.salt}>{shortAddr(p.salt)}</span>
+								<CopyButton text={p.salt} />
+							</span>
+						)}
+					</Block>
+					<Separator />
+				</>
 			)}
 			{p.label && <Row label="Record">{p.label} <span className="text-muted-foreground">v{p.version}</span></Row>}
 			{p.gas && <Row label={<span className="flex items-center gap-1"><Fuel className="size-3.5" /> Gas</span>}>{BigInt(p.gas).toLocaleString("en-US")}</Row>}
@@ -392,7 +397,17 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					</span>
 				</Row>
 			)}
-			{p.argsEncoded !== undefined && <ConstructorData hex={p.argsEncoded} />}
+			{p.argsEncoded !== undefined && (
+				<Row label="Constructor">
+					{p.argsEncoded.length > 2 ? (
+						<span className="inline-flex items-center">
+							{(p.argsEncoded.length - 2) / 2} bytes <CopyButton text={p.argsEncoded} className="ml-1" />
+						</span>
+					) : (
+						<span className="text-muted-foreground">no arguments</span>
+					)}
+				</Row>
+			)}
 			{p.warnings.map((x, i) => (
 				<div key={i} className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {x}</div>
 			))}
@@ -504,30 +519,5 @@ function Block({ icon, label, note, action, children }: { icon?: React.ReactNode
 			</div>
 			<div className="min-w-0">{children}</div>
 		</div>
-	);
-}
-
-/** The ABI-encoded constructor arguments, one 32-byte word per line. */
-function ConstructorData({ hex }: { hex: HexT }) {
-	const body = hex.slice(2);
-	const words = body.match(/.{1,64}/g) ?? [];
-	return (
-		<Block
-			icon={<Braces />}
-			label="Constructor args"
-			note={body.length ? `ABI-encoded · ${body.length / 2} bytes` : "none"}
-			action={body.length > 0 && <CopyButton text={hex} />}
-		>
-			{words.length > 0 && (
-				<div className="max-h-40 overflow-auto rounded-md border bg-muted/40 font-mono text-[10.5px] leading-relaxed">
-					{words.map((w, i) => (
-						<div key={i} className="flex gap-2 px-2 odd:bg-muted/40">
-							<span className="w-5 shrink-0 text-right text-muted-foreground select-none">{i}</span>
-							<span className="break-all">{w}</span>
-						</div>
-					))}
-				</div>
-			)}
-		</Block>
 	);
 }
