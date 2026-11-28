@@ -1,4 +1,4 @@
-import { hostname as osHostname } from "node:os";
+import { networkInterfaces, hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import type { Hex } from "viem";
 import { isAddress, isHex } from "viem";
@@ -24,6 +24,8 @@ export type ServerOptions = {
 
 export type QuenchServer = {
 	url: string;
+	/** Every URL the server is reachable at (one per LAN address when listening on all interfaces). */
+	urls: string[];
 	port: number;
 	token: string;
 	stop(): Promise<void>;
@@ -108,6 +110,16 @@ export function uiBundle(): Promise<string> {
 	})();
 	bundle.catch(() => (bundle = undefined));
 	return bundle;
+}
+
+/** This machine's non-internal IPv4 addresses, private (LAN) ranges first. */
+export function lanAddresses(): string[] {
+	const addrs = Object.values(networkInterfaces())
+		.flat()
+		.filter((a) => a && a.family === "IPv4" && !a.internal)
+		.map((a) => a!.address);
+	const isPrivate = (a: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a);
+	return [...new Set([...addrs.filter(isPrivate), ...addrs.filter((a) => !isPrivate(a))])];
 }
 
 export function isLoopback(host: string) {
@@ -319,13 +331,16 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	if (!server) throw new QuenchError(`ports ${first}–${first + 19} are all in use; pass --port`);
 	port = server.port!;
 	uiBundle().catch(() => {}); // warm up; errors surface on request
-	const urlHost = loopback
-		? "127.0.0.1"
-		: hostname === "0.0.0.0" || hostname === "::"
-			? osHostname()
-			: hostname.includes(":") ? `[${hostname}]` : hostname;
+	const wildcard = hostname === "0.0.0.0" || hostname === "::";
+	const hosts = loopback
+		? ["127.0.0.1"]
+		: wildcard
+			? lanAddresses().length ? lanAddresses() : [osHostname()]
+			: [hostname.includes(":") ? `[${hostname}]` : hostname];
+	const urls = hosts.map((h) => `http://${h}:${port}/#t=${token}`);
 	return {
-		url: `http://${urlHost}:${port}/#t=${token}`,
+		url: urls[0]!,
+		urls,
 		port,
 		token,
 		stop: () => server!.stop(true),

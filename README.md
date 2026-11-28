@@ -1,0 +1,114 @@
+# quench
+
+Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run one command in a forge repo, open the URL, connect a wallet, pick a contract, fill in its constructor, deploy.
+
+- No private keys on the command line: your browser wallet signs.
+- Typed constructor forms generated from the ABI, with a live preview of the address, gas and cost.
+- Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`.
+- Optional verification on Etherscan / Sourcify via `forge verify-contract`.
+- `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
+
+Status: **picker mode** (choose a contract, deploy it) works. Script mode (TypeScript deployment scripts) is planned; see [PLAN.md](PLAN.md).
+
+## Requirements
+
+- [Bun](https://bun.sh) 1.2 or newer: `curl -fsSL https://bun.sh/install | bash`
+- [Foundry](https://getfoundry.sh) (`forge`, `anvil`): `curl -L https://foundry.paradigm.xyz | bash && foundryup`
+
+## Install
+
+```sh
+bun add -g @adraffy/quench      # install, or update to the latest version
+bun remove -g @adraffy/quench   # uninstall
+```
+
+Running `bun add -g` again replaces the existing install. If `quench` isn't found afterwards, add Bun's global bin folder to your `PATH`: `export PATH="$HOME/.bun/bin:$PATH"`.
+
+quench runs its TypeScript directly with Bun, so there is no build step. `npm i -g` only works if Bun is installed too.
+
+### During development (before the npm release)
+
+Install straight from GitHub instead:
+
+```sh
+bun add -g github:adraffy/quench           # latest commit on main; run again to update
+bun add -g github:adraffy/quench#db356ff   # a specific commit or branch
+bun remove -g @adraffy/quench              # uninstall (same package name)
+```
+
+A GitHub install and an npm install share the package name, so installing one replaces the other.
+
+Or run it from a clone without installing:
+
+```sh
+git clone https://github.com/adraffy/quench && cd quench && bun install
+cd ~/my-foundry-project && bun ~/path/to/quench/src/cli.ts --anvil
+```
+
+## Usage
+
+Run inside a Foundry project (any folder under one with a `foundry.toml`):
+
+```sh
+quench --anvil                 # throwaway local anvil; no wallet needed
+quench --chain sepolia         # a real chain, signed by your browser wallet
+quench --anvil --chain base    # throwaway anvil fork of a real chain
+quench --rpc http://…          # any RPC; an anvil RPC is detected automatically
+```
+
+quench runs `forge build`, prints a URL with an access token, and opens it in your browser (unless you're on SSH). It runs until Ctrl-C.
+
+| Option | |
+|---|---|
+| `--chain <id\|name>` | Target chain, e.g. `1`, `sepolia`, `base-sepolia`. Default: mainnet. |
+| `--rpc <url>` | RPC URL. Default: the chain's entry in `foundry.toml` `[rpc_endpoints]`, else its public RPC. |
+| `--anvil` | Start a throwaway anvil: fresh, or a fork of `--chain`/`--rpc`. |
+| `--lan` | Listen on all interfaces and print this machine's LAN URL (e.g. `http://192.168.1.20:4321`). |
+| `--host <addr>` | Interface to listen on. Default: `127.0.0.1`. |
+| `--port <n>` | Port. Default: 4321, or the next free one. |
+| `--open` / `--no-open` | Open the browser. Default: yes, unless running over SSH. |
+| `--root <dir>` | Project folder. Default: nearest `foundry.toml` upward. |
+| `--no-build` | Skip `forge build`. |
+
+### On anvil
+
+With `--anvil`, or an `--rpc` that points at an anvil:
+
+- The page connects to a built-in wallet backed by anvil's unlocked test accounts (pick one in the header).
+- Records go to a temp folder that is deleted when quench exits, never to `deployments/`. On a fork, the real chain's records are shown read-only, since those contracts exist on the fork too.
+- Verification is off.
+
+### On another machine
+
+quench listens on `127.0.0.1` by default. To use it from another computer, either:
+
+- **SSH tunnel** (recommended). quench prints the command when it detects SSH:
+  `ssh -N -L 4321:127.0.0.1:4321 <server>`, then open the printed URL on your machine.
+- **`--lan`** to listen on the network and print the LAN URL. Anyone who can reach the port *and* has the URL (it contains the token) can use it. Over plain `http://` on a LAN address the page isn't a "secure context", so some wallets or browser features (like copy to clipboard) may be limited; the SSH tunnel avoids that.
+
+## Deployments
+
+Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (label, version, salt, method, code hash, compiler settings, verification status).
+
+- **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
+- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available under *Advanced* for EOA wallets.
+- Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
+
+Commit the `deployments/` folder to keep the records.
+
+## Verification
+
+Tick *Verify after deploy* (or use the buttons in the *Deployments* tab). quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
+
+- **Etherscan** needs `ETHERSCAN_API_KEY`, or an `[etherscan]` entry in `foundry.toml`.
+- **Sourcify** needs no key.
+
+## Development
+
+```sh
+bun install
+bun test           # unit + anvil integration tests (needs forge and anvil)
+bun run check      # typecheck
+```
+
+Design notes: [PLAN.md](PLAN.md) (overall) and [PICKER.md](PICKER.md) (picker mode).

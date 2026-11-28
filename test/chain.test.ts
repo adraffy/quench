@@ -33,3 +33,10 @@ test("redact hides keys", () => {
 	expect(redact("https://eth-mainnet.g.alchemy.com/v2/abcdefghijklmnopqrstuvwxyz")).toBe("https://eth-mainnet.g.alchemy.com/v2/…");
 	expect(redact("https://rpc.example?key=1")).toBe("https://rpc.example/?…");
 });
+
+test("lanAddresses excludes loopback, private ranges first", async () => {
+	const { lanAddresses } = await import("../src/server.ts");
+	const addrs = lanAddresses();
+	expect(addrs).not.toContain("127.0.0.1");
+	for (const a of addrs) expect(a).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+});

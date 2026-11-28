@@ -22,8 +22,9 @@ options:
                       An --rpc that points at an anvil is detected and treated the same.
   --root <dir>        project directory (default: nearest foundry.toml upward from cwd)
   --port <n>          server port (default: 4321, or the next free one)
-  --host <addr>       interface to listen on (default: 127.0.0.1). Use 0.0.0.0 to
-                      reach quench from another machine without an SSH tunnel.
+  --lan               listen on all interfaces and print this machine's LAN URL(s),
+                      e.g. http://192.168.1.20:4321 (same as --host 0.0.0.0)
+  --host <addr>       interface to listen on (default: 127.0.0.1)
   --open / --no-open  open the browser (default: open, unless running over SSH)
   --no-build          skip \`forge build\`
   -h, --help          show this help
@@ -38,6 +39,7 @@ async function main() {
 			root: { type: "string" },
 			port: { type: "string" },
 			host: { type: "string" },
+			lan: { type: "boolean" },
 			open: { type: "boolean" },
 			"no-open": { type: "boolean" },
 			"no-build": { type: "boolean" },
@@ -52,6 +54,8 @@ async function main() {
 	if (positionals.length) {
 		throw new QuenchError(`script mode isn't implemented yet (got ${positionals[0]})`);
 	}
+	if (values.lan && values.host) throw new QuenchError("pass either --lan or --host, not both");
+	const host = values.lan ? "0.0.0.0" : values.host;
 	let port: number | undefined;
 	if (values.port !== undefined) {
 		port = Number(values.port);
@@ -65,7 +69,7 @@ async function main() {
 		rpc: values.rpc,
 		build: !values["no-build"],
 		port,
-		hostname: values.host,
+		hostname: host,
 	});
 
 	const { chain } = ctx.chain;
@@ -86,10 +90,12 @@ async function main() {
 	if (!ctx.anvil) console.log(`  records   ${ctx.store.all().length} in ${ctx.store.dir}`);
 	if (!ctx.chain.create2) console.log(`  warning   no CREATE2 factory on this chain; only CREATE is available`);
 	console.log();
-	console.log(`  quench → ${server.url}`);
+	for (const url of server.urls) console.log(`  quench → ${url}`);
 	console.log();
-	if (!isLoopback(values.host ?? "127.0.0.1")) {
-		console.log(`  listening on ${values.host}: anyone who can reach this port and has the URL (with its token) can use it`);
+	if (!isLoopback(host ?? "127.0.0.1")) {
+		console.log(`  listening on ${host}: anyone who can reach this port and has the URL (with its token) can use it`);
+		console.log(`  note: over plain http on a LAN address, some wallets and browser features may be restricted;`);
+		console.log(`        an SSH tunnel to 127.0.0.1 avoids that`);
 		console.log();
 	} else if (isRemoteSession()) {
 		console.log(`  over SSH? forward the port from your machine, then open the URL there:`);
