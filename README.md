@@ -3,7 +3,8 @@
 Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run one command in a forge repo, open the URL, connect a wallet, pick a contract, fill in its constructor, deploy.
 
 - No private keys on the command line: your browser wallet signs.
-- Typed constructor forms generated from the ABI, with a live preview of the address, gas and cost.
+- Typed constructor forms generated from the ABI, with a live preview of the predicted address, gas and cost (optionally in USD).
+- Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
 - Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`.
 - Optional verification on Etherscan / Sourcify via `forge verify-contract`.
 - `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
@@ -24,7 +25,7 @@ bun remove -g @adraffy/quench   # uninstall
 
 Running `bun add -g` again replaces the existing install. If `quench` isn't found afterwards, add Bun's global bin folder to your `PATH`: `export PATH="$HOME/.bun/bin:$PATH"`.
 
-quench runs its TypeScript directly with Bun, so there is no build step. `npm i -g` only works if Bun is installed too.
+quench runs its TypeScript directly with Bun, so there is no build step: the web UI (React, Tailwind, shadcn/ui) is bundled by Bun when quench starts. `npm i -g` only works if Bun is installed too.
 
 ### During development (before the npm release)
 
@@ -69,6 +70,7 @@ quench runs `forge build`, prints a URL with an access token, and opens it in yo
 | `--open` / `--no-open` | Open the browser. Default: yes, unless running over SSH. |
 | `--root <dir>` | Project folder. Default: nearest `foundry.toml` upward. |
 | `--no-build` | Skip `forge build`. |
+| `-v`, `--verbose` | Show forge's full build output. By default quench prints a one-line summary (files compiled, warning and lint counts). |
 
 ### On anvil
 
@@ -103,6 +105,8 @@ Tick *Verify after deploy* (or use the buttons in the *Deployments* tab). quench
 - **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
 - **Sourcify** needs no key.
 
+The easiest way to add a key is the **Settings** dialog (gear icon): it saves the key to quench's global `.env` (below), for all projects.
+
 quench looks for `ETHERSCAN_API_KEY` in, from highest priority:
 
 1. your shell environment
@@ -120,6 +124,24 @@ chmod 600 ~/.config/quench/.env
 ```
 
 Any variable in those `.env` files is available to quench and forge, so the global file also works for RPC keys referenced as `${VAR}` in `foundry.toml`.
+
+## Costs in USD
+
+On chains whose gas token is ETH, the preview also shows the cost in USD. The ETH price comes from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. On testnets and a fresh anvil the USD figure is labelled "at mainnet ETH price". Turn it off in **Settings**; then quench makes no price requests.
+
+## Downloads
+
+The preview's **Download** menu saves:
+
+- **Transaction data**: exactly what the wallet will send (salt + init code for CREATE2).
+- **Init code**: creation bytecode + ABI-encoded constructor args.
+- **Constructor args**: ABI-encoded.
+- **Forge artifact**: the contract's `out/…json` (ABI, bytecode, metadata).
+- **Standard JSON input**: the solc input for verifying anywhere, from `forge verify-contract --show-standard-json-input`.
+
+## Settings
+
+Saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): secrets in `.env` (owner-only permissions), preferences in `settings.json`.
 
 ## Development
 

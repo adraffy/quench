@@ -72,7 +72,9 @@ describe("server", () => {
 		const page = await fetch(base + "/");
 		expect(page.status).toBe(200);
 		expect(await page.text()).toContain('src="/main.js"');
-		expect((await fetch(base + "/styles.css")).status).toBe(200);
+		const css = await fetch(base + "/main.css");
+		expect(css.status).toBe(200);
+		expect(await css.text()).toContain("--primary");
 		const js = await fetch(base + "/main.js");
 		expect(js.status).toBe(200);
 		expect(js.headers.get("content-type")).toContain("javascript");
@@ -222,12 +224,12 @@ describe("codeHash", () => {
 			const file = join(p.dir, "src", "Fixtures.sol");
 			const src = readFileSync(file, "utf8");
 			writeFileSync(file, src.replace("contract A is IA {", "// a comment\ncontract A is IA {"));
-			await forgeBuild(p.dir, { quiet: true });
+			await forgeBuild(p.dir);
 			const h2 = hashOf();
 			expect(h2.raw).not.toBe(h1.raw); // metadata hash changed
 			expect(h2.hash).toBe(h1.hash);
 			writeFileSync(file, src.replace("return 1;", "return 2;"));
-			await forgeBuild(p.dir, { quiet: true });
+			await forgeBuild(p.dir);
 			expect(hashOf().hash).not.toBe(h1.hash);
 		} finally {
 			p.cleanup();

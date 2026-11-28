@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** Parse a .env file: `KEY=value`, `export KEY=value`, quotes, `#` comments. No interpolation. */
 export function parseEnv(text: string): Record<string, string> {
@@ -55,4 +55,43 @@ export function loadEnvFiles(root: string, env: Record<string, string | undefine
 		}
 	}
 	return sources;
+}
+
+/**
+ * Set (or with `value === null`, remove) a variable in quench's global .env.
+ * Keeps other lines; the file is created with owner-only permissions.
+ */
+export function setGlobalEnv(key: string, value: string | null, env = process.env) {
+	if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`invalid variable name ${key}`);
+	if (value !== null && /[\r\n]/.test(value)) throw new Error("value can't contain newlines");
+	const file = globalEnvFile(env);
+	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+	const lines = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/) : [];
+	const re = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=`);
+	const kept = lines.filter((l) => !re.test(l));
+	while (kept.length && kept.at(-1) === "") kept.pop();
+	if (value !== null) kept.push(`${key}=${/[\s#"']/.test(value) ? JSON.stringify(value) : value}`);
+	writeFileSync(file, kept.length ? kept.join("\n") + "\n" : "", { mode: 0o600 });
+	chmodSync(file, 0o600);
+	return file;
+}
+
+/** quench's global settings (non-secret preferences), from settings.json in the config folder. */
+export type Settings = { showPrices: boolean };
+const DEFAULT_SETTINGS: Settings = { showPrices: true };
+
+export function readSettings(env = process.env): Settings {
+	try {
+		return { ...DEFAULT_SETTINGS, ...JSON.parse(readFileSync(join(globalConfigDir(env), "settings.json"), "utf8")) };
+	} catch {
+		return { ...DEFAULT_SETTINGS };
+	}
+}
+
+export function writeSettings(patch: Partial<Settings>, env = process.env): Settings {
+	const next = { ...readSettings(env), ...patch };
+	const dir = globalConfigDir(env);
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	writeFileSync(join(dir, "settings.json"), JSON.stringify(next, null, 2) + "\n");
+	return next;
 }

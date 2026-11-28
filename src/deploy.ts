@@ -58,6 +58,9 @@ export type PrepareResult = {
 	method?: Method;
 	salt?: Hex;
 	tx?: Prepared["tx"];
+	/** Creation code + ABI-encoded constructor args (what the factory or CREATE runs). */
+	initcode?: Hex;
+	argsEncoded?: Hex;
 	predictedAddress?: Address;
 	gas?: bigint;
 	fees?: { maxFeePerGas: bigint; maxPriorityFeePerGas?: bigint; baseFeePerGas?: bigint };
@@ -269,7 +272,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		}
 	}
 
-	const base = { label, version, method, salt, tx, predictedAddress: predicted, gas, fees, cost };
+	const base = { label, version, method, salt, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost };
 	if (errors.length) return done(base);
 
 	const prepared: Prepared = {

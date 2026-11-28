@@ -1,17 +1,21 @@
-import { networkInterfaces, hostname as osHostname } from "node:os";
+import { homedir, networkInterfaces, hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import type { Hex } from "viem";
 import { isAddress, isHex } from "viem";
+import { readFileSync } from "node:fs";
 import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
 import { CREATE2_FACTORY, redact } from "./chain.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { finalize, prepare } from "./deploy.ts";
+import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { QuenchError } from "./errors.ts";
+import { ethUsd } from "./price.ts";
+import { run } from "./project.ts";
 import { toJSON } from "./json.ts";
 import type { StoredDeployment } from "./store.ts";
 import type { Verifier, VerifyJob } from "./verify.ts";
-import { runVerify, verifierAvailability, verifyArgs, VERIFIERS } from "./verify.ts";
+import { etherscanKeySource, runVerify, verifierAvailability, verifyArgs, VERIFIERS } from "./verify.ts";
 
 const UI_DIR = join(import.meta.dir, "..", "ui");
 const PREPARED_TTL = 60 * 60_000;
@@ -33,6 +37,12 @@ export type QuenchServer = {
 
 function json(data: unknown, status = 200) {
 	return new Response(toJSON(data), { status, headers: { "content-type": "application/json" } });
+}
+
+function download(body: string, filename: string) {
+	return new Response(body, {
+		headers: { "content-type": "application/json", "content-disposition": `attachment; filename="${filename.replace(/"/g, "")}"` },
+	});
 }
 
 function fail(status: number, error: string) {
@@ -84,7 +94,7 @@ export function candidates(ctx: Context, type: string) {
 	return { interface: name, matched: true, deployments: ctx.store.implementing(selectors).map(summarize) };
 }
 
-const STATIC = new Set(["index.html", "styles.css"]);
+const STATIC = new Set(["index.html"]);
 
 const DEV_RPC_METHODS = new Set([
 	"eth_chainId",
@@ -100,13 +110,24 @@ const DEV_RPC_METHODS = new Set([
 	"eth_maxPriorityFeePerGas",
 ]);
 
-let bundle: Promise<string> | undefined;
-/** The browser UI, bundled from ui/main.ts on first use (Bun's bundler; no build step). */
-export function uiBundle(): Promise<string> {
+type Bundle = { js: string; css: string };
+let bundle: Promise<Bundle> | undefined;
+/** The browser UI (React + Tailwind), bundled from ui/main.tsx on first use. No build step. */
+export function uiBundle(): Promise<Bundle> {
 	bundle ??= (async () => {
-		const res = await Bun.build({ entrypoints: [join(UI_DIR, "main.ts")], target: "browser", minify: true });
+		const { default: tailwind } = await import("bun-plugin-tailwind");
+		const res = await Bun.build({
+			entrypoints: [join(UI_DIR, "main.tsx")],
+			target: "browser",
+			minify: true,
+			plugins: [tailwind],
+			tsconfig: join(UI_DIR, "..", "tsconfig.json"),
+			define: { "process.env.NODE_ENV": JSON.stringify("production") },
+		} as Parameters<typeof Bun.build>[0]);
 		if (!res.success) throw new AggregateError(res.logs, "UI bundle failed");
-		return res.outputs[0]!.text();
+		const js = res.outputs.find((o) => o.kind === "entry-point");
+		const css = res.outputs.find((o) => o.path.endsWith(".css"));
+		return { js: await js!.text(), css: css ? await css.text() : "" };
 	})();
 	bundle.catch(() => (bundle = undefined));
 	return bundle;
@@ -132,6 +153,25 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const token = opts.token ?? Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
 	const prepared = new Map<string, Prepared>();
 	const jobs = new Map<string, VerifyJob>();
+	const standardJson = new Map<string, string>();
+
+	const settingsView = () => {
+		const key = process.env.ETHERSCAN_API_KEY;
+		const file = globalEnvFile();
+		const source = etherscanKeySource(ctx.project.config, ctx.project.envSources);
+		return {
+			showPrices: readSettings().showPrices,
+			globalEnvFile: file,
+			home: homedir(),
+			etherscan: {
+				set: !!source,
+				masked: key ? (key.length > 8 ? `${key.slice(0, 4)}…${key.slice(-4)}` : "…") : null,
+				source: source ?? null,
+				// set by the shell or project .env, which win over the global file
+				overridden: !!key && ctx.project.envSources.ETHERSCAN_API_KEY !== file,
+			},
+		};
+	};
 	let port = 0;
 
 	const verifiers = () => {
@@ -195,6 +235,70 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (method === "GET" && path === "/api/deployments") {
 			ctx.store.reload();
 			return json(ctx.store.all().map(summarize));
+		}
+		if (method === "GET" && path === "/api/settings") {
+			return json(settingsView());
+		}
+		if (method === "POST" && path === "/api/settings") {
+			let body: { etherscanKey?: string | null; showPrices?: boolean };
+			try {
+				body = await req.json();
+			} catch {
+				return fail(400, "invalid JSON");
+			}
+			if (body.etherscanKey !== undefined) {
+				const key = typeof body.etherscanKey === "string" ? body.etherscanKey.trim() : "";
+				if (key && !/^[A-Za-z0-9]{10,100}$/.test(key)) return fail(400, "that doesn't look like an Etherscan API key");
+				const file = setGlobalEnv("ETHERSCAN_API_KEY", key || null);
+				// apply now unless a higher-priority source (shell or project .env) sets it
+				const src = ctx.project.envSources.ETHERSCAN_API_KEY;
+				const ownedByGlobal = src === file || process.env.ETHERSCAN_API_KEY === undefined;
+				if (ownedByGlobal) {
+					if (key) {
+						process.env.ETHERSCAN_API_KEY = key;
+						ctx.project.envSources.ETHERSCAN_API_KEY = file;
+					} else {
+						delete process.env.ETHERSCAN_API_KEY;
+						delete ctx.project.envSources.ETHERSCAN_API_KEY;
+					}
+				}
+			}
+			if (typeof body.showPrices === "boolean") writeSettings({ showPrices: body.showPrices });
+			return json(settingsView());
+		}
+		if (method === "GET" && path === "/api/price") {
+			if (!readSettings().showPrices) return json({ disabled: true });
+			if (ctx.chain.chain.nativeCurrency.symbol !== "ETH") return json({ unsupported: ctx.chain.chain.nativeCurrency.symbol });
+			try {
+				return json(await ethUsd());
+			} catch (err) {
+				return json({ error: (err as Error).message });
+			}
+		}
+		if (method === "GET" && (path === "/api/artifact" || path === "/api/standard-json")) {
+			const id = new URL(req.url).searchParams.get("contract") ?? "";
+			const c = ctx.contracts.find((x) => x.id === id);
+			if (!c) return fail(404, "no such contract");
+			if (path === "/api/artifact") {
+				return download(readFileSync(join(ctx.project.root, c.artifactFile), "utf8"), `${c.name}.json`);
+			}
+			let input = standardJson.get(c.id);
+			if (!input) {
+				// forge builds the standard JSON input itself; the address is required but unused here
+				const args = [
+					"forge", "verify-contract", "0x0000000000000000000000000000000000000001", c.fqn,
+					"--root", ctx.project.root, "--show-standard-json-input",
+					"--compiler-version", `v${c.compiler.version.replace(/^v/, "")}`,
+				];
+				if (c.compiler.optimizer.enabled) args.push("--num-of-optimizations", String(c.compiler.optimizer.runs));
+				if (c.compiler.evmVersion) args.push("--evm-version", c.compiler.evmVersion);
+				if (c.compiler.viaIR) args.push("--via-ir");
+				const { stdout, stderr, code } = await run(args, ctx.project.root);
+				if (code !== 0) return fail(500, `forge couldn't produce the standard JSON input: ${stderr.trim().split("\n").at(-1)}`);
+				input = JSON.stringify(JSON.parse(stdout), null, 2);
+				standardJson.set(c.id, input);
+			}
+			return download(input, `${c.name}.standard-input.json`);
 		}
 		if (method === "GET" && path === "/api/verify") {
 			return json([...jobs.values()]);
@@ -305,9 +409,12 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			}
 		}
 		if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-		if (url.pathname === "/main.js") {
+		if (url.pathname === "/main.js" || url.pathname === "/main.css") {
 			try {
-				return new Response(await uiBundle(), { headers: { "content-type": "text/javascript; charset=utf-8" } });
+				const b = await uiBundle();
+				return url.pathname === "/main.js"
+					? new Response(b.js, { headers: { "content-type": "text/javascript; charset=utf-8" } })
+					: new Response(b.css, { headers: { "content-type": "text/css; charset=utf-8" } });
 			} catch (err) {
 				console.error(err);
 				return new Response(`UI build failed: ${(err as Error).message}`, { status: 500 });

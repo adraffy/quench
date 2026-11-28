@@ -1,0 +1,28 @@
+import { createContext, useContext } from "react";
+import type { Address } from "viem";
+import type { Candidates, ContractInfo, Deployment, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
+
+export type AppCtx = {
+	session: Session;
+	contracts: ContractInfo[];
+	deployments: Deployment[];
+	jobs: VerifyJob[];
+	price?: Price;
+	settings?: Settings;
+	/** bumps whenever deployments change */
+	refreshKey: number;
+	refreshDeployments(): Promise<void>;
+	verify(d: { label: string; version: number }, v: Verifier): void;
+	candidates(internalType: string): Promise<Candidates>;
+	saveSettings(patch: { etherscanKey?: string | null; showPrices?: boolean }): Promise<void>;
+	openSettings(): void;
+	explorer(kind: "address" | "tx", v: Address | string): string | undefined;
+};
+
+export const AppContext = createContext<AppCtx | null>(null);
+
+export function useApp(): AppCtx {
+	const ctx = useContext(AppContext);
+	if (!ctx) throw new Error("no AppContext");
+	return ctx;
+}

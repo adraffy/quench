@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Address, Hex } from "viem";
@@ -211,3 +211,79 @@ describe("verification", () => {
 	});
 });
 
+
+describe("settings, prices, downloads", () => {
+	let anvil: Awaited<ReturnType<typeof startAnvil>>;
+	let project: ReturnType<typeof tempProject>;
+	let server: ReturnType<typeof startServer>;
+	let ctx: Awaited<ReturnType<typeof createContext>>;
+	let api: ReturnType<typeof client>;
+	let savedKey: string | undefined;
+
+	beforeAll(async () => {
+		savedKey = process.env.ETHERSCAN_API_KEY;
+		delete process.env.ETHERSCAN_API_KEY;
+		anvil = await startAnvil();
+		project = tempProject();
+		ctx = await createContext({ cwd: project.dir, rpc: anvil.url, quiet: true });
+		ctx.anvil = undefined; // treat as a real chain so verification settings apply
+		server = startServer(ctx, { port: 0 });
+		api = client(`http://127.0.0.1:${server.port}`, server.token);
+	}, 60_000);
+
+	afterAll(async () => {
+		if (savedKey !== undefined) process.env.ETHERSCAN_API_KEY = savedKey;
+		else delete process.env.ETHERSCAN_API_KEY;
+		await server?.stop();
+		ctx?.cleanup();
+		anvil?.stop();
+		project?.cleanup();
+	});
+
+	test("saving an Etherscan key writes the global .env (0600) and enables Etherscan", async () => {
+		expect((await api("/api/session")).data.verifiers.etherscan).toMatch(/no Etherscan API key/);
+		const { status, data } = await api("/api/settings", { etherscanKey: "ABCDEFGHIJ1234567890" });
+		expect(status).toBe(200);
+		expect(data.etherscan.set).toBe(true);
+		expect(data.etherscan.masked).toBe("ABCD…7890");
+		expect(JSON.stringify(data)).not.toContain("ABCDEFGHIJ1234567890");
+		const file = data.globalEnvFile as string;
+		expect(readFileSync(file, "utf8")).toContain("ETHERSCAN_API_KEY=ABCDEFGHIJ1234567890");
+		expect((statSync(file).mode & 0o777).toString(8)).toBe("600");
+		expect((await api("/api/session")).data.verifiers.etherscan).toBeNull();
+	});
+
+	test("clearing the key removes it", async () => {
+		const { data } = await api("/api/settings", { etherscanKey: null });
+		expect(data.etherscan.set).toBe(false);
+		expect(readFileSync(data.globalEnvFile, "utf8")).not.toContain("ETHERSCAN_API_KEY");
+	});
+
+	test("rejects junk keys", async () => {
+		expect((await api("/api/settings", { etherscanKey: "not a key!" })).status).toBe(400);
+	});
+
+	test("price display can be turned off", async () => {
+		const { data } = await api("/api/settings", { showPrices: false });
+		expect(data.showPrices).toBe(false);
+		expect((await api("/api/price")).data).toEqual({ disabled: true });
+	});
+
+	test("downloads: forge artifact and standard JSON input", async () => {
+		const id = "src/Fixtures.sol:A";
+		const art = await fetch(`http://127.0.0.1:${server.port}/api/artifact?contract=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${server.token}` } });
+		expect(art.headers.get("content-disposition")).toContain('filename="A.json"');
+		expect(((await art.json()) as { abi: unknown[] }).abi.length).toBeGreaterThan(0);
+		const std = await fetch(`http://127.0.0.1:${server.port}/api/standard-json?contract=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${server.token}` } });
+		expect(std.status).toBe(200);
+		const input = (await std.json()) as { language: string; sources: Record<string, unknown> };
+		expect(input.language).toBe("Solidity");
+		expect(Object.keys(input.sources)).toContain("src/Fixtures.sol");
+	}, 30_000);
+
+	test("prepare returns init code and encoded args", async () => {
+		const { data } = await api("/api/prepare", { contract: "Reverter", args: ["7"], from: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" });
+		expect(data.argsEncoded).toBe("0x" + (7).toString(16).padStart(64, "0"));
+		expect(data.tx.data.endsWith(data.initcode.slice(2))).toBe(true);
+	});
+});

@@ -28,6 +28,26 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
 
 export const hasToken = () => token().length > 0;
 
+/** GET a file from the API (with the token) as a Blob. */
+export async function apiBlob(path: string): Promise<Blob> {
+	const res = await fetch(path, { headers: { authorization: `Bearer ${token()}` } });
+	if (!res.ok) {
+		const data = await res.json().catch(() => ({ error: res.statusText }));
+		throw new ApiError(res.status, data.error ?? res.statusText);
+	}
+	return res.blob();
+}
+
+export type Settings = {
+	showPrices: boolean;
+	globalEnvFile: string;
+	/** the server's home folder, to show paths as ~/… */
+	home: string;
+	etherscan: { set: boolean; masked: string | null; source: string | null; overridden: boolean };
+};
+
+export type Price = { usd: number; source: string; at: number } | { disabled: true } | { unsupported: string } | { error: string };
+
 export type Session = {
 	chain: {
 		id: number;
@@ -107,6 +127,8 @@ export type PrepareResult = {
 	method?: "create2" | "create";
 	salt?: Hex;
 	tx?: { to: Address | null; data: Hex; value: string };
+	initcode?: Hex;
+	argsEncoded?: Hex;
 	predictedAddress?: Address;
 	gas?: string;
 	fees?: { maxFeePerGas: string; maxPriorityFeePerGas?: string; baseFeePerGas?: string };

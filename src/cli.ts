@@ -3,6 +3,7 @@ import { homedir, hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { startApp } from "./app.ts";
 import { redact } from "./chain.ts";
+import { c } from "./color.ts";
 import { QuenchError } from "./errors.ts";
 import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
@@ -28,6 +29,7 @@ options:
   --host <addr>       interface to listen on (default: 127.0.0.1)
   --open / --no-open  open the browser (default: open, unless running over SSH)
   --no-build          skip \`forge build\`
+  -v, --verbose       show forge's full build output (warnings, lint findings)
   -h, --help          show this help
 `;
 
@@ -45,6 +47,7 @@ async function main() {
 			"no-open": { type: "boolean" },
 			"no-build": { type: "boolean" },
 			anvil: { type: "boolean" },
+			verbose: { type: "boolean", short: "v" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
@@ -63,6 +66,8 @@ async function main() {
 		if (!Number.isInteger(port) || port < 0 || port > 65535) throw new QuenchError(`invalid --port ${values.port}`);
 	}
 
+	const verbose = !!values.verbose;
+	if (!values["no-build"]) process.stdout.write(c.gray("  forge build…"));
 	const { ctx, server } = await startApp({
 		cwd: values.root,
 		chain: values.chain ?? (values.rpc || values.anvil ? undefined : "1"),
@@ -71,45 +76,61 @@ async function main() {
 		build: !values["no-build"],
 		port,
 		hostname: host,
+	}).finally(() => {
+		if (!values["no-build"] && process.stdout.isTTY) process.stdout.write("\r\x1b[K");
+		else if (!values["no-build"]) process.stdout.write("\n");
 	});
 
+	const row = (k: string, v: string) => console.log(`  ${c.gray(k.padEnd(9))} ${v}`);
 	const { chain } = ctx.chain;
-	const deployable = ctx.contracts.filter((c) => c.deployable && c.category === "src").length;
-	console.log();
-	console.log(`  chain     ${chain.name} (${chain.id})${chain.id === 1 && !ctx.anvil ? "  ← mainnet" : ""}`);
+	const deployable = ctx.contracts.filter((x) => x.deployable && x.category === "src").length;
+	const b = ctx.project.build;
+	if (b) {
+		const what = b.compiled
+			? `compiled ${b.compiled.files} file${b.compiled.files === 1 ? "" : "s"} with solc ${b.compiled.solc.join(", ")}`
+			: "up to date";
+		const issues = [
+			b.warnings.length && c.yellow(`${b.warnings.length} warning${b.warnings.length === 1 ? "" : "s"}`),
+			b.lints.length && c.yellow(`${b.lints.length} lint finding${b.lints.length === 1 ? "" : "s"} (${[...new Set(b.lints)].join(", ")})`),
+		].filter(Boolean);
+		row("build", `${what} ${c.gray(`in ${(b.ms / 1000).toFixed(1)}s`)}${issues.length ? " · " + issues.join(" · ") : ""}${issues.length && !verbose ? c.gray(" — --verbose to show") : ""}`);
+		if (verbose && b.output) console.log(c.gray(b.output.split("\n").map((l) => "    " + l).join("\n")));
+	}
+	const chainName = c.bold(`${chain.name} (${chain.id})`);
+	row("chain", chain.id === 1 && !ctx.anvil ? `${c.red(chainName)} ${c.red("← mainnet")}` : ctx.anvil ? c.yellow(chainName) : c.green(chainName));
 	if (ctx.anvil) {
 		const a = ctx.anvil;
 		const what = a.fork ? `fork of ${a.fork} at block ${a.forkBlock}` : "fresh chain";
-		console.log(`  anvil     ${what} · ${a.spawned ? "started by quench" : "already running"} at ${a.url}`);
-		console.log(`  wallet    built-in: ${a.accounts.length} unlocked test accounts`);
-		console.log(`  records   kept in a temp folder until quench exits${a.fork ? "; real records shown read-only" : ""}`);
+		row("anvil", `${what} ${c.gray(`· ${a.spawned ? "started by quench" : "already running"} at ${a.url}`)}`);
+		row("wallet", `built-in: ${a.accounts.length} unlocked test accounts`);
+		row("records", `kept in a temp folder until quench exits${a.fork ? "; real records shown read-only" : ""}`);
 	} else {
-		console.log(`  rpc       ${redact(ctx.chain.rpcUrl)} (${ctx.chain.rpcSource})`);
+		row("rpc", `${redact(ctx.chain.rpcUrl)} ${c.gray(`(${ctx.chain.rpcSource})`)}`);
 	}
-	console.log(`  project   ${ctx.root}`);
-	console.log(`  contracts ${deployable} deployable in src, ${ctx.contracts.length} artifacts total`);
+	row("project", ctx.root.replace(homedir(), "~"));
+	row("contracts", `${deployable} deployable in src ${c.gray(`(${ctx.contracts.length} artifacts)`)}`);
 	if (!ctx.anvil) {
-		console.log(`  records   ${ctx.store.all().length} in ${ctx.store.dir}`);
+		row("records", `${ctx.store.all().length} in ${ctx.store.dir.replace(homedir(), "~")}`);
 		const key = etherscanKeySource(ctx.project.config, ctx.project.envSources);
-		console.log(`  verify    ${key ? `Etherscan (key from ${key.replace(homedir(), "~")}), Sourcify` : "Sourcify (no Etherscan key)"}`);
+		row("verify", key ? `Etherscan ${c.gray(`(key from ${key.replace(homedir(), "~")})`)}, Sourcify` : `Sourcify ${c.gray("(no Etherscan key — add one in Settings)")}`);
 	}
-	if (!ctx.chain.create2) console.log(`  warning   no CREATE2 factory on this chain; only CREATE is available`);
+	if (!ctx.chain.create2) row("warning", c.yellow("no CREATE2 factory on this chain; only CREATE is available"));
 	console.log();
-	for (const url of server.urls) console.log(`  quench → ${url}`);
+	for (const url of server.urls) console.log(`  ${c.bold("quench →")} ${c.cyan(c.underline(url))}`);
 	console.log();
 	if (!isLoopback(host ?? "127.0.0.1")) {
-		console.log(`  listening on ${host}: anyone who can reach this port and has the URL (with its token) can use it`);
-		console.log(`  note: over plain http on a LAN address, some wallets and browser features may be restricted;`);
-		console.log(`        an SSH tunnel to 127.0.0.1 avoids that`);
+		console.log(c.yellow(`  listening on ${host}: anyone who can reach this port and has the URL (with its token) can use it`));
+		console.log(c.gray(`  over plain http on a LAN address, some wallets and browser features may be restricted;`));
+		console.log(c.gray(`  an SSH tunnel to 127.0.0.1 avoids that`));
 		console.log();
 	} else if (isRemoteSession()) {
 		console.log(`  over SSH? forward the port from your machine, then open the URL there:`);
-		console.log(`    ssh -N -L ${server.port}:127.0.0.1:${server.port} ${hostname()}`);
+		console.log(`    ${c.bold(`ssh -N -L ${server.port}:127.0.0.1:${server.port} ${hostname()}`)}`);
 		console.log();
 	}
 	const open = values["no-open"] ? false : (values.open ?? canOpenBrowser());
-	if (open && !openBrowser(server.url)) console.log(`  couldn't open a browser; open the URL yourself`);
-	console.log(`  Ctrl-C to stop`);
+	if (open && !openBrowser(server.url)) console.log(c.yellow(`  couldn't open a browser; open the URL yourself`));
+	console.log(c.gray(`  Ctrl-C to stop`));
 
 	const stop = async () => {
 		await server.stop();
@@ -122,7 +143,7 @@ async function main() {
 
 main().catch((err) => {
 	if (err instanceof QuenchError) {
-		console.error(`quench: ${err.message}`);
+		console.error(`${c.red("quench:")} ${err.message}`);
 	} else {
 		console.error(err);
 	}

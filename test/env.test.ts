@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { globalEnvFile, loadEnvFiles, parseEnv } from "../src/env.ts";
@@ -50,4 +50,28 @@ test("etherscanKeySource", () => {
 	expect(etherscanKeySource(config({ sepolia: { key: "${MY_KEY}" } }), {}, { MY_KEY: "k" })).toBe("foundry.toml [etherscan] sepolia");
 	expect(etherscanKeySource(config({ mainnet: { key: "literal" } }), {}, {})).toBe("foundry.toml [etherscan] mainnet");
 	expect(verifierAvailability(config(null), {}, {}).etherscan).toMatch(/no Etherscan API key/);
+});
+
+test("summarizeBuild", async () => {
+	const { summarizeBuild } = await import("../src/project.ts");
+	const s = summarizeBuild(`Compiling 3 files with Solc 0.8.38
+Solc 0.8.38 finished in 19.94ms
+Compiler run successful with warnings:
+Warning (2072): Unused local variable.
+warning[locked-ether]: contract can receive ETH but has no mechanism to send it out
+note[mixed-case-variable]: something`);
+	expect(s.compiled).toEqual({ files: 3, solc: ["0.8.38"] });
+	expect(s.warnings).toEqual(["2072: Unused local variable."]);
+	expect(s.lints).toEqual(["locked-ether", "mixed-case-variable"]);
+	expect(summarizeBuild("No files changed, compilation skipped").compiled).toBeNull();
+});
+
+test("setGlobalEnv keeps other lines and replaces the key", async () => {
+	const { setGlobalEnv } = await import("../src/env.ts");
+	const dir = mkdtempSync(join(tmpdir(), "quench-genv-"));
+	writeFileSync(join(dir, ".env"), "OTHER=1\nETHERSCAN_API_KEY=old\n");
+	setGlobalEnv("ETHERSCAN_API_KEY", "new", { QUENCH_CONFIG_DIR: dir });
+	expect(parseEnv(readFileSync(join(dir, ".env"), "utf8"))).toEqual({ OTHER: "1", ETHERSCAN_API_KEY: "new" });
+	setGlobalEnv("ETHERSCAN_API_KEY", null, { QUENCH_CONFIG_DIR: dir });
+	expect(parseEnv(readFileSync(join(dir, ".env"), "utf8"))).toEqual({ OTHER: "1" });
 });

@@ -2,7 +2,8 @@
 
 import type { Address, Hex } from "viem";
 import { getAddress, numberToHex } from "viem";
-import { store } from "./dom.ts";
+import { useSyncExternalStore } from "react";
+import { storage as store } from "./lib/storage.ts";
 
 export type Provider = {
 	request(args: { method: string; params?: unknown }): Promise<any>;
@@ -29,8 +30,20 @@ type State = {
 
 export const wallet: State = { wallets: [] };
 const listeners = new Set<() => void>();
-export const onWallet = (fn: () => void) => listeners.add(fn);
-const emit = () => listeners.forEach((fn) => fn());
+export const onWallet = (fn: () => void) => {
+	listeners.add(fn);
+	return () => void listeners.delete(fn);
+};
+let snapshot: State = { ...wallet };
+const emit = () => {
+	snapshot = { ...wallet, wallets: [...wallet.wallets] };
+	listeners.forEach((fn) => fn());
+};
+
+/** React hook: the current wallet state, re-rendering on changes. */
+export function useWallet(): State {
+	return useSyncExternalStore(onWallet, () => snapshot);
+}
 
 let checkCode: ((a: Address) => Promise<boolean>) | undefined;
 /** Hook to look up whether an account is a contract (via the server's RPC). */
