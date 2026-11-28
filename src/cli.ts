@@ -220,6 +220,7 @@ async function main() {
 		row("verify", key ? `Etherscan ${c.gray(`(key from ${key.replace(homedir(), "~")})`)}, Sourcify` : `Sourcify ${c.gray("(no Etherscan key — add one in Settings)")}`);
 	}
 	if (!ctx.chain.create2) row("warning", c.yellow("no CREATE2 factory on this chain; only CREATE is available"));
+	if (server.resumed) row("pending", c.yellow(`finishing ${server.resumed} deployment${server.resumed === 1 ? "" : "s"} sent before quench last stopped`));
 	console.log();
 	for (const url of server.urls) console.log(`  ${c.bold("quench →")} ${c.cyan(c.underline(url))}`);
 	console.log();

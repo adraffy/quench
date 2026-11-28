@@ -99,7 +99,7 @@ export class Store {
 		let labels: string[] = [];
 		try {
 			labels = readdirSync(dir, { withFileTypes: true })
-				.filter((e) => e.isDirectory() && e.name !== "runs")
+				.filter((e) => e.isDirectory() && e.name !== "runs" && !e.name.startsWith("."))
 				.map((e) => e.name);
 		} catch {}
 		for (const label of labels) {

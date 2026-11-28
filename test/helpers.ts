@@ -19,9 +19,9 @@ export function tempProject(from = FIXTURE) {
 	return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-export async function startAnvil() {
+export async function startAnvil(extra: string[] = []) {
 	const port = 20000 + Math.floor(Math.random() * 20000);
-	const proc = Bun.spawn(["anvil", "--port", String(port), "--silent"], { stdout: "ignore", stderr: "ignore" });
+	const proc = Bun.spawn(["anvil", "--port", String(port), "--silent", ...extra], { stdout: "ignore", stderr: "ignore" });
 	const url = `http://127.0.0.1:${port}`;
 	for (let i = 0; i < 100; i++) {
 		try {

@@ -12,6 +12,7 @@ import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.
 import { QuenchError } from "./errors.ts";
 import { ethUsd } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
+import { loadPending, removePending, savePending } from "./pending.ts";
 import { writeTypes } from "./script/typegen.ts";
 import { forgeEnv, run } from "./project.ts";
 import { toJSON } from "./json.ts";
@@ -49,6 +50,8 @@ export type ServerOptions = {
 
 export type QuenchServer = {
 	url: string;
+	/** pending deployments from an earlier run, being finished */
+	resumed: number;
 	/** Every URL the server is reachable at (one per LAN address when listening on all interfaces). */
 	urls: string[];
 	port: number;
@@ -189,9 +192,16 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const pending = new Map<string, PendingDeploy>();
 
 	/** Wait for the receipt and record it, whatever the page does meanwhile. */
+	// saved to disk (not for throwaway anvil records) so a restart can finish them
+	const persist = !ctx.store.ephemeral;
+
 	const settle = async (p: Prepared, entry: PendingDeploy, verify: Verifier[]) => {
 		try {
-			const record = await finalize(ctx, p, entry.txHash);
+			// already recorded (e.g. quench stopped right after writing the record): nothing to do
+			const done = ctx.store.get(p.label, p.version);
+			const record = done && done.address.toLowerCase() === p.predicted.toLowerCase() && done.transactionHash === entry.txHash
+				? done
+				: await finalize(ctx, p, entry.txHash);
 			// keep editor types' labels current, if the project uses them
 			if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
 			Object.assign(entry, { status: "confirmed", record: summarize(record), updatedAt: Date.now() });
@@ -200,8 +210,29 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		} catch (err) {
 			Object.assign(entry, { status: "failed", error: err instanceof QuenchError ? err.message : (err as Error).message, updatedAt: Date.now() });
 			if (!(err instanceof QuenchError)) console.error(err);
+		} finally {
+			if (persist) removePending(ctx.store.dir, p.id);
 		}
 	};
+
+	/** Pending deployments saved by an earlier run: finish recording them. */
+	const resumed = persist ? loadPending(ctx.store.dir) : [];
+	for (const s of resumed) {
+		const p = s.prepared;
+		const entry: PendingDeploy = {
+			id: p.id,
+			contract: p.contract.id,
+			label: p.label,
+			version: p.version,
+			address: p.predicted,
+			txHash: s.txHash,
+			status: "pending",
+			submittedAt: s.submittedAt,
+			updatedAt: Date.now(),
+		};
+		pending.set(p.id, entry);
+		queueMicrotask(() => void settle(p, entry, s.verify.filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v))));
+	}
 	const jobs = new Map<string, VerifyJob>();
 	const started = Date.now();
 	const standardJson = new Map<string, string>();
@@ -457,6 +488,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				updatedAt: Date.now(),
 			};
 			pending.set(p.id, entry);
+			if (persist) savePending(ctx.store.dir, { prepared: p, txHash: entry.txHash, verify, submittedAt: entry.submittedAt });
 			const done = settle(p, entry, verify);
 			if (body.background) return json({ pending: entry });
 			await done;
@@ -524,6 +556,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const urls = hosts.map((h) => `http://${h}:${port}/#t=${token}`);
 	return {
 		url: urls[0]!,
+		resumed: resumed.length,
 		urls,
 		port,
 		token,

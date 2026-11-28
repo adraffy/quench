@@ -167,6 +167,8 @@ Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The recor
 
 Commit the `deployments/` folder to keep the records.
 
+Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
+
 ## Verification
 
 Tick *Verify after deploy* (or use the buttons in the *Deployments* tab). quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
