@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, CheckCircle2, ChevronRight, Download, FileCode2, FileJson, Fuel, Hash, Loader2, MapPin, Rocket, Settings2,
+	AlertTriangle, Braces, CheckCircle2, ChevronRight, Download, FileCode2, FileJson, Fuel, Hash, Loader2, MapPin, Rocket, Settings2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -300,7 +300,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				<div className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
 					<CheckCircle2 className="size-4" /> <b>{r.label} v{r.version}</b> deployed
 				</div>
-				<Row label="Address"><Hex value={r.address} /></Row>
+				<Block icon={<MapPin />} label="Address"><Hex value={r.address} nowrap /></Block>
 				<Row label="Transaction"><Hex value={r.transactionHash} kind="tx" short /></Row>
 				<Row label="Record">{r.ephemeral ? <span className="text-muted-foreground" title={r.file}>temp (anvil)</span> : <span className="font-mono text-xs">{r.file}</span>}</Row>
 				{!session.anvil && <Row label="Verify"><VerifyStatus d={r} /></Row>}
@@ -332,20 +332,19 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			))}
 			{placed.length > 0 && <p className="text-sm text-destructive">Fix the highlighted field{placed.length === 1 ? "" : "s"}.</p>}
 			{p.predictedAddress && (
-				<Row label={<span className="flex items-center gap-1"><MapPin className="size-3.5" /> {p.method === "create2" ? "Predicted" : "Address"}</span>}>
-					<span className="grid gap-1">
-						<Hex value={p.predictedAddress} />
-						<span className="text-xs text-muted-foreground">
-							{p.method === "create2" ? (
-								<Hint tip="CREATE2: the address is fixed by the deployer, the salt and the init code (bytecode + constructor args), so it's known before you sign, and it's the same on every chain.">
-									CREATE2 · known before signing
-								</Hint>
-							) : (
-								<Hint tip="CREATE: the address depends on your account's nonce. Sending any other transaction first changes it.">CREATE · depends on your nonce</Hint>
-							)}
-						</span>
-					</span>
-				</Row>
+				<Block
+					icon={<MapPin />}
+					label={p.method === "create2" ? "Predicted address" : "Address"}
+					note={p.method === "create2" ? (
+						<Hint tip="CREATE2: the address is fixed by the deployer, the salt and the init code (bytecode + constructor args), so it's known before you sign, and it's the same on every chain.">
+							CREATE2 · known before signing
+						</Hint>
+					) : (
+						<Hint tip="CREATE: the address depends on your account's nonce. Sending any other transaction first changes it.">CREATE · depends on your nonce</Hint>
+					)}
+				>
+					<Hex value={p.predictedAddress} nowrap />
+				</Block>
 			)}
 			{p.salt && (
 				<Row label={<span className="flex items-center gap-1"><Hash className="size-3.5" /> Salt</span>}>
@@ -362,8 +361,8 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			)}
 			{p.cost && (
 				<Row label="Cost">
-					<span className="font-semibold">~{fmtNative(p.cost.likely, sym)}</span>
-					{usd !== undefined && <span className="font-semibold"> · {fmtUsd(p.cost.likely, usd)}</span>}
+					<span className="font-semibold text-mint">~{fmtNative(p.cost.likely, sym)}</span>
+					{usd !== undefined && <span className="font-semibold text-mint"> · {fmtUsd(p.cost.likely, usd)}</span>}
 					<span className="block text-xs text-muted-foreground">
 						max {fmtNative(p.cost.max, sym)}{usd !== undefined && ` · ${fmtUsd(p.cost.max, usd)}`}
 						{usd !== undefined && usdNote && ` · ${usdNote}`}
@@ -380,6 +379,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					</span>
 				</Row>
 			)}
+			{p.argsEncoded !== undefined && <ConstructorData hex={p.argsEncoded} />}
 			{p.warnings.map((x, i) => (
 				<div key={i} className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {x}</div>
 			))}
@@ -476,5 +476,45 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 			{main}
 			{phase.kind === "error" && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{phase.message}</p>}
 		</div>
+	);
+}
+
+/** A full-width preview row: label line on top, value below (for long values like addresses). */
+function Block({ icon, label, note, action, children }: { icon?: React.ReactNode; label: React.ReactNode; note?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }) {
+	return (
+		<div className="grid gap-1 text-sm">
+			<div className="flex items-center gap-1.5 text-muted-foreground [&_svg]:size-3.5">
+				{icon}
+				<span>{label}</span>
+				{note && <span className="text-xs">· {note}</span>}
+				{action && <span className="ml-auto">{action}</span>}
+			</div>
+			<div className="min-w-0">{children}</div>
+		</div>
+	);
+}
+
+/** The ABI-encoded constructor arguments, one 32-byte word per line. */
+function ConstructorData({ hex }: { hex: HexT }) {
+	const body = hex.slice(2);
+	const words = body.match(/.{1,64}/g) ?? [];
+	return (
+		<Block
+			icon={<Braces />}
+			label="Constructor args"
+			note={body.length ? `ABI-encoded · ${body.length / 2} bytes` : "none"}
+			action={body.length > 0 && <CopyButton text={hex} />}
+		>
+			{words.length > 0 && (
+				<div className="max-h-40 overflow-auto rounded-md border bg-muted/40 font-mono text-[10.5px] leading-relaxed">
+					{words.map((w, i) => (
+						<div key={i} className="flex gap-2 px-2 odd:bg-muted/40">
+							<span className="w-5 shrink-0 text-right text-muted-foreground select-none">{i}</span>
+							<span className="break-all">{w}</span>
+						</div>
+					))}
+				</div>
+			)}
+		</Block>
 	);
 }

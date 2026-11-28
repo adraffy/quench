@@ -1,20 +1,39 @@
-import { formatEther, formatGwei } from "viem";
+import { formatEther } from "viem";
 
 export const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-/** Wei as a short native-currency amount; tiny amounts in gwei so they don't round to 0. */
-export function fmtNative(wei: string | bigint, symbol: string) {
-	const n = BigInt(wei);
-	if (n === 0n) return `0 ${symbol}`;
-	if (n < 10n ** 12n) return `${formatGwei(n)} gwei`;
-	const [w, f = ""] = formatEther(n).split(".");
-	const frac = f.slice(0, 6).replace(/0+$/, "");
-	return `${w}${frac ? "." + frac : ""} ${symbol}`;
+/**
+ * A fixed-point amount with at least 4 significant figures and at most 4 decimals:
+ * 0.1234 · 1.234 · 12.34 · 1,235 · <0.0001. Exact (bigint), rounded half up.
+ */
+export function fmtUnits(value: bigint, decimals: number): string {
+	if (value < 0n) return `-${fmtUnits(-value, decimals)}`;
+	if (value === 0n) return "0";
+	const one = 10n ** BigInt(decimals);
+	if (decimals >= 4 && value < one / 10_000n) return "<0.0001";
+	const placesFor = (intDigits: number) => Math.min(4, decimals, intDigits ? Math.max(0, 4 - intDigits) : 4);
+	const round = (places: number) => {
+		const scale = 10n ** BigInt(decimals - places);
+		return (value + scale / 2n) / scale; // value in units of 10^-places, rounded
+	};
+	let places = placesFor(value >= one ? (value / one).toString().length : 0);
+	let n = round(places);
+	// rounding can carry into a new integer digit (9.9999 → 10.00): one fewer decimal then
+	const carried = placesFor(n >= 10n ** BigInt(places) ? (n / 10n ** BigInt(places)).toString().length : 0);
+	if (carried < places) n = round((places = carried));
+	const s = n.toString().padStart(places + 1, "0");
+	const whole = BigInt(s.slice(0, s.length - places || undefined)).toLocaleString("en-US");
+	return places ? `${whole}.${s.slice(-places)}` : whole;
 }
 
+/** Native-currency amount from wei: "0.0012 Ξ" (Ξ for ETH, else the symbol). */
+export function fmtNative(wei: string | bigint, symbol: string) {
+	return `${fmtUnits(BigInt(wei), 18)} ${symbol === "ETH" ? "Ξ" : symbol}`;
+}
+
+/** Gas price from wei, in gwei, same rounding: "2.000", "0.0123", "112.3". */
 export function fmtGwei(wei: string | bigint) {
-	const g = Number(formatGwei(BigInt(wei)));
-	return g >= 100 ? g.toFixed(0) : g >= 1 ? g.toFixed(2) : g.toPrecision(2);
+	return fmtUnits(BigInt(wei), 9);
 }
 
 export function fmtUsd(wei: string | bigint, usdPerEth: number) {

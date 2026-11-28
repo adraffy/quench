@@ -1,10 +1,11 @@
-import { ChevronDown, FlaskConical, Layers, LogOut, Rocket, Settings, Wallet } from "lucide-react";
+import { ChevronDown, FlaskConical, Layers, LogOut, Moon, Rocket, Settings, Sun, Wallet } from "lucide-react";
 import type { Address } from "viem";
 import { isUserRejection } from "../wallet.ts";
 import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
 import { useApp } from "../context.ts";
 import { QuenchIcon } from "./QuenchIcon.tsx";
 import { shortAddr } from "../lib/format.ts";
+import { setTheme, useTheme } from "../lib/theme.ts";
 import { cn } from "../lib/utils.ts";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
@@ -51,6 +52,7 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 					</Button>
 				</nav>
 				<div className="ml-auto flex items-center gap-2">
+					<ThemeToggle />
 					<Button variant="ghost" size="icon-sm" title="Settings" onClick={openSettings}><Settings /></Button>
 					<WalletMenu />
 				</div>
@@ -137,5 +139,15 @@ export function WalletMenu({ big = false }: { big?: boolean }) {
 				))}
 			</DropdownMenuContent>
 		</DropdownMenu>
+	);
+}
+
+function ThemeToggle() {
+	const theme = useTheme();
+	const next = theme === "dark" ? "light" : "dark";
+	return (
+		<Button variant="ghost" size="icon-sm" title={`Switch to ${next} mode`} aria-label={`Switch to ${next} mode`} onClick={() => setTheme(next)}>
+			{theme === "dark" ? <Sun /> : <Moon />}
+		</Button>
 	);
 }

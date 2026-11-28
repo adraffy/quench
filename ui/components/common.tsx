@@ -29,13 +29,13 @@ export function CopyButton({ text, className }: { text: string; className?: stri
 }
 
 /** Address or tx hash: monospace, copyable, linked to the explorer when there is one. */
-export function Hex({ value, kind = "address", short = false, className }: { value: string; kind?: "address" | "tx"; short?: boolean; className?: string }) {
+export function Hex({ value, kind = "address", short = false, nowrap = false, className }: { value: string; kind?: "address" | "tx"; short?: boolean; nowrap?: boolean; className?: string }) {
 	const { explorer } = useApp();
 	const href = explorer(kind, value);
 	const text = short ? shortAddr(value) : value;
 	return (
 		<span className={cn("inline-flex min-w-0 items-center gap-0.5", className)}>
-			<span className={cn("font-mono text-xs", short ? "truncate" : "break-all")} title={value}>{text}</span>
+			<span className={cn("font-mono text-xs", short ? "truncate" : nowrap ? "whitespace-nowrap" : "break-all")} title={value}>{text}</span>
 			<CopyButton text={value} />
 			{href && (
 				<Button asChild variant="ghost" size="icon-xs" className="text-muted-foreground">
@@ -59,8 +59,8 @@ export function Hint({ children, tip }: { children: React.ReactNode; tip: React.
 
 export function Row({ label, children, className }: { label: React.ReactNode; children: React.ReactNode; className?: string }) {
 	return (
-		<div className={cn("grid grid-cols-[7.5rem_1fr] items-baseline gap-3 text-sm", className)}>
-			<span className="text-muted-foreground">{label}</span>
+		<div className={cn("grid grid-cols-[6.5rem_1fr] items-baseline gap-3 text-sm", className)}>
+			<span className="flex items-center justify-end gap-1 text-right text-muted-foreground [&_svg]:size-3.5">{label}</span>
 			<span className="min-w-0">{children}</span>
 		</div>
 	);

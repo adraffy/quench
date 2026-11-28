@@ -8,8 +8,9 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="stylesheet" href="/main.css">
 <script>
-	// match the OS theme before first paint
-	if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.classList.add("dark");
+	// apply the saved or OS theme before first paint (see ui/lib/theme.ts)
+	let t; try { t = JSON.parse(localStorage.getItem("quench:theme")); } catch {}
+	if ((t ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark") document.documentElement.classList.add("dark");
 </script>
 </head>
 <body>

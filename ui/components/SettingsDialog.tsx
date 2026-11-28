@@ -70,8 +70,9 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 					<div className="flex gap-2">
 						<Input
 							id="etherscan-key"
-							type="password"
+							className="font-mono text-xs"
 							autoComplete="off"
+							spellCheck={false}
 							placeholder={e?.set ? "Enter a new key to replace it" : "Paste your key"}
 							value={key}
 							onChange={(ev) => setKey(ev.target.value)}
