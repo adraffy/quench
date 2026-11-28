@@ -38,6 +38,33 @@ export function upgradeSpec(spec: string): string {
 	return `${PKG}@latest`;
 }
 
+/** "github:owner/repo" → "owner/repo" */
+export function githubRepo(spec: string): string | undefined {
+	return spec.match(/^github:([\w.-]+\/[\w.-]+?)(?:\.git)?(?:#.*)?$/)?.[1];
+}
+
+/**
+ * The latest commit on a GitHub repo's default branch. Needed because `bun add -g
+ * github:owner/repo` keeps the commit already in its lockfile when the spec hasn't
+ * changed, so it never actually upgrades; installing `#<sha>` forces it.
+ */
+export async function latestCommit(repo: string): Promise<string> {
+	// git, if available: no API rate limits
+	try {
+		const proc = Bun.spawn(["git", "ls-remote", `https://github.com/${repo}.git`, "HEAD"], { stdout: "pipe", stderr: "ignore" });
+		const out = await new Response(proc.stdout).text();
+		const sha = out.match(/^([0-9a-f]{40})\s+HEAD/m)?.[1];
+		if ((await proc.exited) === 0 && sha) return sha;
+	} catch {}
+	const res = await fetch(`https://api.github.com/repos/${repo}/commits/HEAD`, {
+		headers: { accept: "application/vnd.github.sha" },
+		signal: AbortSignal.timeout(10_000),
+	});
+	const sha = (await res.text()).trim();
+	if (!res.ok || !/^[0-9a-f]{40}$/.test(sha)) throw new QuenchError(`couldn't look up the latest commit of ${repo} (HTTP ${res.status})`);
+	return sha;
+}
+
 /** The installed commit (GitHub installs) or version, from the global bun.lock. */
 export function installedVersion(globalDir: string): string | undefined {
 	let lock: string;
@@ -62,8 +89,17 @@ export async function upgrade() {
 			`can't tell how quench at ${how.dir} was installed; reinstall with: bun add -g ${PKG}  (or github:adraffy/quench)`,
 		);
 	}
-	const target = upgradeSpec(how.spec);
+	let target = upgradeSpec(how.spec);
 	const before = installedVersion(how.globalDir);
+	const repo = githubRepo(how.spec);
+	if (repo) {
+		const sha = await latestCommit(repo);
+		if (before && sha.startsWith(before)) {
+			console.log(c.green(`  already up to date (${before})`));
+			return;
+		}
+		target = `${PKG}@github:${repo}#${sha.slice(0, 7)}`;
+	}
 	// <BUN_INSTALL>/install/global → reinstall into the same place, whatever $BUN_INSTALL says now
 	const bunInstall = dirname(dirname(how.globalDir));
 	console.log(c.gray(`  current   ${before ?? "unknown"}`));
@@ -76,4 +112,29 @@ export async function upgrade() {
 	if ((await proc.exited) !== 0) throw new QuenchError("upgrade failed (see bun's output above)");
 	const after = installedVersion(how.globalDir);
 	console.log(after && after === before ? c.green(`  already up to date (${after})`) : c.green(`  upgraded ${before ?? "?"} → ${after ?? "?"}`));
+	console.log(c.gray("  restart quench to use the new version"));
+}
+
+/** Which quench this is: package version, commit, and how it was installed. */
+export async function versionInfo(pkgRoot = PKG_ROOT): Promise<{ version: string; commit?: string; how: string; dir: string }> {
+	let version = "?";
+	try {
+		version = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8")).version;
+	} catch {}
+	const how = detectInstall(pkgRoot);
+	if (how.kind === "bun-global") {
+		const v = installedVersion(how.globalDir);
+		const fromGithub = /^github:/.test(how.spec);
+		return { version, commit: fromGithub ? v : undefined, how: fromGithub ? "installed from GitHub" : "installed from npm", dir: pkgRoot };
+	}
+	if (how.kind === "checkout") {
+		let commit: string | undefined;
+		try {
+			const head = Bun.spawnSync(["git", "-C", pkgRoot, "rev-parse", "--short", "HEAD"]);
+			const dirty = Bun.spawnSync(["git", "-C", pkgRoot, "status", "--porcelain", "--untracked-files=no"]);
+			commit = head.stdout.toString().trim() + (dirty.stdout.toString().trim() ? "+changes" : "");
+		} catch {}
+		return { version, commit, how: "git checkout", dir: pkgRoot };
+	}
+	return { version, how: "unknown install", dir: pkgRoot };
 }

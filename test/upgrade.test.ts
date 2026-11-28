@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { detectInstall, installedVersion, upgradeSpec } from "../src/upgrade.ts";
+import { detectInstall, githubRepo, installedVersion, upgradeSpec } from "../src/upgrade.ts";
 
 function fakeGlobal(spec: string, lockEntry: string) {
 	const bun = mkdtempSync(join(tmpdir(), "quench-bun-"));
@@ -36,4 +36,11 @@ test("upgradeSpec: latest main for GitHub (dropping a pinned commit), latest for
 	expect(upgradeSpec("github:adraffy/quench#db356ff")).toBe("@adraffy/quench@github:adraffy/quench");
 	expect(upgradeSpec("^0.1.0")).toBe("@adraffy/quench@latest");
 	expect(upgradeSpec("")).toBe("@adraffy/quench@latest");
+});
+
+test("githubRepo", () => {
+	expect(githubRepo("github:adraffy/quench")).toBe("adraffy/quench");
+	expect(githubRepo("github:adraffy/quench#db356ff")).toBe("adraffy/quench");
+	expect(githubRepo("github:adraffy/quench.git")).toBe("adraffy/quench");
+	expect(githubRepo("^0.1.0")).toBeUndefined();
 });

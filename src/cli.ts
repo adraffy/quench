@@ -8,7 +8,7 @@ import { QuenchError } from "./errors.ts";
 import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
 import { isLoopback } from "./server.ts";
-import { upgrade } from "./upgrade.ts";
+import { upgrade, versionInfo } from "./upgrade.ts";
 
 const HELP = `quench — browser-signed deployments for Foundry projects
 
@@ -16,6 +16,7 @@ usage:
   quench [options]              pick a contract and deploy it from the browser
   quench <script.ts> [options]  run a deployment script (not implemented yet)
   quench upgrade                update quench to the latest version
+  quench version                show which quench this is (also: --version)
 
 options:
   --chain <id|name>   target chain (default: 1, mainnet)
@@ -35,8 +36,41 @@ options:
   -h, --help          show this help
 `;
 
+const COMMANDS: Record<string, () => Promise<void>> = {
+	upgrade,
+	version: printVersion,
+};
+
+/** Words people try that mean a command, for "did you mean". */
+const HINTS: Record<string, string> = { update: "upgrade", "self-update": "upgrade", "--upgrade": "upgrade" };
+
+/** Closest command name, for "did you mean". */
+function suggest(word: string) {
+	if (HINTS[word.toLowerCase()]) return HINTS[word.toLowerCase()];
+	const dist = (a: string, b: string) => {
+		const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+		for (let j = 1; j <= b.length; j++) d[0]![j] = j;
+		for (let i = 1; i <= a.length; i++) {
+			for (let j = 1; j <= b.length; j++) {
+				d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+			}
+		}
+		return d[a.length]![b.length]!;
+	};
+	const best = Object.keys(COMMANDS).map((k) => [k, dist(word.toLowerCase(), k)] as const).sort((x, y) => x[1] - y[1])[0];
+	return best && best[1] <= 3 ? best[0] : undefined;
+}
+
+async function printVersion() {
+	const v = await versionInfo();
+	console.log(`quench ${v.version}${v.commit ? ` (${v.commit})` : ""} · ${v.how}`);
+	console.log(c.gray(`  ${v.dir.replace(homedir(), "~")}`));
+}
+
 async function main() {
-	const { values, positionals } = parseArgs({
+	let parsed;
+	try {
+		parsed = parseArgs({
 		allowPositionals: true,
 		options: {
 			chain: { type: "string" },
@@ -50,19 +84,39 @@ async function main() {
 			"no-build": { type: "boolean" },
 			anvil: { type: "boolean" },
 			verbose: { type: "boolean", short: "v" },
+			version: { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
+	} catch (err) {
+		// node's messages are fine but end with advice about `--` that doesn't apply here
+		throw new QuenchError(`${(err as Error).message.split(". ")[0]}\nrun ${c.bold("quench --help")} for the list of options`);
+	}
+	const { values, positionals } = parsed;
 	if (values.help) {
 		console.log(HELP);
 		return;
 	}
-	if (positionals[0] === "upgrade") {
-		if (positionals.length > 1) throw new QuenchError("usage: quench upgrade");
-		return upgrade();
-	}
-	if (positionals.length) {
-		throw new QuenchError(`script mode isn't implemented yet (got ${positionals[0]})`);
+	if (values.version) return printVersion();
+
+	const [first, ...rest] = positionals;
+	if (first !== undefined) {
+		const command = COMMANDS[first];
+		if (command) {
+			if (rest.length) throw new QuenchError(`\`quench ${first}\` takes no arguments`);
+			return command();
+		}
+		if (!/\.(ts|mts|js|mjs)$/.test(first)) {
+			const guess = suggest(first);
+			throw new QuenchError(
+				`unknown command "${first}"${guess ? ` — did you mean ${c.bold(`quench ${guess}`)}?` : ""}\n` +
+					`commands: ${Object.keys(COMMANDS).join(", ")} · run ${c.bold("quench --help")} for options`,
+			);
+		}
+		throw new QuenchError(
+			`deployment scripts aren't supported yet (got ${first})\n` +
+				`for now, run ${c.bold("quench")} without a script and pick a contract in the browser`,
+		);
 	}
 	if (values.lan && values.host) throw new QuenchError("pass either --lan or --host, not both");
 	const host = values.lan ? "0.0.0.0" : values.host;

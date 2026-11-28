@@ -25,6 +25,7 @@ Status: **picker mode** (choose a contract, deploy it) works. Script mode (TypeS
 ```sh
 bun add -g @adraffy/quench      # install
 quench upgrade                  # update to the latest version
+quench version                  # show which version you're running
 bun remove -g @adraffy/quench   # uninstall
 ```
 
@@ -43,6 +44,12 @@ bun remove -g @adraffy/quench      # uninstall (same package name)
 ```
 
 A GitHub install and an npm install share the package name, so installing one replaces the other.
+
+Running `bun add -g github:adraffy/quench` again does **not** update an existing install (Bun keeps the commit in its lockfile); use `quench upgrade`, which installs the latest commit by its hash. `quench version` shows which commit you're on. On an install too old for `quench upgrade` to work, remove it and add it again:
+
+```sh
+bun remove -g @adraffy/quench && bun add -g github:adraffy/quench
+```
 
 Or run it from a clone without installing:
 
