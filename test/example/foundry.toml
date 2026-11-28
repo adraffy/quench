@@ -1,0 +1,7 @@
+# Example project for trying quench: `bun run try --anvil` / `bun run try --chain sepolia`
+[profile.default]
+src = "src"
+out = "out"
+libs = []
+optimizer = true
+optimizer_runs = 200

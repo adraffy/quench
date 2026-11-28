@@ -1,0 +1,74 @@
+// The example project behind `bun run try` builds and deploys end to end.
+
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { join } from "node:path";
+import type { Address, Hex } from "viem";
+import { startApp } from "../src/app.ts";
+import "./helpers.ts"; // isolates the global config dir
+
+const EXAMPLE = join(import.meta.dir, "example");
+
+let app: Awaited<ReturnType<typeof startApp>>;
+let from: Address;
+
+async function api<T = any>(path: string, body?: unknown): Promise<{ status: number; data: T }> {
+	const res = await fetch(`http://127.0.0.1:${app.server.port}${path}`, {
+		method: body === undefined ? "GET" : "POST",
+		headers: { authorization: `Bearer ${app.server.token}`, "content-type": "application/json" },
+		body: body === undefined ? undefined : JSON.stringify(body),
+	});
+	return { status: res.status, data: (await res.json()) as T };
+}
+
+async function deploy(contract: string, args: unknown[], value?: string) {
+	const prep = await api("/api/prepare", { contract, args, value, from });
+	expect(prep.data.errors).toEqual([]);
+	const sent = await api<{ result: Hex }>("/api/dev/rpc", {
+		method: "eth_sendTransaction",
+		params: [{ from, to: prep.data.tx.to, data: prep.data.tx.data, value: `0x${BigInt(prep.data.tx.value).toString(16)}` }],
+	});
+	const done = await api("/api/submitted", { prepareId: prep.data.prepareId, txHash: sent.data.result });
+	expect(done.status).toBe(200);
+	return done.data.record as { address: Address; label: string; version: number };
+}
+
+beforeAll(async () => {
+	app = await startApp({ cwd: EXAMPLE, anvil: true, port: 0, quiet: true });
+	from = app.ctx.anvil!.accounts[0]!;
+}, 60_000);
+
+afterAll(async () => {
+	await app?.server.stop();
+	app?.ctx.cleanup();
+});
+
+test("all four example contracts are deployable", async () => {
+	const { data } = await api<{ name: string; deployable: boolean }[]>("/api/contracts");
+	const deployable = data.filter((c) => c.deployable).map((c) => c.name).sort();
+	expect(deployable).toEqual(["Registry", "Splitter", "Token", "Vault"]);
+});
+
+test("Token → Vault: the IERC20 param suggests the token; an EOA asset reverts with a decoded error", async () => {
+	const token = await deploy("Token", ["Example", "EX", "18", "1000000 ether", from]);
+	const { data: c } = await api(`/api/candidates?type=${encodeURIComponent("contract IERC20")}`);
+	expect(c.matched).toBe(true);
+	expect(c.deployments.map((d: { address: Address }) => d.address)).toEqual([token.address]);
+
+	const bad = await api("/api/prepare", { contract: "Vault", args: [from, from, "1000 ether"], from });
+	expect(bad.data.errors[0].message).toMatch(/NotAContract/);
+
+	const vault = await deploy("Vault", [token.address, from, "1000 ether"]);
+	expect(vault.label).toBe("Vault");
+});
+
+test("Registry: bytes32, enum and string[]", async () => {
+	const root = "0x" + "00".repeat(32);
+	const r = await deploy("Registry", [from, root, "1", ["admin", "root"]]);
+	expect(r.version).toBe(1);
+});
+
+test("Splitter: payable with an array of structs", async () => {
+	const s = await deploy("Splitter", [[{ account: from, shares: "1" }, { account: app.ctx.anvil!.accounts[1], shares: "3" }]], "1 ether");
+	const balance = await app.ctx.chain.client.getBalance({ address: s.address });
+	expect(balance).toBe(10n ** 18n);
+});

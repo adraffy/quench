@@ -15,6 +15,7 @@
     "bun": ">=1.2"
   },
   "scripts": {
+    "try": "bun src/cli.ts --root test/example",
     "test": "bun test",
     "check": "tsc --noEmit"
   },

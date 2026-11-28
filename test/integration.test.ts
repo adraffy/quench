@@ -79,6 +79,9 @@ describe("server", () => {
 		expect(js.status).toBe(200);
 		expect(js.headers.get("content-type")).toContain("javascript");
 		expect((await js.text()).length).toBeGreaterThan(1000);
+		const icon = await fetch(base + "/icon.svg");
+		expect(icon.status).toBe(200);
+		expect(icon.headers.get("content-type")).toContain("image/svg+xml");
 		expect((await fetch(base + "/../package.json")).status).toBe(404);
 	}, 30_000);
 

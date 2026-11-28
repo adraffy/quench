@@ -19,11 +19,12 @@ Status: **picker mode** (choose a contract, deploy it) works. Script mode (TypeS
 ## Install
 
 ```sh
-bun add -g @adraffy/quench      # install, or update to the latest version
+bun add -g @adraffy/quench      # install
+quench upgrade                  # update to the latest version
 bun remove -g @adraffy/quench   # uninstall
 ```
 
-Running `bun add -g` again replaces the existing install. If `quench` isn't found afterwards, add Bun's global bin folder to your `PATH`: `export PATH="$HOME/.bun/bin:$PATH"`.
+`quench upgrade` reinstalls the latest version the same way quench was installed (npm or GitHub); run from a git checkout, it tells you to `git pull` instead. If `quench` isn't found afterwards, add Bun's global bin folder to your `PATH`: `export PATH="$HOME/.bun/bin:$PATH"`.
 
 quench runs its TypeScript directly with Bun, so there is no build step: the web UI (React, Tailwind, shadcn/ui) is bundled by Bun when quench starts. `npm i -g` only works if Bun is installed too.
 
@@ -32,9 +33,9 @@ quench runs its TypeScript directly with Bun, so there is no build step: the web
 Install straight from GitHub instead:
 
 ```sh
-bun add -g github:adraffy/quench           # latest commit on main; run again to update
-bun add -g github:adraffy/quench#db356ff   # a specific commit or branch
-bun remove -g @adraffy/quench              # uninstall (same package name)
+bun add -g github:adraffy/quench   # latest commit on main
+quench upgrade                     # update to the latest commit on main
+bun remove -g @adraffy/quench      # uninstall (same package name)
 ```
 
 A GitHub install and an npm install share the package name, so installing one replaces the other.
@@ -147,8 +148,12 @@ Saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): s
 
 ```sh
 bun install
-bun test           # unit + anvil integration tests (needs forge and anvil)
-bun run check      # typecheck
+bun run try --anvil              # run your checkout on the example project, on a throwaway anvil
+bun run try --chain sepolia      # …or on a real chain, with your browser wallet
+bun test                         # unit + anvil integration tests (needs forge and anvil)
+bun run check                    # typecheck
 ```
+
+`bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]) and a payable splitter (array of structs). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
 
 Design notes: [PLAN.md](PLAN.md) (overall) and [PICKER.md](PICKER.md) (picker mode).

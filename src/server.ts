@@ -94,7 +94,7 @@ export function candidates(ctx: Context, type: string) {
 	return { interface: name, matched: true, deployments: ctx.store.implementing(selectors).map(summarize) };
 }
 
-const STATIC = new Set(["index.html"]);
+const STATIC = new Set(["index.html", "icon.svg"]);
 
 const DEV_RPC_METHODS = new Set([
 	"eth_chainId",

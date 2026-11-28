@@ -8,12 +8,14 @@ import { QuenchError } from "./errors.ts";
 import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
 import { isLoopback } from "./server.ts";
+import { upgrade } from "./upgrade.ts";
 
 const HELP = `quench — browser-signed deployments for Foundry projects
 
 usage:
   quench [options]              pick a contract and deploy it from the browser
   quench <script.ts> [options]  run a deployment script (not implemented yet)
+  quench upgrade                update quench to the latest version
 
 options:
   --chain <id|name>   target chain (default: 1, mainnet)
@@ -54,6 +56,10 @@ async function main() {
 	if (values.help) {
 		console.log(HELP);
 		return;
+	}
+	if (positionals[0] === "upgrade") {
+		if (positionals.length > 1) throw new QuenchError("usage: quench upgrade");
+		return upgrade();
 	}
 	if (positionals.length) {
 		throw new QuenchError(`script mode isn't implemented yet (got ${positionals[0]})`);

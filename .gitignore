@@ -1,4 +1,5 @@
 node_modules/
-test/fixtures/*/out/
-test/fixtures/*/cache/
+test/**/out/
+test/**/cache/
+deployments/
 .DS_Store
