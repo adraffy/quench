@@ -20,6 +20,9 @@
     "paths": {
       "@/*": [
         "./ui/*"
+      ],
+      "quench": [
+        "./src/script/runtime.ts"
       ]
     }
   },
@@ -27,5 +30,8 @@
     "src",
     "ui",
     "test"
+  ],
+  "exclude": [
+    "test/example/deploy"
   ]
 }

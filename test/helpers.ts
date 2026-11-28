@@ -7,12 +7,14 @@ export const FIXTURE = join(import.meta.dir, "fixtures", "project");
 // keep the developer's real ~/.config/quench/.env out of tests
 process.env.QUENCH_CONFIG_DIR = mkdtempSync(join(tmpdir(), "quench-config-"));
 
-/** Copy the fixture project (sources only) into a temp dir. */
-export function tempProject() {
+export const EXAMPLE = join(import.meta.dir, "example");
+
+/** Copy a test project (sources only; default: the fixture) into a temp dir. */
+export function tempProject(from = FIXTURE) {
 	const dir = mkdtempSync(join(tmpdir(), "quench-test-"));
-	cpSync(FIXTURE, dir, {
+	cpSync(from, dir, {
 		recursive: true,
-		filter: (src) => !/\/(out|cache|deployments)(\/|$)/.test(src.slice(FIXTURE.length)),
+		filter: (src) => !/\/(out|cache|deployments)(\/|$)/.test(src.slice(from.length)),
 	});
 	return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }

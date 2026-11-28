@@ -1,0 +1,95 @@
+import type { Abi, Address, Hex } from "viem";
+
+/** Transaction options for a deploy or a call. */
+export type TxOpts = { value?: bigint | string | number; gas?: bigint | string | number };
+
+export type DeployOpts = TxOpts & {
+	/** record label (default: the contract name) */
+	as?: string;
+	/** version to deploy or reuse (default 1) */
+	version?: number;
+	salt?: Hex;
+	method?: "create2" | "create";
+};
+
+export type Receipt = { hash: Hex; gasUsed: bigint; status: "success" | "reverted"; block: bigint };
+
+/** A contract on chain. Its ABI's functions are available as methods. Usable anywhere an address is. */
+export type HandleBase = {
+	readonly address: Address;
+	readonly abi: Abi;
+	/** label and version, when the contract is in the deployment records */
+	readonly label?: string;
+	readonly version?: number;
+	/** the same contract, with options for the next transaction */
+	with(opts: TxOpts): AnyHandle;
+	toString(): Address;
+};
+
+export type AnyHandle = HandleBase & { [fn: string]: (...args: any[]) => Promise<any> };
+
+/** Always available to unit functions, next to the values of earlier units. */
+export type Builtins = {
+	/** the sender: the connected wallet (or the simulated sender) */
+	wallet: Address;
+	chain: { id: number; name: string };
+	/** process environment (also .env files) */
+	env: Record<string, string | undefined>;
+	/** add a line to the plan */
+	log(...parts: unknown[]): void;
+};
+
+export const BUILTINS = ["wallet", "chain", "env", "log"] as const;
+
+type MaybePromise<T> = T | Promise<T>;
+type Fn<E, T> = (env: E) => MaybePromise<T>;
+type Arg<E, T> = T | Fn<E, T>;
+
+export type PromptOpts<T = unknown> = {
+	/** shown in the form (default: the key) */
+	label?: string;
+	description?: string;
+	default?: T;
+};
+
+export type UnitKind = "prompt" | "deploy" | "use" | "at" | "call" | "compute";
+
+/** One unit of a plan, as declared. */
+export type UnitDef = {
+	key: string;
+	kind: UnitKind;
+	// prompt
+	type?: string;
+	prompt?: PromptOpts;
+	// deploy / at
+	contract?: string;
+	args?: Arg<any, unknown[] | null>;
+	opts?: Arg<any, DeployOpts>;
+	// use
+	label?: string;
+	version?: number;
+	// at
+	address?: Arg<any, string>;
+	// call / compute
+	fn?: Fn<any, unknown>;
+};
+
+/**
+ * A deployment plan: named units, run in order. Each unit's function gets the values of the
+ * units before it (by key), plus `wallet`, `chain`, `env` and `log`.
+ */
+export interface Plan<E = Builtins> {
+	readonly units: readonly UnitDef[];
+	/** A value supplied when running (`--set key=value`, or the form in the browser). `type` is an ABI type. */
+	prompt<K extends string, T = string>(key: K, type: string, opts?: PromptOpts<T>): Plan<E & { [P in K]: T }>;
+	/** Deploy a contract, or reuse it if that label + version is already deployed identically. Return `null` args to skip. */
+	deploy<K extends string>(key: K, contract: string, args?: Arg<E, unknown[] | null>, opts?: Arg<E, DeployOpts>): Plan<E & { [P in K]: AnyHandle }>;
+	/** An existing deployment from the records (latest version, or `{ version }`). */
+	use<K extends string>(key: K, label: string, opts?: { version?: number }): Plan<E & { [P in K]: AnyHandle }>;
+	/** Any contract by artifact name (ABI) and address. */
+	at<K extends string>(key: K, artifact: string, address: Arg<E, string>): Plan<E & { [P in K]: AnyHandle }>;
+	/** Transactions: the function calls contract methods; each transaction is a step. */
+	call<K extends string, T>(key: K, fn: Fn<E, T>): Plan<E & { [P in K]: Awaited<T> }>;
+	/** A computed value (reads, fetches, math); no transactions. */
+	compute<K extends string, T>(key: K, fn: Fn<E, T>): Plan<E & { [P in K]: Awaited<T> }>;
+}

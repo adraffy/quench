@@ -18,10 +18,16 @@ test("unknown commands get a suggestion, not the script-mode message", () => {
 	expect(quench("frobnicate").err).not.toContain("did you mean");
 });
 
-test("a .ts argument is a script (not supported yet)", () => {
-	const r = quench("deploy/ens.ts");
+test("a .ts argument is a script; a missing one is a clear error", () => {
+	const r = quench("deploy/nope.ts", "--dry");
 	expect(r.code).toBe(1);
-	expect(r.err).toContain("deployment scripts aren't supported yet");
+	expect(r.err).toContain("no such script: deploy/nope.ts");
+});
+
+test("script options without a script are an error", () => {
+	const r = quench("--dry");
+	expect(r.code).toBe(1);
+	expect(r.err).toContain("--dry, --json and --from are for scripts");
 });
 
 test("unknown options point at --help", () => {

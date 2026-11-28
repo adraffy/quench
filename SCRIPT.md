@@ -16,22 +16,29 @@ quench deploy/ens.ts              # simulate, open the browser: review the plan,
 4. **Execute.** One click. The script runs again for real; each transaction step waits for the wallet to sign it, then for its receipt. Deployments are recorded as they confirm.
 5. **Verify** what was ticked.
 
-## The script
+## The plan
 
 ```ts
 // deploy/ens.ts
-import { script } from "quench";
+import { namehash, plan } from "quench";
 
-export default script(async ({ deploy, use, at, env, wallet, log }) => {
-	const owner = env.OWNER ?? wallet.address;
-	const registry = await deploy("ENSRegistry", []);
-	const resolver = await deploy("PublicResolver", [registry.address, owner], { version: 2 });
-	await registry.setResolver(ZERO_HASH, resolver.address); // transaction step
-	log("resolver at", resolver.address, "name", await resolver.name(node)); // read, no step
-});
+export default plan()
+	.prompt("owner", "address")
+	.deploy("registry", "ENSRegistry", [])
+	.deploy("resolver", "PublicResolver", ({ registry, owner }) => [registry, owner], { version: 2 })
+	.call("wire", ({ registry, resolver }) => registry.setResolver(namehash(""), resolver))
+	.compute("name", ({ resolver }) => resolver.name(namehash("x.eth")));
 ```
 
-API as in PLAN.md: `deploy`, `use`, `at`, typed handles (`handle.fn(...)`, `handle.with({ value, gas })`), low-level `send` / `read`, plus `env`, `wallet` (`address`, `chainId`), `chain`, and `log` (shown in the plan and terminal).
+A plan is a chain of named **units**, run in order: `prompt`, `deploy`, `use`, `at`, `call` (transactions), `compute` (values). Each unit's function receives the earlier units' values by key plus `wallet`, `chain`, `env`, `log`.
+
+Why units instead of a free-form `async` script:
+
+- **The structure is known before running**: names, kinds, contracts. The page can show every unit immediately; units after a failure show as "not run".
+- **Exact dependencies**: each function gets a tracked object; whatever it reads becomes an edge (`← token, wallet`). Using a later or unknown unit is an error.
+- **Prompts are inputs**, not pauses: rendered as a form, given with `--set`; changing one re-simulates.
+- **Resume by name** (phase 3): every unit has a status, so a failed run continues from the unit that failed.
+- **Typed by the chain**: each call to `.deploy(…)` etc. returns `Plan<Env & { key: Value }>`, so a unit's function is typed with exactly the units before it. (An object literal can't do this: TypeScript can't infer properties that reference each other.)
 
 ### How `import "quench"` works
 
@@ -61,9 +68,9 @@ One script function, run against a **backend**:
 | records | in-memory overlay on the store (later `use()`s see them) | written to `deployments/` as each confirms |
 | reads | the fork | the real chain |
 
-- **Steps.** Every `deploy` (new or reused), `use`, `at`, transaction call and `log` becomes a step: kind, label/version, target, calldata, value, result address, gas used, decoded args.
+- **Units and steps.** Each unit records its status (deployed / reused / done / skipped / failed / not run), the keys it read, its value, logs, and its transactions (steps: target, calldata, value, gas, decoded args).
 - **Version resolution** for `deploy` exactly as PLAN.md: no record → deploy; same code + args → reuse; different → error with the diff; must increase.
-- **Dependencies.** Any arg (recursively, into tuples/arrays) or target equal to an address from an earlier step gets a `← #n` link.
+- **Dependencies.** Exact: the keys a unit's function reads from its environment (tracked by a proxy).
 - **Divergence check.** The live run compares each step with the plan (kind, target, calldata, value). A mismatch stops the run before signing anything else.
 - **Cost.** `gasUsed` from the simulation × current fees; total at the top. USD as in picker mode.
 - The script runs at least twice (simulation, then live). Side effects in it (`fetch`, files) happen each time; documented.
@@ -77,7 +84,7 @@ One script function, run against a **backend**:
 
 ## Phases
 
-1. **Engine + `--dry`.** Script loading (Bun plugin), `quench` runtime module, ctx API, simulation backend (anvil fork + impersonation), version resolution, dependencies, plan table / JSON, precheck errors. Testable headless against the example project.
+1. ✅ **Engine + `--dry`.** Script loading (Bun plugin), `quench` runtime module, ctx API, simulation backend (anvil fork + impersonation), version resolution, dependencies, plan table / JSON, precheck errors. Testable headless against the example project.
 2. **Typegen + `quench new`.** `.quench/quench.d.ts`, tsconfig mapping, a starter script for the example project; typecheck test.
 3. **Live run + plan UI.** Run API, signing loop, divergence check, records, script view in the page, verification.
 

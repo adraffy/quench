@@ -113,6 +113,47 @@ quench listens on `127.0.0.1` by default. To use it from another computer, eithe
   `ssh -N -L 4321:127.0.0.1:4321 <server>`, then open the printed URL on your machine.
 - **`--lan`** to listen on the network and print the LAN URL. Anyone who can reach the port *and* has the URL (it contains the token) can use it. Over plain `http://` on a LAN address the page isn't a "secure context", so some wallets or browser features (like copy to clipboard) may be limited; the SSH tunnel avoids that.
 
+## Deployment plans (preview)
+
+A plan is a list of named **units** that run in order. Each unit's function gets the values of the units before it (plus `wallet`, `chain`, `env`, `log`), so outputs of one step feed into the next, and quench knows exactly which units depend on which:
+
+```ts
+// deploy/example.ts
+import { namehash, parseEther, plan } from "quench";
+
+export default plan()
+	.prompt("symbol", "string", { default: "EX" })
+	.deploy("token", "Token", ({ symbol, wallet }) => ["Example", symbol, 18, parseEther("1000000"), wallet])
+	.deploy("vault", "Vault", ({ token, wallet }) => [token, wallet, parseEther("1000")])
+	.call("fund", async ({ token, vault }) => {
+		await token.approve(vault, parseEther("100"));
+		await vault.deposit(parseEther("100"));
+	})
+	.compute("held", ({ vault }) => vault.totalDeposits());
+```
+
+```sh
+quench deploy/example.ts --dry                  # simulate and print the plan
+quench deploy/example.ts --dry --set symbol=EXX # a value for a prompt
+quench deploy/example.ts --json                 # the plan as JSON (CI)
+quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender
+```
+
+The plan runs against an anvil fork of the target chain, so nothing is sent. The output lists every unit with what it did (deploy, reuse, transactions, values), its address, gas and cost, and the units it used (`← token, wallet`). Errors (a version mismatch, a revert, a bad argument, an exception, a unit that uses a later one) stop with the unit and line; the units after it show as "not run". Executing a plan from the browser is next; see [SCRIPT.md](SCRIPT.md).
+
+| Unit | |
+|---|---|
+| `.prompt(key, type, { label, default })` | A value given with `--set key=…` (later: a form in the browser). `type` is an ABI type (`uint256`, `address`, `string`, …). |
+| `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if it's already deployed with the same code and arguments. If it differs, the plan stops and says what changed. `args` returning `null` skips it. |
+| `.use(key, label, { version })` | An existing deployment from the records. |
+| `.at(key, artifact, address)` | Any contract, by its ABI and address. |
+| `.call(key, fn)` | Transactions: each contract method call that changes state is a transaction. |
+| `.compute(key, fn)` | A computed value: reads, fetches, math (no transactions). |
+
+`args`, `opts` and `address` can be values or functions of the earlier units. Contract values are handles: pass them anywhere an address goes, read with `await vault.totalDeposits()`, send with `await token.approve(…)` (in a `call`), `.with({ value })` for payable calls, `handle["f(uint256)"](…)` for overloads. `quench` also exports `parseEther`, `parseUnits`, `namehash`, `keccak256`, `zeroAddress` and a few more viem helpers.
+
+The plan runs once to simulate and again to execute, so side effects in its functions (requests, files) happen each time.
+
 ## Deployments
 
 Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (label, version, salt, method, code hash, compiler settings, verification status).
@@ -175,6 +216,7 @@ Saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): s
 bun install
 bun run try --anvil              # run your checkout on the example project, on a throwaway anvil
 bun run try --chain sepolia      # …or on a real chain, with your browser wallet
+bun run try test/example/deploy/example.ts --anvil --dry   # simulate the example plan
 bun test                         # unit + anvil integration tests (needs forge and anvil)
 bun run check                    # typecheck
 ```

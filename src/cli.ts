@@ -1,12 +1,18 @@
 #!/usr/bin/env bun
 import { homedir, hostname } from "node:os";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { startApp } from "./app.ts";
+import type { Address } from "viem";
+import { isAddress } from "viem";
+import { createContext, startApp } from "./app.ts";
 import { redact } from "./chain.ts";
 import { c } from "./color.ts";
 import { QuenchError } from "./errors.ts";
 import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
+import { simulate } from "./script/engine.ts";
+import { formatPlan, planJSON } from "./script/plan.ts";
 import { isLoopback } from "./server.ts";
 import { upgrade, versionInfo } from "./upgrade.ts";
 
@@ -14,7 +20,7 @@ const HELP = `quench — browser-signed deployments for Foundry projects
 
 usage:
   quench [options]              pick a contract and deploy it from the browser
-  quench <script.ts> [options]  run a deployment script (not implemented yet)
+  quench <script.ts> [options]  run a deployment script (simulation + plan for now; see --dry)
   quench upgrade                update quench to the latest version
   quench version                show which quench this is (also: --version)
 
@@ -35,6 +41,13 @@ options:
   --open / --no-open  open the browser (default: open, unless running over SSH)
   --no-build          skip \`forge build\`
   -v, --verbose       show forge's full build output (warnings, lint findings)
+
+script options:
+  --dry               simulate the script and print the plan, then exit
+  --json              print the plan as JSON (implies --dry)
+  --from <address>    simulate as this sender (default: the last deployer on
+                      record, else a funded placeholder account)
+  --set key=value     value for a prompt() unit (repeatable)
   -h, --help          show this help
 `;
 
@@ -88,6 +101,10 @@ async function main() {
 			anvil: { type: "boolean" },
 			verbose: { type: "boolean", short: "v" },
 			version: { type: "boolean" },
+			dry: { type: "boolean" },
+			json: { type: "boolean" },
+			from: { type: "string" },
+			set: { type: "string", multiple: true },
 			help: { type: "boolean", short: "h" },
 		},
 	});
@@ -116,11 +133,12 @@ async function main() {
 					`commands: ${Object.keys(COMMANDS).join(", ")} · run ${c.bold("quench --help")} for options`,
 			);
 		}
-		throw new QuenchError(
-			`deployment scripts aren't supported yet (got ${first})\n` +
-				`for now, run ${c.bold("quench")} without a script and pick a contract in the browser`,
-		);
+		if (rest.length) throw new QuenchError(`one script at a time (got ${positionals.join(", ")})`);
+		await runScript(first, values);
+		// don't wait for idle HTTP keep-alive sockets to time out
+		process.exit(process.exitCode ?? 0);
 	}
+	if (values.dry || values.json || values.from || values.set) throw new QuenchError("--dry, --json, --from and --set are for scripts: quench <script.ts> --dry");
 	if (values.lan && values.host) throw new QuenchError("pass either --lan or --host, not both");
 	const host = values.lan ? "0.0.0.0" : values.host;
 	let port: number | undefined;
@@ -212,6 +230,62 @@ async function main() {
 	};
 	process.on("SIGINT", stop);
 	process.on("SIGTERM", stop);
+}
+
+type Values = Record<string, string | string[] | boolean | undefined>;
+
+/** `--set key=value` → { key: value }; values that look like JSON arrays/objects are parsed. */
+function parseSets(sets: string[] = []): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	for (const s of sets) {
+		const i = s.indexOf("=");
+		if (i < 1) throw new QuenchError(`--set expects key=value, got "${s}"`);
+		const raw = s.slice(i + 1);
+		let value: unknown = raw;
+		if (/^\s*[[{]/.test(raw)) {
+			try {
+				value = JSON.parse(raw);
+			} catch {}
+		}
+		out[s.slice(0, i)] = value;
+	}
+	return out;
+}
+
+async function runScript(path: string, values: Values) {
+	const json = !!values.json;
+	const from = values.from as string | undefined;
+	if (from !== undefined && !isAddress(from, { strict: false })) throw new QuenchError(`--from: not an address: ${from}`);
+	if (!existsSync(resolve(path))) throw new QuenchError(`no such script: ${path}`);
+	const say = (s: string) => (json ? process.stderr.write(s) : process.stdout.write(s));
+	if (!values["no-build"]) say(c.gray("  forge build…"));
+	const ctx = await createContext({
+		cwd: values.root as string | undefined,
+		chain: (values.chain as string | undefined) ?? (values.rpc || values.anvil ? undefined : "1"),
+		anvil: !!values.anvil,
+		rpc: values.rpc as string | undefined,
+		build: !values["no-build"],
+		profile: values.profile as string | undefined,
+	}).finally(() => {
+		if (!values["no-build"]) say(process.stdout.isTTY && !json ? "\r\x1b[K" : "\n");
+	});
+	try {
+		if (!json) say(c.gray("  simulating…"));
+		const plan = await simulate(ctx, resolve(path), { from: from as Address | undefined, values: parseSets(values.set as string[] | undefined) });
+		if (!json) say(process.stdout.isTTY ? "\r\x1b[K" : "\n");
+		if (json) {
+			console.log(planJSON(plan));
+		} else {
+			console.log(formatPlan(plan, ctx.chain.chain.nativeCurrency.symbol));
+			if (!plan.error && !values.dry) {
+				console.log();
+				console.log(c.gray("  executing scripts from the browser is coming next; this was a simulation (nothing was sent)"));
+			}
+		}
+		if (plan.error) process.exitCode = 1;
+	} finally {
+		ctx.cleanup();
+	}
 }
 
 main().catch((err) => {

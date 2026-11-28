@@ -57,7 +57,7 @@ export type StoreOptions = {
 	/** Where new records are written (default: <root>/deployments/<chainId>). */
 	dir?: string;
 	/** Extra records to load read-only (e.g. the real chain's, on a fork). */
-	baseDir?: string;
+	baseDir?: string | string[];
 	/** Records in `dir` are throwaway (anvil). */
 	ephemeral?: boolean;
 };
@@ -75,7 +75,7 @@ export class Store {
 	readonly dir: string;
 	private records: StoredDeployment[] = [];
 
-	readonly baseDir?: string;
+	readonly baseDirs: string[];
 	readonly ephemeral: boolean;
 
 	constructor(
@@ -84,7 +84,7 @@ export class Store {
 		opts: StoreOptions = {},
 	) {
 		this.dir = opts.dir ?? join(root, "deployments", String(chainId));
-		this.baseDir = opts.baseDir;
+		this.baseDirs = opts.baseDir === undefined ? [] : [opts.baseDir].flat();
 		this.ephemeral = !!opts.ephemeral;
 		this.reload();
 	}
@@ -124,7 +124,7 @@ export class Store {
 
 	reload() {
 		const records = [
-			...(this.baseDir ? this.load(this.baseDir, { readonly: true }) : []),
+			...this.baseDirs.flatMap((d) => this.load(d, { readonly: true })),
 			...this.load(this.dir, this.ephemeral ? { ephemeral: true } : {}),
 		];
 		records.sort((a, b) => a.block - b.block || a.txIndex - b.txIndex || a.label.localeCompare(b.label) || a.version - b.version);

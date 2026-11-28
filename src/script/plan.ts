@@ -1,0 +1,113 @@
+// The plan as a terminal table (`--dry`) or JSON (`--json`).
+
+import { fmtNative } from "../../ui/lib/format.ts";
+import { c } from "../color.ts";
+import type { Plan, UnitPlan } from "./engine.ts";
+
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+function fmtGas(g: string | undefined) {
+	if (!g || g === "0") return "";
+	const n = Number(g);
+	return n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+}
+
+function fmtValue(v: unknown, max = 42) {
+	const s = typeof v === "string" ? (v.startsWith("0x") ? v : JSON.stringify(v)) : v === undefined ? "" : JSON.stringify(v);
+	return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/** What the unit is: "Token v1", "prompt uint256", "call", … */
+function what(u: UnitPlan) {
+	switch (u.kind) {
+		case "deploy":
+		case "use": {
+			if (!u.label) return u.kind;
+			const v = `${u.label} v${u.version}`;
+			return u.contract && u.contract !== u.label ? `${v} (${u.contract})` : v;
+		}
+		case "at":
+			return u.contract ?? "at";
+		default:
+			return u.kind;
+	}
+}
+
+/** What happened: "deploy (create2)", "reuse", a value, … */
+function result(u: UnitPlan, plan: Plan) {
+	if (u.status === "not run") return c.gray("not run");
+	if (u.status === "failed") return c.red("failed");
+	if (u.status === "skipped") return c.gray("skipped");
+	switch (u.kind) {
+		case "deploy":
+			return u.status === "reused" ? c.cyan("reuse") : c.green(`deploy (${u.method})`);
+		case "use":
+			return c.cyan("use");
+		case "at":
+			return c.gray("at");
+		case "prompt": {
+			const p = plan.prompts.find((x) => x.key === u.key);
+			return `${fmtValue(u.value)} ${c.gray(`(${u.source === "set" ? "--set" : "default"}, ${p?.type})`)}`;
+		}
+		case "call":
+			return c.yellow(`${u.steps.length} transaction${u.steps.length === 1 ? "" : "s"}`) + (u.value !== undefined && typeof u.value !== "object" ? c.gray(` → ${fmtValue(u.value)}`) : "");
+		case "compute":
+			return fmtValue(u.value);
+	}
+}
+
+// visible width, ignoring ANSI colors
+const width = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").length;
+const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - width(s)));
+const padStart = (s: string, n: number) => " ".repeat(Math.max(0, n - width(s))) + s;
+
+export function formatPlan(plan: Plan, symbol = "ETH"): string {
+	const out: string[] = [];
+	const who = { flag: "--from", records: "last deployer on record", placeholder: "placeholder account; pass --from to simulate as yours" }[plan.senderSource];
+	out.push(`  ${c.bold("plan")}    ${plan.script} on ${plan.chain.name} (${plan.chain.id})`);
+	out.push(`  ${c.gray("sender")}  ${plan.sender} ${c.gray(`(${who})`)}`);
+	out.push("");
+
+	const price = plan.gasPrice ? BigInt(plan.gasPrice) : undefined;
+	const cost = (gas?: string) => (gas && gas !== "0" && price ? fmtNative(BigInt(gas) * price, symbol) : "");
+	const keyW = Math.max(4, ...plan.units.map((u) => u.key.length));
+	const whatW = Math.max(4, ...plan.units.map((u) => width(what(u))));
+	const resW = Math.max(6, ...plan.units.map((u) => Math.min(48, width(result(u, plan)))));
+	out.push(c.gray(`  ${padStart("#", 3)}  ${pad("unit", keyW)}  ${pad("what", whatW)}  ${pad("result", resW)}  ${pad("address", 13)}  ${padStart("gas", 7)}  cost`));
+
+	for (const u of plan.units) {
+		const single = u.kind === "deploy" && u.steps.length === 1;
+		out.push(
+			`  ${padStart(String(u.n), 3)}  ${pad(u.status === "not run" ? c.gray(u.key) : c.bold(u.key), keyW)}  ${pad(what(u), whatW)}  ${pad(result(u, plan), resW)}  ` +
+				`${pad(u.address ? short(u.address) : "", 13)}  ${padStart(single ? fmtGas(u.gas) : "", 7)}  ${single ? cost(u.gas) : ""}`,
+		);
+		if (u.kind === "call") {
+			for (const s of u.steps) {
+				out.push(
+					`       ${pad(c.gray(`↳ ${s.label ?? s.contract}.${s.fn?.split("(")[0]}`), keyW + whatW + resW + 4)}  ${pad(short(s.address), 13)}  ${padStart(fmtGas(s.gas), 7)}  ${cost(s.gas)}` +
+						(s.value && s.value !== "0" ? c.gray(`  value ${fmtNative(BigInt(s.value), symbol)}`) : ""),
+				);
+			}
+		}
+		if (u.deps.length) out.push(c.gray(`       ← ${u.deps.join(", ")}`));
+		for (const l of u.logs) out.push(`       ${c.magenta("›")} ${l}`);
+	}
+
+	if (plan.error) {
+		out.push("");
+		out.push(`  ${c.red(`✗ ${plan.error.unit} (#${plan.error.n}):`)} ${plan.error.message.replace(/\n/g, "\n    ")}`);
+		if (plan.error.at) out.push(c.gray(`    at ${plan.error.at}`));
+	} else {
+		const txs = plan.units.reduce((n, u) => n + u.steps.length, 0);
+		out.push("");
+		out.push(
+			`  ${c.bold(`${txs} transaction${txs === 1 ? "" : "s"}`)}` +
+				(txs ? `  ·  gas ${fmtGas(plan.gas)}${plan.cost ? `  ·  ~${c.green(fmtNative(BigInt(plan.cost), symbol))}` : ""}` : ""),
+		);
+	}
+	return out.join("\n");
+}
+
+export function planJSON(plan: Plan): string {
+	return JSON.stringify(plan, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2);
+}
