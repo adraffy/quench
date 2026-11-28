@@ -124,7 +124,15 @@ export function uiBundle(): Promise<Bundle> {
 				tsconfig: join(UI_DIR, "..", "tsconfig.json"),
 				define: { "process.env.NODE_ENV": JSON.stringify("production") },
 			} as Parameters<typeof Bun.build>[0]),
-			buildUiCss(UI_DIR),
+			buildUiCss(UI_DIR, {
+				stats(s) {
+					if (!s.utilities) {
+						console.warn(
+							`quench: the UI stylesheet has no utility classes (${s.files} source files, ${s.candidates} class candidates, ${s.bytes} bytes); the page will look unstyled. UI folder: ${UI_DIR}`,
+						);
+					}
+				},
+			}),
 		]);
 		if (!res.success) throw new AggregateError(res.logs, "UI bundle failed");
 		const js = res.outputs.find((o) => o.kind === "entry-point");
@@ -438,7 +446,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	}
 	if (!server) throw new QuenchError(`ports ${first}–${first + 19} are all in use; pass --port`);
 	port = server.port!;
-	uiBundle().catch(() => {}); // warm up; errors surface on request
+	// warm up, and say so in the terminal if the UI can't be built (the page would be blank or unstyled)
+	uiBundle().catch((err) => console.error(`quench: couldn't build the web UI: ${(err as Error).message}`, (err as AggregateError).errors ?? ""));
 	const wildcard = hostname === "0.0.0.0" || hostname === "::";
 	const hosts = loopback
 		? ["127.0.0.1"]

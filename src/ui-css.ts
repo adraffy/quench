@@ -11,7 +11,9 @@ import { join } from "node:path";
 import { compile, optimize } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
 
-export async function buildUiCss(uiDir: string, { minify = true } = {}): Promise<string> {
+export type UiCssStats = { files: number; candidates: number; bytes: number; utilities: boolean };
+
+export async function buildUiCss(uiDir: string, { minify = true, stats }: { minify?: boolean; stats?: (s: UiCssStats) => void } = {}): Promise<string> {
 	const entry = join(uiDir, "styles.css");
 	const compiler = await compile(await Bun.file(entry).text(), { base: uiDir, onDependency: () => {} });
 
@@ -21,6 +23,8 @@ export async function buildUiCss(uiDir: string, { minify = true } = {}): Promise
 	}
 	const candidates = new Scanner({}).scanFiles(files);
 
-	const css = compiler.build(candidates);
-	return minify ? optimize(css, { minify: true }).code : css;
+	const built = compiler.build(candidates);
+	const css = minify ? optimize(built, { minify: true }).code : built;
+	stats?.({ files: files.length, candidates: candidates.length, bytes: css.length, utilities: css.includes(".flex{") });
+	return css;
 }
