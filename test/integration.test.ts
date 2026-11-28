@@ -216,6 +216,39 @@ describe("deploy flow", () => {
 		expect(data.errors[0].message).toMatch(/versions must increase/);
 	});
 
+	test("background submit: tracked as pending, then recorded by the server", async () => {
+		const prep = await api("/api/prepare", { from: ALICE, contract: "A", label: "Bg" });
+		const hash = await send(prep.data.tx);
+		const sub = await api("/api/submitted", { prepareId: prep.data.prepareId, txHash: hash, background: true });
+		expect(sub.status).toBe(200);
+		expect(sub.data.pending).toMatchObject({ id: prep.data.prepareId, label: "Bg", version: 1, address: prep.data.predictedAddress, txHash: hash });
+		// submitting again (e.g. a retried request) returns the same entry
+		expect((await api("/api/submitted", { prepareId: prep.data.prepareId, txHash: hash, background: true })).data.pending.id).toBe(prep.data.prepareId);
+		let entry: any;
+		for (let i = 0; i < 50; i++) {
+			entry = (await api<any[]>("/api/pending")).data.find((p) => p.id === prep.data.prepareId);
+			if (entry?.status !== "pending") break;
+			await Bun.sleep(100);
+		}
+		expect(entry.status).toBe("confirmed");
+		expect(entry.record.address).toBe(prep.data.predictedAddress);
+		expect((await api<any[]>("/api/deployments")).data.some((d) => d.label === "Bg")).toBe(true);
+	});
+
+	test("background submit of a wrong tx: the pending entry fails, nothing recorded", async () => {
+		const prep = await api("/api/prepare", { from: ALICE, contract: "A", label: "BgFake" });
+		const hash = await send({ to: ALICE, data: "0x", value: 0n });
+		await api("/api/submitted", { prepareId: prep.data.prepareId, txHash: hash, background: true });
+		let entry: any;
+		for (let i = 0; i < 50; i++) {
+			entry = (await api<any[]>("/api/pending")).data.find((p) => p.id === prep.data.prepareId);
+			if (entry?.status !== "pending") break;
+			await Bun.sleep(100);
+		}
+		expect(entry.status).toBe("failed");
+		expect(entry.error).toContain("no code at");
+	});
+
 	test("submitted rejects a tx that didn't deploy the prepared contract", async () => {
 		const prep = await api("/api/prepare", { from: ALICE, contract: "A", label: "Fake" });
 		const hash = await send({ to: ALICE, data: "0x", value: 0n });

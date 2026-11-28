@@ -111,6 +111,20 @@ export type Deployment = {
 	ephemeral?: boolean;
 };
 
+export type PendingDeploy = {
+	id: string;
+	contract: string;
+	label: string;
+	version: number;
+	address: Address;
+	txHash: Hex;
+	status: "pending" | "confirmed" | "failed";
+	error?: string;
+	record?: Deployment;
+	submittedAt: number;
+	updatedAt: number;
+};
+
 export type Candidates = { interface: string | null; matched: boolean; deployments: Deployment[] };
 
 export type PrepareInput = {

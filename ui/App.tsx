@@ -1,6 +1,6 @@
 import { FileCode2, Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Candidates, ContractInfo, Deployment, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
+import type { Candidates, ContractInfo, Deployment, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 import { api, hasToken } from "./api.ts";
 import { DeployView } from "./components/DeployView.tsx";
 import { Deployments } from "./components/Deployments.tsx";
@@ -28,6 +28,8 @@ export function App() {
 	const [contracts, setContracts] = useState<ContractInfo[]>([]);
 	const [deployments, setDeployments] = useState<Deployment[]>([]);
 	const [jobs, setJobs] = useState<VerifyJob[]>([]);
+	const [pending, setPending] = useState<PendingDeploy[]>([]);
+	const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
 	const [settings, setSettings] = useState<Settings>();
 	const [price, setPrice] = useState<Price>();
 	const [refreshKey, setRefreshKey] = useState(0);
@@ -42,12 +44,14 @@ export function App() {
 		(async () => {
 			try {
 				const s = await api<Session>("/api/session");
-				const [c, d, j, st] = await Promise.all([
+				const [c, d, j, st, pe] = await Promise.all([
 					api<ContractInfo[]>("/api/contracts"),
 					api<Deployment[]>("/api/deployments"),
 					api<VerifyJob[]>("/api/verify"),
 					api<Settings>("/api/settings"),
+					api<PendingDeploy[]>("/api/pending"),
 				]);
+				setPending(pe);
 				setContracts(c);
 				setDeployments(d);
 				setJobs(j);
@@ -89,6 +93,26 @@ export function App() {
 		setRefreshKey((k) => k + 1);
 	}, []);
 
+	// poll pending deployments while any are waiting for confirmation
+	const waiting = pending.some((p) => p.status === "pending");
+	useEffect(() => {
+		if (!waiting) return;
+		const t = setInterval(async () => {
+			const next = await api<PendingDeploy[]>("/api/pending").catch(() => undefined);
+			if (!next) return;
+			setPending((prev) => {
+				const finished = next.some((n) => n.status !== "pending" && prev.find((p) => p.id === n.id)?.status === "pending");
+				if (finished) {
+					void refreshDeployments();
+					// verify-after-deploy jobs are started by the server: pick them up
+					void api<VerifyJob[]>("/api/verify").then(setJobs, () => {});
+				}
+				return next;
+			});
+		}, 1500);
+		return () => clearInterval(t);
+	}, [waiting, refreshDeployments]);
+
 	// poll verification jobs while any are running
 	const running = jobs.some((j) => j.status === "running");
 	useEffect(() => {
@@ -111,6 +135,14 @@ export function App() {
 			contracts,
 			deployments,
 			jobs,
+			pending,
+			trackPending(entry) {
+				setPending((ps) => [...ps.filter((p) => p.id !== entry.id), entry]);
+			},
+			dismissed,
+			dismiss(id) {
+				setDismissed((d) => new Set([...d, id]));
+			},
 			price,
 			settings,
 			refreshKey,
@@ -138,7 +170,7 @@ export function App() {
 				return session.chain.explorer ? `${session.chain.explorer}/${kind}/${v}` : undefined;
 			},
 		};
-	}, [session, contracts, deployments, jobs, price, settings, refreshKey, refreshDeployments]);
+	}, [session, contracts, deployments, jobs, pending, dismissed, price, settings, refreshKey, refreshDeployments]);
 
 	if (fatal) return <Splash>{fatal}</Splash>;
 	if (!ctx) return <Splash><Loader2 className="mr-2 size-4 animate-spin" /> Loading…</Splash>;

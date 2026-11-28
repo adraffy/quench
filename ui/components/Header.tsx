@@ -1,4 +1,4 @@
-import { ChevronDown, FlaskConical, Layers, LogOut, Moon, Rocket, Settings, Sun, Unplug, Wallet } from "lucide-react";
+import { ChevronDown, FlaskConical, Layers, Loader2, LogOut, Moon, Rocket, Settings, Sun, Unplug, Wallet } from "lucide-react";
 import type { Address } from "viem";
 import { isUserRejection } from "../wallet.ts";
 import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
@@ -17,7 +17,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 export type Tab = "deploy" | "deployments";
 
 export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
-	const { session, deployments, openSettings } = useApp();
+	const { session, deployments, pending, openSettings } = useApp();
+	const confirming = pending.filter((p) => p.status === "pending").length;
 	const c = session.chain;
 	const mainnet = c.id === 1 && !session.anvil;
 	return (
@@ -49,7 +50,7 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 				<nav className="flex gap-1">
 					<Button variant={tab === "deploy" ? "secondary" : "ghost"} size="sm" onClick={() => onTab("deploy")}><Rocket /> Deploy</Button>
 					<Button variant={tab === "deployments" ? "secondary" : "ghost"} size="sm" onClick={() => onTab("deployments")}>
-						<Layers /> Deployments {deployments.length > 0 && <span className="text-muted-foreground">{deployments.length}</span>}
+						{confirming ? <Loader2 className="animate-spin" /> : <Layers />} Deployments {deployments.length > 0 && <span className="text-muted-foreground">{deployments.length}</span>}
 					</Button>
 				</nav>
 				<div className="ml-auto flex items-center gap-2">

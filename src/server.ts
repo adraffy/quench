@@ -1,6 +1,6 @@
 import { homedir, networkInterfaces, hostname as osHostname } from "node:os";
 import { join } from "node:path";
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import { isAddress, isHex } from "viem";
 import { existsSync, readFileSync } from "node:fs";
 import type { Contract } from "./artifacts.ts";
@@ -21,6 +21,25 @@ import { etherscanKeySource, runVerify, verifierAvailability, verifyArgs, VERIFI
 
 const UI_DIR = join(import.meta.dir, "..", "ui");
 const PREPARED_TTL = 60 * 60_000;
+/** how long finished (confirmed / failed) pending entries stay listed */
+const PENDING_TTL = 10 * 60_000;
+
+export type PendingDeploy = {
+	/** the prepare id */
+	id: string;
+	contract: string;
+	label: string;
+	version: number;
+	/** predicted address */
+	address: Address;
+	txHash: Hex;
+	status: "pending" | "confirmed" | "failed";
+	error?: string;
+	/** the record, once confirmed */
+	record?: ReturnType<typeof summarize>;
+	submittedAt: number;
+	updatedAt: number;
+};
 
 export type ServerOptions = {
 	port?: number;
@@ -166,6 +185,23 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const loopback = isLoopback(hostname);
 	const token = opts.token ?? Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
 	const prepared = new Map<string, Prepared>();
+	/** deployments whose transaction was sent: tracked here so the page can navigate away */
+	const pending = new Map<string, PendingDeploy>();
+
+	/** Wait for the receipt and record it, whatever the page does meanwhile. */
+	const settle = async (p: Prepared, entry: PendingDeploy, verify: Verifier[]) => {
+		try {
+			const record = await finalize(ctx, p, entry.txHash);
+			// keep editor types' labels current, if the project uses them
+			if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
+			Object.assign(entry, { status: "confirmed", record: summarize(record), updatedAt: Date.now() });
+			const available = verifiers();
+			for (const v of verify) if (!available[v] && !/\bsolar\b/i.test(record.compiler?.version ?? "")) startVerify(record.label, record.version, v);
+		} catch (err) {
+			Object.assign(entry, { status: "failed", error: err instanceof QuenchError ? err.message : (err as Error).message, updatedAt: Date.now() });
+			if (!(err instanceof QuenchError)) console.error(err);
+		}
+	};
 	const jobs = new Map<string, VerifyJob>();
 	const started = Date.now();
 	const standardJson = new Map<string, string>();
@@ -388,26 +424,43 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (p) prepared.set(p.id, p);
 			return json(result);
 		}
+		if (method === "GET" && path === "/api/pending") {
+			const cutoff = Date.now() - PENDING_TTL;
+			for (const [k, e] of pending) if (e.status !== "pending" && e.updatedAt < cutoff) pending.delete(k);
+			return json([...pending.values()]);
+		}
 		if (method === "POST" && path === "/api/submitted") {
-			let body: { prepareId?: string; txHash?: string };
+			let body: { prepareId?: string; txHash?: string; background?: boolean; verify?: string[] };
 			try {
 				body = await req.json();
 			} catch {
 				return fail(400, "invalid JSON");
 			}
 			const p = body.prepareId ? prepared.get(body.prepareId) : undefined;
-			if (!p) return fail(404, "unknown or expired prepareId; prepare again");
-			if (!body.txHash || !isHex(body.txHash) || body.txHash.length !== 66) return fail(400, "invalid txHash");
-			try {
-				const record = await finalize(ctx, p, body.txHash as Hex);
-				// keep editor types' labels current, if the project uses them
-				if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
-				prepared.delete(p.id);
-				return json({ record: summarize(record) });
-			} catch (err) {
-				if (err instanceof QuenchError) return fail(409, err.message);
-				throw err;
+			if (!p) {
+				const known = body.prepareId ? pending.get(body.prepareId) : undefined;
+				if (known) return json({ pending: known }); // already submitted (e.g. a retry)
+				return fail(404, "unknown or expired prepareId; prepare again");
 			}
+			if (!body.txHash || !isHex(body.txHash) || body.txHash.length !== 66) return fail(400, "invalid txHash");
+			prepared.delete(p.id);
+			const verify = (body.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v));
+			const entry: PendingDeploy = {
+				id: p.id,
+				contract: p.contract.id,
+				label: p.label,
+				version: p.version,
+				address: p.predicted,
+				txHash: body.txHash as Hex,
+				status: "pending",
+				submittedAt: Date.now(),
+				updatedAt: Date.now(),
+			};
+			pending.set(p.id, entry);
+			const done = settle(p, entry, verify);
+			if (body.background) return json({ pending: entry });
+			await done;
+			return entry.status === "confirmed" ? json({ record: entry.record }) : fail(409, entry.error ?? "deployment failed");
 		}
 		return fail(404, "not found");
 	};

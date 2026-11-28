@@ -1,12 +1,18 @@
 import { createContext, useContext } from "react";
 import type { Address } from "viem";
-import type { Candidates, ContractInfo, Deployment, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
+import type { Candidates, ContractInfo, Deployment, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 
 export type AppCtx = {
 	session: Session;
 	contracts: ContractInfo[];
 	deployments: Deployment[];
 	jobs: VerifyJob[];
+	/** deployments sent but not yet recorded (and recently finished ones), tracked by the server */
+	pending: PendingDeploy[];
+	trackPending(entry: PendingDeploy): void;
+	/** finished pending entries the user has dismissed ("Deploy another") */
+	dismissed: ReadonlySet<string>;
+	dismiss(id: string): void;
 	price?: Price;
 	settings?: Settings;
 	/** bumps whenever deployments change */

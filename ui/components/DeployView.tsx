@@ -3,7 +3,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
-import type { ContractInfo, Deployment, PrepareInput, PrepareResult, Verifier } from "../api.ts";
+import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResult, Verifier } from "../api.ts";
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
 import { compilerLabel, fmtGwei, fmtNative, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
@@ -32,9 +32,9 @@ type Draft = { args: unknown[]; label: string; version: string; value: string; s
 type Phase =
 	| { kind: "idle" }
 	| { kind: "signing" }
-	| { kind: "pending"; hash: HexT }
-	| { kind: "done"; record: Deployment }
-	| { kind: "error"; message: string };
+	| { kind: "pending"; hash: HexT; id: string }
+	| { kind: "done"; record: Deployment; id?: string }
+	| { kind: "error"; message: string; id?: string };
 
 function loadDraft(key: string, params: readonly Param[]): Draft {
 	const d = storage.get<Partial<Draft>>(key);
@@ -68,13 +68,33 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 		setShowAll(false);
 	}, [draftKey]);
 
+	// progress of a sent deployment comes from the server's pending list
+	const mine = app.pending.filter((x) => x.contract === contract.id);
+	useEffect(() => {
+		if (phase.kind === "pending") {
+			const e = app.pending.find((x) => x.id === phase.id);
+			if (e?.status === "confirmed" && e.record) setPhase({ kind: "done", record: e.record, id: e.id });
+			else if (e?.status === "failed") setPhase({ kind: "error", message: e.error ?? "deployment failed", id: e.id });
+		} else if (phase.kind === "idle") {
+			// came back to this contract: a deployment still confirming, or one that finished meanwhile
+			const live = mine.find((x) => x.status === "pending");
+			const last = mine.filter((x) => x.status !== "pending" && !app.dismissed.has(x.id)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+			if (live) setPhase({ kind: "pending", hash: live.txHash, id: live.id });
+			else if (last?.status === "confirmed" && last.record) setPhase({ kind: "done", record: last.record, id: last.id });
+			else if (last?.status === "failed") setPhase({ kind: "error", message: last.error ?? "deployment failed", id: last.id });
+		}
+	}, [app.pending, app.dismissed, phase.kind, contract.id]);
+
 	const setDraft = (patch: Partial<Draft>) => {
 		setDraftState((d) => {
 			const next = { ...d, ...patch };
 			storage.set(draftKey, next);
 			return next;
 		});
-		if (phase.kind === "error" || phase.kind === "done") setPhase({ kind: "idle" });
+		if (phase.kind === "error" || phase.kind === "done") {
+			if (phase.id) app.dismiss(phase.id);
+			setPhase({ kind: "idle" });
+		}
 	};
 
 	const localErrors = useMemo(() => collectErrors(params, draft.args), [params, draft.args]);
@@ -140,14 +160,13 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				return;
 			}
 			const hash = await sendTransaction({ to: p.tx.to, data: p.tx.data, value: BigInt(p.tx.value) });
-			setPhase({ kind: "pending", hash });
-			const { record } = await api<{ record: Deployment }>("/api/submitted", { prepareId: p.prepareId, txHash: hash });
-			setPhase({ kind: "done", record });
+			setPhase({ kind: "pending", hash, id: p.prepareId });
+			// the server waits for the receipt and records it (and verifies, if ticked), so this
+			// keeps going if you switch tabs or contracts, or reload
+			const verify = isSolarVersion(contract.compiler) || session.anvil ? [] : verifyAfter.filter((v) => !session.verifiers[v]);
+			const { pending } = await api<{ pending: PendingDeploy }>("/api/submitted", { prepareId: p.prepareId, txHash: hash, background: true, verify });
+			app.trackPending(pending);
 			setDraft({ version: "" });
-			await app.refreshDeployments();
-			if (!isSolarVersion(contract.compiler)) {
-				for (const v of verifyAfter) if (!session.verifiers[v] && !session.anvil) app.verify(record, v);
-			}
 		} catch (err) {
 			setPhase(isUserRejection(err) ? { kind: "idle" } : { kind: "error", message: err instanceof ApiError ? err.message : (err as Error).message.split("\n")[0]! });
 		}
@@ -276,6 +295,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						label={preview?.label ? `${preview.label} v${preview.version}` : undefined}
 						onDeploy={deploy}
 						onAgain={() => {
+							if ((phase.kind === "done" || phase.kind === "error") && phase.id) app.dismiss(phase.id);
 							setPhase({ kind: "idle" });
 							setDraft({ version: "" });
 						}}
