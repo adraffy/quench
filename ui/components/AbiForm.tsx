@@ -9,6 +9,7 @@ import { coerceValue, intRange, parseInteger, ValueError } from "../../src/value
 import type { Candidates } from "../api.ts";
 import { shortAddr } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
+import { Ver } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
@@ -237,7 +238,7 @@ function AddressSuggestions({ param, ctx, onPick }: { param: Param; ctx: FormCtx
 					className={cn("cursor-pointer", c?.matched && "bg-primary/15 text-foreground hover:bg-primary/25")}
 				>
 					<button type="button" title={`${d.artifact}\n${d.address}`} onClick={() => onPick(d.address)}>
-						{d.label} v{d.version} <span className="font-mono opacity-60">{shortAddr(d.address)}</span>
+						{d.label} <Ver n={d.version} /> <span className="font-mono opacity-60">{shortAddr(d.address)}</span>
 					</button>
 				</Badge>
 			))}

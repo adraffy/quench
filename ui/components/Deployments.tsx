@@ -1,7 +1,7 @@
 import { AlertTriangle, Layers, Loader2 } from "lucide-react";
 import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
-import { Hex } from "./common.tsx";
+import { Hex, Ver } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Card } from "./ui/card.tsx";
 import { VerifyStatus } from "./Verify.tsx";
@@ -26,7 +26,7 @@ export function Deployments() {
 							{inflight.map((p) => (
 								<tr key={p.id} className={cn("border-t", p.status === "failed" ? "bg-destructive/5" : "bg-primary/5")}>
 									<td className="px-4 py-2.5 whitespace-nowrap">
-										<span className="font-medium">{p.label}</span> <span className="text-muted-foreground">v{p.version}</span>
+										<span className="font-medium">{p.label}</span> <Ver n={p.version} />
 									</td>
 									<td className="px-4 py-2.5"><Hex value={p.address} short /></td>
 									<td className="px-4 py-2.5 font-mono text-xs">{p.contract.split(":").at(-1)?.split("@")[0]}</td>
@@ -46,7 +46,7 @@ export function Deployments() {
 							{rows.map((d) => (
 								<tr key={`${d.label}@${d.version}`} className="border-t">
 									<td className="px-4 py-2.5 whitespace-nowrap">
-										<span className="font-medium">{d.label}</span> <span className="text-muted-foreground">v{d.version}</span>
+										<span className="font-medium">{d.label}</span> <Ver n={d.version} />
 										{d.readonly && <Badge variant="outline" className="ml-2" title="from the real chain's records">real</Badge>}
 										{d.ephemeral && <Badge variant="outline" className="ml-2">anvil</Badge>}
 									</td>

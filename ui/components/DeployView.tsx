@@ -1,19 +1,20 @@
 import {
-	AlertTriangle, CheckCircle2, Eye, Hammer, Tag, ChevronRight, Download, FileCode2, FileJson, Fuel, Hash, Loader2, MapPin, Rocket, Settings2,
+	AlertTriangle, CheckCircle2, ChevronDown, Eye, Hammer, Tag, ChevronRight, Download, FileCode2, FileJson, Loader2, MapPin, Rocket, Settings2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
 import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResult, Verifier } from "../api.ts";
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
-import { compilerLabel, fmtGwei, fmtNative, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
+import { compilerLabel, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
-import { CopyButton, Hex, Hint, Row } from "./common.tsx";
+import { CopyButton, Hex, Hint, Row, SaltIcon, Ver } from "./common.tsx";
+import { LabelVersions } from "./LabelHistory.tsx";
 import { WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
 import { Section } from "./Section.tsx";
@@ -205,7 +206,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 					</div>
 				</Section>
 
-				<Section title="Record as" icon={<Tag />}>
+				<Section title="Record" icon={<Tag />}>
 					<div className="grid gap-4">
 						<div className="grid grid-cols-[1fr_6rem] gap-3">
 							<div className="grid gap-1.5">
@@ -217,6 +218,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								<Input inputMode="numeric" placeholder={preview?.version ? String(preview.version) : ""} value={draft.version} onChange={(e) => setDraft({ version: e.target.value })} />
 							</div>
 						</div>
+						<LabelVersions label={label} />
 						<p className="text-xs text-muted-foreground">
 							{session.anvil
 								? "On anvil, records are kept in a temp folder until quench exits (not saved to deployments/)."
@@ -321,14 +323,13 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	const { session } = useApp();
 	const sym = session.chain.nativeCurrency.symbol;
 	const usd = price && "usd" in price ? price.usd : undefined;
-	const usdNote = session.chain.testnet || (session.anvil && !session.anvil.fork) ? "at mainnet ETH price" : undefined;
 
 	if (phase.kind === "done") {
 		const r = phase.record;
 		return (
 			<div className="grid gap-2.5">
 				<div className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
-					<CheckCircle2 className="size-4" /> <b>{r.label} v{r.version}</b> deployed
+					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> deployed
 				</div>
 				<Block icon={<MapPin />} label="Address"><Hex value={r.address} nowrap /></Block>
 				<Row label="Transaction"><Hex value={r.transactionHash} kind="tx" short /></Row>
@@ -380,8 +381,9 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					>
 						<Hex value={p.predictedAddress} nowrap className="text-warning" />
 						{p.salt && (
-							<span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-								<Hash className="size-3" /> salt <span className="font-mono" title={p.salt}>{shortAddr(p.salt)}</span>
+							<span className="mt-0.5 flex items-center gap-1 text-muted-foreground" title="CREATE2 salt">
+								<SaltIcon className="size-3.5 shrink-0" />
+								<span className="font-mono text-[10px] break-all">{p.salt}</span>
 								<CopyButton text={p.salt} />
 							</span>
 						)}
@@ -389,22 +391,21 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					<Separator />
 				</>
 			)}
-			{p.label && <Row label="Record">{p.label} <span className="text-muted-foreground">v{p.version}</span></Row>}
-			{p.gas && <Row label={<span className="flex items-center gap-1"><Fuel className="size-3.5" /> Gas</span>}>{BigInt(p.gas).toLocaleString("en-US")}</Row>}
+			{p.label && p.version !== undefined && <Row label="Record">{p.label} <Ver n={p.version} /></Row>}
+			{p.gas && <Row label="Gas">{BigInt(p.gas).toLocaleString("en-US")}</Row>}
 			{f && (
 				<Row label="Fee">
-					{f.baseFeePerGas ? fmtGwei(BigInt(f.baseFeePerGas) + BigInt(f.maxPriorityFeePerGas ?? 0)) : fmtGwei(f.maxFeePerGas)} gwei{" "}
-					<span className="text-muted-foreground">(max {fmtGwei(f.maxFeePerGas)})</span>
+					<WithMax value={f.baseFeePerGas ? fmtGwei(BigInt(f.baseFeePerGas) + BigInt(f.maxPriorityFeePerGas ?? 0)) : fmtGwei(f.maxFeePerGas)} max={fmtGwei(f.maxFeePerGas)} unit=" gwei" approx={false} />
 				</Row>
 			)}
 			{p.cost && (
-				<Row label="Cost">
-					<span className="font-semibold text-mint">~{fmtNative(p.cost.likely, sym)}</span>
-					{usd !== undefined && <span className="font-semibold text-mint"> · {fmtUsd(p.cost.likely, usd)}</span>}
-					<span className="block text-xs text-muted-foreground">
-						max {fmtNative(p.cost.max, sym)}{usd !== undefined && ` · ${fmtUsd(p.cost.max, usd)}`}
-						{usd !== undefined && usdNote && ` · ${usdNote}`}
-					</span>
+				<Row label={sym === "ETH" ? "Ether" : sym}>
+					<WithMax value={fmtUnits(BigInt(p.cost.likely), 18)} max={fmtUnits(BigInt(p.cost.max), 18)} className="font-semibold text-mint" />
+				</Row>
+			)}
+			{p.cost && usd !== undefined && (
+				<Row label="USD">
+					<WithMax value={fmtUsd(p.cost.likely, usd)} max={fmtUsd(p.cost.max, usd)} className="font-semibold text-mint" />
 				</Row>
 			)}
 			{p.tx && BigInt(p.tx.value) > 0n && (
@@ -415,17 +416,6 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					<span className="inline-flex items-center gap-2">
 						{(p.tx.data.length - 2) / 2} bytes <Downloads contract={contract} preview={p} />
 					</span>
-				</Row>
-			)}
-			{p.argsEncoded !== undefined && (
-				<Row label="Constructor">
-					{p.argsEncoded.length > 2 ? (
-						<span className="inline-flex items-center">
-							{(p.argsEncoded.length - 2) / 2} bytes <CopyButton text={p.argsEncoded} className="ml-1" />
-						</span>
-					) : (
-						<span className="text-muted-foreground">no arguments</span>
-					)}
 				</Row>
 			)}
 			{p.warnings.map((x, i) => (
@@ -454,7 +444,7 @@ function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: 
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<Button variant="outline" size="xs">{busy ? <Loader2 className="animate-spin" /> : <Download />} Download</Button>
+				<Button variant="outline" size="sm">{busy ? <Loader2 className="animate-spin" /> : <Download />} Download <ChevronDown className="opacity-60" /></Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-64">
 				<DropdownMenuLabel className="text-xs text-muted-foreground">This deployment</DropdownMenuLabel>
@@ -539,5 +529,16 @@ function Block({ icon, label, note, action, children }: { icon?: React.ReactNode
 			</div>
 			<div className="min-w-0">{children}</div>
 		</div>
+	);
+}
+
+/** "~0.0009 (max 0.0010)"; the max is left out when it's no different, or the value is tiny ("<…"). */
+function WithMax({ value, max, unit = "", className, approx = true }: { value: string; max: string; unit?: string; className?: string; approx?: boolean }) {
+	const showMax = max !== value && !value.startsWith("<");
+	return (
+		<span>
+			<span className={className}>{value.startsWith("<") || !approx ? value : `~${value}`}{unit}</span>
+			{showMax && <span className="text-muted-foreground"> (max {max}{unit})</span>}
+		</span>
 	);
 }

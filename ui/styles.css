@@ -26,6 +26,7 @@
 	--success: oklch(0.52 0.14 150);
 	--warning: oklch(0.6 0.13 75);
 	--mint: oklch(0.5 0.11 168);
+	--version: oklch(0.52 0.2 295);
 }
 
 .dark {
@@ -50,6 +51,7 @@
 	--success: oklch(0.75 0.15 150);
 	--warning: oklch(0.82 0.14 85);
 	--mint: oklch(0.86 0.13 168);
+	--version: oklch(0.78 0.14 295);
 }
 
 @theme inline {
@@ -78,6 +80,7 @@
 	--color-success: var(--success);
 	--color-warning: var(--warning);
 	--color-mint: var(--mint);
+	--color-version: var(--version);
 	--font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
