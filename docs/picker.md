@@ -1,6 +1,6 @@
 # Picker mode — implementation sketch
 
-What it takes to ship milestones 1–5 of [PLAN.md](PLAN.md): `quench` with no script, pick a contract, fill the constructor, deploy, record, verify.
+What it takes to ship milestones 1–5 of [plan.md](plan.md): `quench` with no script, pick a contract, fill the constructor, deploy, record, verify.
 
 The artifact details below were checked against forge 1.10.1 output.
 

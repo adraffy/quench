@@ -13,7 +13,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - Optional verification on Etherscan / Sourcify via `forge verify-contract`.
 - `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
 
-Status: **picker mode** (choose a contract, deploy it) works. Script mode (TypeScript deployment scripts) is planned; see [PLAN.md](PLAN.md).
+Status: **picker mode** (choose a contract, deploy it) works. **Deployment plans** simulate with `--dry`; executing them from the browser is next. See [docs/plan.md](docs/plan.md).
 
 ## Requirements
 
@@ -139,7 +139,7 @@ quench deploy/example.ts --json                 # the plan as JSON (CI)
 quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender
 ```
 
-The plan runs against an anvil fork of the target chain, so nothing is sent. The output lists every unit with what it did (deploy, reuse, transactions, values), its address, gas and cost, and the units it used (`← token, wallet`). Errors (a version mismatch, a revert, a bad argument, an exception, a unit that uses a later one) stop with the unit and line; the units after it show as "not run". Executing a plan from the browser is next; see [SCRIPT.md](SCRIPT.md).
+The plan runs against an anvil fork of the target chain, so nothing is sent. The output lists every unit with what it did (deploy, reuse, transactions, values), its address, gas and cost, and the units it used (`← token, wallet`). Errors (a version mismatch, a revert, a bad argument, an exception, a unit that uses a later one) stop with the unit and line; the units after it show as "not run". Executing a plan from the browser is next; see [docs/script.md](docs/script.md).
 
 | Unit | |
 |---|---|
@@ -223,4 +223,4 @@ bun run check                    # typecheck
 
 `bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]) and a payable splitter (array of structs). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
 
-Design notes: [PLAN.md](PLAN.md) (overall) and [PICKER.md](PICKER.md) (picker mode).
+Design notes in [docs/](docs): [plan.md](docs/plan.md) (overall), [picker.md](docs/picker.md) (picker mode), [script.md](docs/script.md) (deployment plans).

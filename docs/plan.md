@@ -262,4 +262,4 @@ A version error looks like:
 
 - Adopting existing contracts with no record (CREATE2 collision, or contracts deployed by other tools): later, design TBD. For now it's an error.
 
-See [PICKER.md](PICKER.md) for the picker-mode implementation sketch and [SCRIPT.md](SCRIPT.md) for script mode.
+See [picker.md](picker.md) for the picker-mode implementation sketch and [script.md](script.md) for script mode.

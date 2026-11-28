@@ -1,6 +1,6 @@
 # Script mode — implementation sketch
 
-Milestones 6 + 7 of [PLAN.md](PLAN.md): `quench deploy/foo.ts` runs a TypeScript deployment script, shows the plan, and executes it with browser-signed transactions. Picker mode stays as is; script mode reuses its pieces (artifacts, store, prepare/finalize, verification, wallet, profiles, anvil).
+Milestones 6 + 7 of [plan.md](plan.md): `quench deploy/foo.ts` runs a TypeScript deployment script, shows the plan, and executes it with browser-signed transactions. Picker mode stays as is; script mode reuses its pieces (artifacts, store, prepare/finalize, verification, wallet, profiles, anvil).
 
 ## User journey
 
@@ -69,7 +69,7 @@ One script function, run against a **backend**:
 | reads | the fork | the real chain |
 
 - **Units and steps.** Each unit records its status (deployed / reused / done / skipped / failed / not run), the keys it read, its value, logs, and its transactions (steps: target, calldata, value, gas, decoded args).
-- **Version resolution** for `deploy` exactly as PLAN.md: no record → deploy; same code + args → reuse; different → error with the diff; must increase.
+- **Version resolution** for `deploy` exactly as in [plan.md](plan.md): no record → deploy; same code + args → reuse; different → error with the diff; must increase.
 - **Dependencies.** Exact: the keys a unit's function reads from its environment (tracked by a proxy).
 - **Divergence check.** The live run compares each step with the plan (kind, target, calldata, value). A mismatch stops the run before signing anything else.
 - **Cost.** `gasUsed` from the simulation × current fees; total at the top. USD as in picker mode.
@@ -93,5 +93,5 @@ Each phase ends usable: phase 1 already gives `--dry` plans in CI.
 ## Decisions
 
 - **`import { script } from "quench"`** resolved by quench at runtime, typed via `.quench/` + a tsconfig path; quench only creates `tsconfig.json` if there isn't one.
-- **One Execute click, then one wallet prompt per transaction** (EIP-5792 batching later, per PLAN.md).
+- **One Execute click, then one wallet prompt per transaction** (EIP-5792 batching later, per [plan.md](plan.md)).
 - **Simulation sender** when nothing better is known: a funded placeholder; access-controlled calls may then revert in `--dry`, which the plan says.
