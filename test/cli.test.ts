@@ -1,12 +1,54 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startAnvil } from "./helpers.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
 function quench(...args: string[]) {
-	const p = Bun.spawnSync([process.execPath, CLI, ...args], { env: { ...process.env, NO_COLOR: "1" } });
+	return quenchEnv({}, ...args);
+}
+
+function quenchEnv(env: Record<string, string | undefined>, ...args: string[]) {
+	const p = Bun.spawnSync([process.execPath, CLI, ...args], { env: { ...process.env, NO_COLOR: "1", ...env }, cwd: tmpdir() });
 	return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
+
+test("quench rpc: save by asking the URL for its chain id, list, remove", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "quench-config-"));
+	const env = { QUENCH_CONFIG_DIR: dir, QUENCH_RPC_31337: undefined };
+	const anvil = await startAnvil();
+	try {
+		expect(quenchEnv(env, "rpc").out).toContain("no saved RPCs");
+		const saved = quenchEnv(env, "rpc", anvil.url);
+		expect(saved.code).toBe(0);
+		expect(saved.out).toContain("as the RPC for Anvil (31337)");
+		expect(readFileSync(join(dir, ".env"), "utf8")).toBe(`QUENCH_RPC_31337=${anvil.url}\n`);
+		expect(statSync(join(dir, ".env")).mode & 0o777).toBe(0o600);
+		expect(quenchEnv(env, "rpc").out).toMatch(/Anvil \(31337\)\s+http:\/\/127\.0\.0\.1/);
+		expect(quenchEnv(env, "rpc", anvil.url, "--chain", "sepolia").err).toContain("is Anvil (31337), not sepolia");
+		expect(quenchEnv(env, "rpc", "not-a-url").err).toContain("not an RPC URL");
+		// the shell overrides a saved value; rm still forgets the saved one, and says so
+		const rm = quenchEnv({ ...env, QUENCH_RPC_31337: "http://shell" }, "rpc", "rm", "31337");
+		expect(rm.out).toContain("removed the saved RPC for Anvil (31337)");
+		expect(rm.out).toContain("still set by your shell");
+		expect(quenchEnv(env, "rpc", "rm", "31337").err).toContain("no RPC for Anvil (31337) is saved");
+	} finally {
+		anvil.stop();
+	}
+}, 30_000);
+
+test("quench etherscan: save, show masked, remove", () => {
+	const env = { QUENCH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "quench-config-")), ETHERSCAN_API_KEY: undefined };
+	expect(quenchEnv(env, "etherscan").out).toContain("no Etherscan API key");
+	expect(quenchEnv(env, "etherscan", "bad key!").err).toContain("doesn't look like an Etherscan API key");
+	expect(quenchEnv(env, "etherscan", "ABCDEFGHIJ1234567890").out).toContain("saved the Etherscan API key");
+	expect(quenchEnv(env, "etherscan").out).toContain("ABCD…7890");
+	expect(quenchEnv({ ...env, ETHERSCAN_API_KEY: "SHELLKEY12345678" }, "etherscan").out).toContain("SHEL…5678 (shell)");
+	expect(quenchEnv(env, "etherscan", "rm").out).toContain("removed the saved Etherscan API key");
+	expect(quenchEnv(env, "etherscan", "rm").err).toContain("no Etherscan API key is saved");
+});
 
 test("unknown commands get a suggestion, not the script-mode message", () => {
 	const r = quench("update");

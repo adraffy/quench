@@ -40,3 +40,27 @@ test("lanAddresses excludes loopback, private ranges first", async () => {
 	expect(addrs).not.toContain("127.0.0.1");
 	for (const a of addrs) expect(a).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
 });
+
+describe("RPC resolution", () => {
+	test("--rpc, then foundry.toml, then the saved QUENCH_RPC_<id>, then the public RPC", async () => {
+		const { startAnvil } = await import("./helpers.ts");
+		const { resolveChain } = await import("../src/chain.ts");
+		const a = await startAnvil();
+		const b = await startAnvil();
+		try {
+			process.env.QUENCH_RPC_31337 = a.url;
+			delete process.env.QUENCH_UNSET_RPC;
+			expect(await resolveChain({ chain: "31337" })).toMatchObject({ rpcUrl: a.url, rpcSource: "saved" });
+			expect(await resolveChain({ chain: "31337", endpoints: { anvil: b.url } })).toMatchObject({ rpcUrl: b.url, rpcSource: "foundry" });
+			// a foundry.toml entry that needs an unset variable falls through to the saved RPC
+			expect(await resolveChain({ chain: "31337", endpoints: { anvil: "${QUENCH_UNSET_RPC}" } })).toMatchObject({ rpcUrl: a.url, rpcSource: "saved" });
+			expect(await resolveChain({ chain: "31337", rpc: b.url })).toMatchObject({ rpcUrl: b.url, rpcSource: "flag" });
+			delete process.env.QUENCH_RPC_31337;
+			expect(resolveChain({ chain: "31337", endpoints: { anvil: "${QUENCH_UNSET_RPC}" } })).rejects.toThrow(/QUENCH_UNSET_RPC/);
+		} finally {
+			delete process.env.QUENCH_RPC_31337;
+			a.stop();
+			b.stop();
+		}
+	}, 30_000);
+});

@@ -57,7 +57,7 @@ export type Session = {
 		testnet: boolean;
 		publicRpc: string | null;
 	};
-	rpc: { url: string; source: "flag" | "foundry" | "default" };
+	rpc: { url: string; source: "flag" | "foundry" | "saved" | "default" };
 	create2: boolean;
 	factory: Address;
 	/** null = available, otherwise why not. */

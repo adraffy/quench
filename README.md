@@ -74,7 +74,7 @@ quench runs `forge build`, prints a URL with an access token, and opens it in yo
 | Option | |
 |---|---|
 | `--chain <id\|name>` | Target chain, e.g. `1`, `sepolia`, `base-sepolia`. Default: mainnet. |
-| `--rpc <url>` | RPC URL. Default: the chain's entry in `foundry.toml` `[rpc_endpoints]`, else its public RPC. |
+| `--rpc <url>` | RPC URL. Default: the chain's entry in `foundry.toml` `[rpc_endpoints]`, else the one saved with `quench rpc`, else its public RPC. |
 | `--anvil` | Start a throwaway anvil: fresh, or a fork of `--chain`/`--rpc`. |
 | `--lan` | Listen on all interfaces and print this machine's LAN URL (e.g. `http://192.168.1.20:4321`). |
 | `--host <addr>` | Interface to listen on. Default: `127.0.0.1`. |
@@ -84,6 +84,18 @@ quench runs `forge build`, prints a URL with an access token, and opens it in yo
 | `--profile <name>` | Foundry profile to build, deploy and verify with. Default: `$FOUNDRY_PROFILE`, else `[profile.quench]` if `foundry.toml` has one. |
 | `--no-build` | Skip `forge build`. |
 | `-v`, `--verbose` | Show forge's full build output. By default quench prints a one-line summary (files compiled, warning and lint counts). |
+
+### Default RPCs
+
+Public RPCs are rate-limited. Save your own once, for every project:
+
+```sh
+quench rpc https://eth-mainnet.g.alchemy.com/v2/<key>   # asks it for its chain id, saves it for that chain
+quench rpc                                              # list saved RPCs (keys hidden)
+quench rpc rm sepolia                                   # forget one (id or name)
+```
+
+They're saved as `QUENCH_RPC_<chainId>` in quench's global `.env` (see [Verification](#verification)), so a shell variable or the project's `.env` can override them. A `foundry.toml` `[rpc_endpoints]` entry for the chain still wins, unless it uses a `${VAR}` that isn't set. quench won't save an anvil fork (it reports the forked chain's id).
 
 ### Foundry profiles
 
@@ -184,7 +196,7 @@ Tick *Verify after deploy* (or use the buttons in the *Deployments* tab). quench
 - **Sourcify** needs no key.
 - Neither can verify contracts built with **Solar** yet; quench says so instead of offering to verify. Deploy a solc build with a [profile](#foundry-profiles).
 
-The easiest way to add a key is the **Settings** dialog (gear icon): it saves the key to quench's global `.env` (below), for all projects.
+The easiest way to add a key is `quench etherscan <key>`, or the **Settings** dialog (gear icon). Both save it to quench's global `.env` (below), for all projects. `quench etherscan` shows the key in use (masked) and where it comes from; `quench etherscan rm` forgets it.
 
 quench looks for `ETHERSCAN_API_KEY` in, from highest priority:
 
@@ -193,14 +205,6 @@ quench looks for `ETHERSCAN_API_KEY` in, from highest priority:
 3. quench's global `~/.config/quench/.env` (or `$XDG_CONFIG_HOME/quench/.env`), for a default across projects
 
 …or an `[etherscan]` entry in `foundry.toml`. The startup banner says which one it's using.
-
-To set a global default:
-
-```sh
-mkdir -p ~/.config/quench
-echo 'ETHERSCAN_API_KEY=your-key' >> ~/.config/quench/.env
-chmod 600 ~/.config/quench/.env
-```
 
 Any variable in those `.env` files is available to quench and forge, so the global file also works for RPC keys referenced as `${VAR}` in `foundry.toml`.
 

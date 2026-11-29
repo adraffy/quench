@@ -7,6 +7,7 @@ import type { Address } from "viem";
 import { isAddress } from "viem";
 import type { AppContext } from "./app.ts";
 import { createContext } from "./app.ts";
+import { etherscanCommand, rpcCommand } from "./config-commands.ts";
 import { redact } from "./chain.ts";
 import { c } from "./color.ts";
 import { QuenchError } from "./errors.ts";
@@ -29,12 +30,16 @@ usage:
   quench <plan.ts> [options]    review a deployment plan in the browser and run it
   quench new <plan.ts>          start a deployment plan (+ editor types)
   quench types                  regenerate editor types (.quench/quench.d.ts)
+  quench rpc [<url> | rm <chain>]  list, save or forget default RPCs (saving asks the
+                                URL for its chain id)
+  quench etherscan [<key> | rm] show, save or forget the Etherscan API key
   quench upgrade                update quench to the latest version
   quench version                show which quench this is (also: --version)
 
 options:
   --chain <id|name>   target chain (default: 1, mainnet)
-  --rpc <url>         RPC URL (default: foundry.toml rpc_endpoints, then the chain's public RPC)
+  --rpc <url>         RPC URL (default: foundry.toml rpc_endpoints, then the one saved
+                      with \`quench rpc\`, then the chain's public RPC)
   --anvil             deploy to a throwaway anvil that quench starts: fresh, or a fork
                       of --chain/--rpc if given. Uses anvil's test accounts (no
                       browser wallet needed); records aren't saved to deployments/.
@@ -67,6 +72,8 @@ const COMMANDS: Record<string, { run: (args: string[], values: Values) => Promis
 	version: { run: () => printVersion(), args: 0 },
 	types: { run: (_, v) => typesCommand(v), args: 0 },
 	new: { run: (a, v) => newCommand(a[0], v), args: 1 },
+	rpc: { run: (a, v) => rpcCommand(a, { chain: v.chain as string | undefined }), args: 2 },
+	etherscan: { run: (a) => etherscanCommand(a), args: 1 },
 };
 
 /** Words people try that mean a command, for "did you mean". */
@@ -212,7 +219,8 @@ function printContext(ctx: AppContext, verbose: boolean) {
 		row("wallet", `built-in: ${a.accounts.length} unlocked test accounts`);
 		row("records", `kept in a temp folder until quench exits${a.fork ? "; real records shown read-only" : ""}`);
 	} else {
-		row("rpc", `${redact(ctx.chain.rpcUrl)} ${c.gray(`(${ctx.chain.rpcSource})`)}`);
+		const rpcFrom = ctx.chain.rpcSource === "saved" ? `QUENCH_RPC_${chain.id}` : ctx.chain.rpcSource;
+	row("rpc", `${redact(ctx.chain.rpcUrl)} ${c.gray(`(${rpcFrom})`)}`);
 	}
 	row("project", ctx.root.replace(homedir(), "~"));
 	const prof = ctx.project.profile;

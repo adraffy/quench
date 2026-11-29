@@ -1,6 +1,7 @@
 import type { Address, Chain, PublicClient } from "viem";
 import { createPublicClient, defineChain, http } from "viem";
 import * as allChains from "viem/chains";
+import { rpcVar } from "./env.ts";
 import { QuenchError } from "./errors.ts";
 
 /** Nick's deterministic deployment proxy: calldata = salt ++ initcode, returns the address. */
@@ -47,7 +48,8 @@ export function rpcFromFoundry(chain: Chain, endpoints: Record<string, string> |
 export type ChainContext = {
 	chain: Chain;
 	rpcUrl: string;
-	rpcSource: "flag" | "foundry" | "default";
+	/** saved: QUENCH_RPC_<chainId>, e.g. from `quench rpc <url>` */
+	rpcSource: "flag" | "foundry" | "saved" | "default";
 	client: PublicClient;
 	create2: boolean;
 };
@@ -69,10 +71,23 @@ export async function resolveChain(opts: {
 		rpcSource = "flag";
 	} else {
 		chain ??= allChains.mainnet;
-		const fromFoundry = rpcFromFoundry(chain, opts.endpoints);
+		// the project's foundry.toml, then the default saved with `quench rpc`, then the public RPC
+		let fromFoundry: ReturnType<typeof rpcFromFoundry>;
+		let foundryError: unknown;
+		try {
+			fromFoundry = rpcFromFoundry(chain, opts.endpoints);
+		} catch (err) {
+			foundryError = err; // e.g. it uses ${MAINNET_RPC_URL}, which isn't set
+		}
+		const saved = process.env[rpcVar(chain.id)];
 		if (fromFoundry) {
 			rpcUrl = fromFoundry.url;
 			rpcSource = "foundry";
+		} else if (saved) {
+			rpcUrl = saved;
+			rpcSource = "saved";
+		} else if (foundryError) {
+			throw foundryError;
 		} else {
 			const url = chain.rpcUrls.default.http[0];
 			if (!url) throw new QuenchError(`no RPC known for ${chain.name}; pass --rpc`);
