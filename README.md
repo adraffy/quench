@@ -162,6 +162,20 @@ Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The recor
 
 Commit the `deployments/` folder to keep the records.
 
+### Exporting addresses
+
+For a frontend or your docs, export the addresses: each label's latest version, every chain under `deployments/`:
+
+```sh
+quench export                                 # JSON on stdout: { chainId: { Label: { address, version, contract, block, transactionHash } } }
+quench export ts --out src/deployments.ts     # export const deployments = { 1: { Token: "0x…" } } as const
+quench export ts --abi --out src/contracts.ts # …plus export const abis = { Token: [...] } as const
+quench export md --out DEPLOYMENTS.md         # a table per chain, with explorer links
+quench export json --all --chain base         # every version, one chain
+```
+
+The *Deployments* tab's **Export** menu downloads the same files for the chain you're on.
+
 Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
 
 ## Verification

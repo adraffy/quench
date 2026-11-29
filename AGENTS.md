@@ -25,7 +25,7 @@ Run `bun run check` and `bun test` before calling work done. When trying the app
 
 ```
 src/
-  cli.ts              arg parsing, commands (new, types, rpc, etherscan, upgrade, version), banner
+  cli.ts              arg parsing, commands (new, types, rpc, etherscan, export, upgrade, version), banner
   app.ts              createContext: project + artifacts + chain + store (+ anvil detection)
   project.ts          foundry.toml discovery, forge config/build, profiles, .env loading
   artifacts.ts        out/ → Contract[] (stale-artifact dedupe)
@@ -40,6 +40,7 @@ src/
   blockscout.ts       a chain's Blockscout explorer (registry, or QUENCH_BLOCKSCOUT_<chainId>)
   env.ts              .env parsing, global config dir, settings.json
   config-commands.ts  quench rpc / quench etherscan
+  export.ts           quench export (json, md, ts) and the Deployments tab's Export menu
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
   ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)

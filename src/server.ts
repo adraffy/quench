@@ -11,6 +11,8 @@ import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
+import type { ExportFormat } from "./export.ts";
+import { exportFilename, FORMATS, renderExport } from "./export.ts";
 import { QuenchError } from "./errors.ts";
 import { OutWatch } from "./outwatch.ts";
 import { priced, usdPrice } from "./price.ts";
@@ -554,6 +556,14 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			}
 			// a plan simulated before this can't run (/api/run checks); the page simulates again
 			return json(outWatch.status());
+		}
+		if (method === "GET" && path === "/api/export") {
+			// this chain's records as shown in the page (on anvil, its temporary ones)
+			const params = new URL(req.url).searchParams;
+			const format = (params.get("format") ?? "json") as ExportFormat;
+			if (!(FORMATS as readonly string[]).includes(format)) return fail(400, `format must be one of ${FORMATS.join(", ")}`);
+			const text = renderExport(format, [{ id: ctx.chain.chain.id, records: ctx.store.all() }], { all: params.has("all"), abi: params.has("abi") });
+			return download(text, exportFilename(format, ctx.chain.chain.id));
 		}
 		if (method === "GET" && path === "/api/ens/name") {
 			const address = new URL(req.url).searchParams.get("address");

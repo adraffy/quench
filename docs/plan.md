@@ -30,6 +30,7 @@ quench new deploy/ens.ts             # start a plan (+ editor types)
 quench types                         # regenerate editor types
 quench rpc <url> | quench rpc | quench rpc rm <chain>     # default RPCs
 quench etherscan <key> | quench etherscan | quench etherscan rm
+quench export [json|md|ts] [--all] [--abi] [--chain x] [--out file]   # addresses for frontends and docs
 quench upgrade | quench version
 ```
 
@@ -195,5 +196,5 @@ Details in [script.md](script.md).
 - **Adopt existing contracts** with no record (a CREATE2 collision, or contracts deployed by other tools): check the code matches, then write a record. Today it's an error.
 - **Show what a `call` changed** in the plan (decoded events from the simulation).
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
-- **`quench export --hardhat-deploy`**: the latest version per label in hardhat-deploy's layout.
+- **A hardhat-deploy format for `quench export`**: the latest version per label in hardhat-deploy's layout (`deployments/<network>/<Name>.json`), for tools that read it.
 - **`--compile` single binary**: needs the UI bundle and CSS built ahead of time.

@@ -8,13 +8,15 @@ import { isAddress } from "viem";
 import type { AppContext } from "./app.ts";
 import { createContext } from "./app.ts";
 import { etherscanCommand, rpcCommand } from "./config-commands.ts";
-import { redact } from "./chain.ts";
+import { findChain, redact, unknownChain } from "./chain.ts";
 import { c } from "./color.ts";
 import { QuenchError } from "./errors.ts";
 import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
 import { loadArtifacts } from "./artifacts.ts";
-import { loadProject } from "./project.ts";
+import type { ExportFormat } from "./export.ts";
+import { FORMATS, recordsOnDisk, renderExport, writeExport } from "./export.ts";
+import { findRoot, loadProject } from "./project.ts";
 import { simulate } from "./script/engine.ts";
 import { scaffold, TSCONFIG_HINT } from "./script/scaffold.ts";
 import { writeTypes } from "./script/typegen.ts";
@@ -33,6 +35,9 @@ usage:
   quench rpc [<url> | rm <chain>]  list, save or forget default RPCs (saving asks the
                                 URL for its chain id)
   quench etherscan [<key> | rm] show, save or forget the Etherscan API key
+  quench export [json|md|ts]    recorded addresses for frontends and docs (latest version per
+                                label; --all for every version, --abi to add ABIs, --chain for
+                                one chain, --out <file> to write a file)
   quench upgrade                update quench to the latest version
   quench version                show which quench this is (also: --version)
 
@@ -77,7 +82,28 @@ const COMMANDS: Record<string, { run: (args: string[], values: Values) => Promis
 	new: { run: (a, v) => newCommand(a[0], v), args: 1 },
 	rpc: { run: (a, v) => rpcCommand(a, { chain: v.chain as string | undefined }), args: 2 },
 	etherscan: { run: (a) => etherscanCommand(a), args: 1 },
+	export: { run: (a, v) => exportCommand(a[0], v), args: 1 },
 };
+
+/** `quench export [json|md|ts]`: recorded addresses, to stdout or --out. */
+async function exportCommand(format: string | undefined, v: Values) {
+	const f = (format ?? "json") as ExportFormat;
+	if (!(FORMATS as readonly string[]).includes(f)) throw new QuenchError(`unknown format "${format}"; use ${FORMATS.join(", ")}`);
+	const root = findRoot(typeof v.root === "string" ? v.root : process.cwd());
+	let chains: number[] | undefined;
+	if (typeof v.chain === "string") {
+		const chain = findChain(v.chain);
+		if (!chain) throw unknownChain(v.chain);
+		chains = [chain.id];
+	}
+	const text = renderExport(f, recordsOnDisk(root, chains), { all: !!v.all, abi: !!v.abi });
+	if (typeof v.out === "string") {
+		writeExport(resolve(v.out), text);
+		console.log(`  ${c.green("wrote")}  ${v.out}`);
+	} else {
+		process.stdout.write(text);
+	}
+}
 
 /** Words people try that mean a command, for "did you mean". */
 const HINTS: Record<string, string> = { update: "upgrade", "self-update": "upgrade", "--upgrade": "upgrade" };
@@ -128,6 +154,9 @@ async function main() {
 			json: { type: "boolean" },
 			from: { type: "string" },
 			set: { type: "string", multiple: true },
+			all: { type: "boolean" },
+			abi: { type: "boolean" },
+			out: { type: "string" },
 			help: { type: "boolean", short: "h" },
 		},
 	});

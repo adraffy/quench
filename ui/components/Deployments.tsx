@@ -1,9 +1,13 @@
-import { AlertTriangle, Layers, Loader2 } from "lucide-react";
+import { AlertTriangle, Braces, ChevronDown, Download, FileCode2, FileText, Layers, Loader2 } from "lucide-react";
+import { apiBlob } from "../api.ts";
+import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
 import { Hex, Ver } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
+import { Button } from "./ui/button.tsx";
 import { Card } from "./ui/card.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu.tsx";
 import { VerifyStatus } from "./Verify.tsx";
 
 export function Deployments() {
@@ -13,7 +17,10 @@ export function Deployments() {
 	const inflight = pending.filter((p) => p.status !== "confirmed").sort((a, b) => b.submittedAt - a.submittedAt);
 	return (
 		<div className="grid gap-4 p-4 sm:p-6">
-			<h1 className="flex items-center gap-2 text-xl font-semibold"><Layers className="size-5" /> Deployments on {session.chain.name}</h1>
+			<div className="flex flex-wrap items-center gap-3">
+				<h1 className="flex items-center gap-2 text-xl font-semibold"><Layers className="size-5" /> Deployments on {session.chain.name}</h1>
+				{rows.length > 0 && <ExportMenu />}
+			</div>
 			{rows.length === 0 && inflight.length === 0 ? (
 				<p className="py-10 text-center text-muted-foreground">Nothing deployed on this chain yet.</p>
 			) : (
@@ -62,5 +69,48 @@ export function Deployments() {
 				</Card>
 			)}
 		</div>
+	);
+}
+
+const EXPORTS = [
+	{ format: "json", query: "", ext: "json", label: "JSON", note: "address, version, contract, block, tx", icon: <Braces /> },
+	{ format: "json", query: "&abi", ext: "json", label: "JSON with ABIs", note: "for frontends that need the ABI too", icon: <Braces /> },
+	{ format: "ts", query: "", ext: "ts", label: "TypeScript constants", note: "deployments[chainId].Label, as const", icon: <FileCode2 /> },
+	{ format: "md", query: "", ext: "md", label: "Markdown table", note: "for a README, with explorer links", icon: <FileText /> },
+] as const;
+
+/** This chain's addresses (each label's latest version) as a file; `quench export` does every chain. */
+function ExportMenu() {
+	const { session } = useApp();
+	const save = async (e: (typeof EXPORTS)[number]) => {
+		try {
+			saveFile(await apiBlob(`/api/export?format=${e.format}${e.query}`), `deployments.${session.chain.id}.${e.ext}`);
+		} catch (err) {
+			alert((err as Error).message);
+		}
+	};
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button variant="outline" size="sm" className="ml-auto"><Download /> Export <ChevronDown className="opacity-60" /></Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="w-72">
+				<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Latest version of each label on {session.chain.name}</DropdownMenuLabel>
+				<DropdownMenuSeparator />
+				{EXPORTS.map((e) => (
+					<DropdownMenuItem key={e.label} onClick={() => void save(e)} className="items-start">
+						<span className="mt-0.5 text-muted-foreground [&_svg]:size-4">{e.icon}</span>
+						<span className="grid">
+							<span>{e.label}</span>
+							<span className="text-xs text-muted-foreground">{e.note}</span>
+						</span>
+					</DropdownMenuItem>
+				))}
+				<DropdownMenuSeparator />
+				<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+					Every chain: <code className="font-mono">quench export json|md|ts</code>
+				</DropdownMenuLabel>
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
