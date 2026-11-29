@@ -4,3 +4,4 @@ test/**/cache/
 deployments/
 .DS_Store
 .quench/
+.vscode/

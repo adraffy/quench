@@ -52,7 +52,8 @@ src/
     scaffold.ts       quench new
 ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup
   App.tsx             boot, polling (pending, verify), tabs
-  components/         DeployView (picker), PlanView (plans), ContractDialog (source, ABI), Deployments, AbiForm, Header, …
+  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI), Deployments, AbiForm, Header, …
+  lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction
 test/

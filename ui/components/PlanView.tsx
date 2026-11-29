@@ -1,7 +1,7 @@
 // Script mode: the plan (simulated), its prompts as a form, and a live run signed in the browser.
 
 import {
-	AlertTriangle, ArrowLeft, CheckCircle2, CircleDashed, CircleStop, FormInput, ListChecks, Loader2, Play, RefreshCw, Wallet, XCircle,
+	AlertTriangle, ArrowLeft, CheckCircle2, CircleDashed, CircleStop, FormInput, ListChecks, Loader2, Network, Play, RefreshCw, Wallet, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
@@ -16,6 +16,8 @@ import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
 import { CopyButton, Hex, Row, Ver } from "./common.tsx";
 import { WalletMenu } from "./Header.tsx";
+import type { NodeInfo } from "./PlanGraph.tsx";
+import { PlanGraph } from "./PlanGraph.tsx";
 import { Section, SectionDivider } from "./Section.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
@@ -70,6 +72,11 @@ export function PlanView() {
 	const handled = useRef(new Set<string>());
 	const [signing, setSigning] = useState<string>();
 	const seq = useRef(0);
+	/** the unit under the pointer, in the graph or the list */
+	const [hovered, setHovered] = useState<string>();
+	/** the unit picked in the graph, briefly highlighted in the list */
+	const [picked, setPicked] = useState<string>();
+	const [showGraph, setShowGraph] = useState(() => storage.get<boolean>("planGraph") ?? true);
 
 	const plan = state?.plan ?? null;
 	const running = run?.status === "running";
@@ -268,7 +275,7 @@ export function PlanView() {
 	const formCtx: FormCtx = { candidates: app.candidates, me: w.account, serverErrors, showAll: true, refreshKey: app.refreshKey };
 
 	return (
-		<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+		<div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
 			<div className="grid min-w-0 gap-4">
 				<div className="flex flex-wrap items-start gap-3">
 					<div className="grid gap-1">
@@ -315,9 +322,47 @@ export function PlanView() {
 
 				{plan && (
 					<Section title="Plan" icon={<ListChecks />}>
-						<div className={cn("-mx-5 grid transition-opacity", simulating && !live && "opacity-60")}>
+						{plan.units.length > 1 && (
+							<div className="-mt-1 mb-2 flex justify-end">
+								<Button
+									variant="ghost"
+									size="xs"
+									className="text-muted-foreground"
+									onClick={() => {
+										setShowGraph(!showGraph);
+										storage.set("planGraph", !showGraph);
+									}}
+								>
+									<Network /> {showGraph ? "Hide graph" : "Show graph"}
+								</Button>
+							</div>
+						)}
+						{showGraph && plan.units.length > 1 && (
+							<div className={cn("-mx-5 mb-3 border-b px-5 pb-4 transition-opacity", simulating && !live && "opacity-60")}>
+								<PlanGraph
+									units={plan.units}
+									info={(u) => nodeInfo(u, live?.plan.units[u.n - 1], live, plan)}
+									hovered={hovered}
+									onHover={setHovered}
+									onSelect={(key) => {
+										document.getElementById(`unit-${key}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+										setPicked(key);
+										setTimeout(() => setPicked((k) => (k === key ? undefined : k)), 1500);
+									}}
+								/>
+							</div>
+						)}
+						<div className={cn("-mx-5 grid grid-cols-1 transition-opacity", simulating && !live && "opacity-60")}>
 							{plan.units.map((u) => (
-								<UnitRow key={u.key} u={u} live={live?.plan.units[u.n - 1]} run={live} plan={plan} />
+								<UnitRow
+									key={u.key}
+									u={u}
+									live={live?.plan.units[u.n - 1]}
+									run={live}
+									plan={plan}
+									highlight={picked === u.key ? "picked" : showGraph && hovered === u.key ? "hovered" : undefined}
+									onHover={showGraph ? setHovered : undefined}
+								/>
 							))}
 						</div>
 					</Section>
@@ -572,7 +617,36 @@ function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | nul
 	return { text: u.kind, tone: "muted" };
 }
 
-function UnitRow({ u, live, run, plan }: { u: PlanUnit; live?: PlanUnit; run: RunState | null; plan: Plan }) {
+/** A unit's node in the graph: what it is and its status, as in its row. */
+function nodeInfo(u: PlanUnit, live: PlanUnit | undefined, run: RunState | null, plan: Plan): NodeInfo {
+	const shown = run && live && live.status !== "not run" ? live : u;
+	const st = unitStatus(u, live, run);
+	const calls = shown.steps.map((s) => s.fn?.split("(")[0]).filter(Boolean);
+	const value = fmtValue(shown.value);
+	const what =
+		shown.kind === "deploy" || shown.kind === "use" ? (shown.label ? <>{shown.label} <Ver n={shown.version ?? "?"} /></> : null)
+		: shown.kind === "at" ? shown.contract
+		: shown.kind === "call" ? (calls.length ? calls.join(", ") : <span className="text-muted-foreground">no transactions</span>)
+		: value ? <span className="font-mono">{value}</span> : null;
+	const failed = (run ? run.plan.error : plan.error)?.n === u.n;
+	const reads = u.deps.length ? `reads ${u.deps.join(", ")}` : "reads nothing";
+	return {
+		what,
+		title: `${u.n}. ${u.key} (${u.kind}) · ${st.text}\n${reads}${value ? `\n= ${value}` : ""}`,
+		status: { text: st.text, className: TONES[st.tone], icon: st.icon },
+		failed,
+		current: run?.plan.current?.n === u.n,
+	};
+}
+
+function UnitRow({ u, live, run, plan, highlight, onHover }: {
+	u: PlanUnit;
+	live?: PlanUnit;
+	run: RunState | null;
+	plan: Plan;
+	highlight?: "hovered" | "picked";
+	onHover?(key: string | undefined): void;
+}) {
 	const { session, price } = useApp();
 	const shown = run && live && live.status !== "not run" ? live : u;
 	const st = unitStatus(u, live, run);
@@ -598,7 +672,18 @@ function UnitRow({ u, live, run, plan }: { u: PlanUnit; live?: PlanUnit; run: Ru
 	}
 
 	return (
-		<div className={cn("grid gap-1.5 border-t px-5 py-3 first:border-t-0", failed && "bg-destructive/5", run?.plan.current?.n === u.n && "bg-primary/5")}>
+		<div
+			id={`unit-${u.key}`}
+			className={cn(
+				"grid min-w-0 scroll-mt-24 grid-cols-1 gap-1.5 border-t px-5 py-3 transition-colors first:border-t-0",
+				failed && "bg-destructive/5",
+				run?.plan.current?.n === u.n && "bg-primary/5",
+				highlight === "hovered" && "bg-muted/60",
+				highlight === "picked" && "bg-primary/10",
+			)}
+			onMouseEnter={onHover && (() => onHover(u.key))}
+			onMouseLeave={onHover && (() => onHover(undefined))}
+		>
 			<div className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-baseline gap-x-2">
 				<span className="text-right font-mono text-xs text-muted-foreground">{u.n}</span>
 				<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -608,10 +693,11 @@ function UnitRow({ u, live, run, plan }: { u: PlanUnit; live?: PlanUnit; run: Ru
 				</div>
 				<span className={cn("flex items-center gap-1 text-xs whitespace-nowrap [&_svg]:size-3.5", TONES[st.tone])}>{st.icon}{st.text}</span>
 			</div>
-			<div className="grid gap-1 pl-[2.25rem] text-xs">
+			<div className="grid min-w-0 grid-cols-1 gap-1 pl-[2.25rem] text-xs">
 				{shown.address && (shown.kind === "deploy" || shown.kind === "use" || shown.kind === "at") && (
 					<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
-						<Hex value={shown.address} nowrap />
+						<Hex value={shown.address} short className="sm:hidden" />
+						<Hex value={shown.address} nowrap className="hidden sm:inline-flex" />
 						{single?.batched && <span>in the batch</span>}
 						{single && !single.replayed && !single.batched && (
 							<span>
