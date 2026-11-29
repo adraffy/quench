@@ -62,7 +62,7 @@ src/
     scaffold.ts       quench new
 ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup
   App.tsx             boot, polling (pending, verify), tabs
-  hooks/useHeartbeat.ts   /api/ping every 3s: quench stopped or restarted, and out/ status
+  hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
   components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI), Deployments, AbiForm, Header, …
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   api.ts              fetch wrapper + JSON types mirroring the server

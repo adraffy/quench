@@ -20,7 +20,14 @@ export function useHeartbeat(): { state: Heartbeat; out: OutStatus | undefined; 
 		let stopped = false;
 		let timer: ReturnType<typeof setTimeout>;
 		let failures = 0;
+		let inflight = false;
+		let last = 0;
 		const beat = async () => {
+			// one beat at a time: a wake-up during a ping mustn't start a second loop
+			if (inflight) return;
+			inflight = true;
+			last = Date.now();
+			clearTimeout(timer);
 			let next: Heartbeat;
 			try {
 				const res = await fetch("/api/ping", { headers: { authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(3000), cache: "no-store" });
@@ -33,6 +40,8 @@ export function useHeartbeat(): { state: Heartbeat; out: OutStatus | undefined; 
 			} catch {
 				// one missed beat can be a hiccup; two in a row means it's gone
 				next = ++failures >= 2 ? "down" : "ok";
+			} finally {
+				inflight = false;
 			}
 			if (stopped) return;
 			setState(next);
@@ -41,16 +50,19 @@ export function useHeartbeat(): { state: Heartbeat; out: OutStatus | undefined; 
 			timer = setTimeout(beat, ms);
 		};
 		void beat();
-		const onVisible = () => {
-			if (document.hidden) return;
-			clearTimeout(timer);
+		// coming back to the tab, or to the window from another app: check now, not on the next tick
+		// (at most once a second: focus and visibilitychange often fire together)
+		const wake = () => {
+			if (document.hidden || Date.now() - last < 1000) return;
 			void beat();
 		};
-		document.addEventListener("visibilitychange", onVisible);
+		document.addEventListener("visibilitychange", wake);
+		window.addEventListener("focus", wake);
 		return () => {
 			stopped = true;
 			clearTimeout(timer);
-			document.removeEventListener("visibilitychange", onVisible);
+			document.removeEventListener("visibilitychange", wake);
+			window.removeEventListener("focus", wake);
 		};
 	}, []);
 	return { state, out, setOut };
