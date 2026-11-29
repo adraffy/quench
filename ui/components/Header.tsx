@@ -21,7 +21,6 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 	const { session, deployments, pending, openSettings } = useApp();
 	const confirming = pending.filter((p) => p.status === "pending").length;
 	const c = session.chain;
-	const mainnet = c.id === 1 && !session.anvil;
 	return (
 		<header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
 			<div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
@@ -34,11 +33,10 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 							variant="outline"
 							className={cn(
 								"gap-1.5 py-1 text-xs font-semibold",
-								mainnet && "border-destructive text-destructive",
 								session.anvil && "border-dashed",
 							)}
 						>
-							{session.anvil ? <FlaskConical className="text-warning" /> : <span className={cn("size-2 rounded-full", mainnet ? "bg-destructive" : c.testnet ? "bg-success" : "bg-muted-foreground")} />}
+							{session.anvil ? <FlaskConical className="text-warning" /> : <span className={cn("size-2 rounded-full", c.testnet ? "bg-success" : "bg-primary")} title={c.testnet ? "testnet" : "a live chain: real funds"} />}
 							{c.name} <span className="font-normal text-muted-foreground">· {c.id}</span>
 						</Badge>
 					</TooltipTrigger>

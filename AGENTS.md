@@ -84,7 +84,7 @@ test/
 ## Rules the product keeps
 
 - Versions are positive integers, strictly increasing per label and chain; a recorded version is reused only if code and args match, otherwise it's an error that says what changed.
-- Mainnet is the default chain. Anything that sends on real mainnet is red in the UI.
+- Mainnet is the default chain. The buttons that send on real mainnet are red ("Deploy to mainnet", "Execute … on mainnet"); the chain badge stays neutral so it doesn't read as an error.
 - `quench upgrade` only (no `update` alias; it's a "did you mean").
 - Never put private keys on the command line or in files; the browser wallet signs. Secrets (Etherscan key, RPC URLs) live in the global `.env`, written owner-only (`setGlobalEnv`).
 - Files quench writes are written atomically (temp file + rename).

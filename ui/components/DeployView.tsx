@@ -526,7 +526,7 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 				disabled={!ready}
 				onClick={() => (hasLocalErrors ? onShowErrors() : onDeploy())}
 			>
-				<Rocket /> {label ? `Deploy ${label}${realMainnet ? " to mainnet" : ""}` : "Deploy"}
+				<Rocket /> {realMainnet ? "Deploy to mainnet" : label ? `Deploy ${label}` : "Deploy"}
 			</Button>
 		);
 	}
