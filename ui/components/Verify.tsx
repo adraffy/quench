@@ -11,7 +11,7 @@ import { Checkbox } from "./ui/checkbox.tsx";
 
 export const VERIFIER_NAMES: Record<Verifier, string> = { etherscan: "Etherscan", sourcify: "Sourcify", blockscout: "Blockscout" };
 
-/** "Verify after deploy" / "Verify deployments": one checkbox per verifier, stacked; unavailable ones say why on hover. */
+/** "Verify after deploy" / "Verification": one checkbox per verifier, stacked; unavailable ones say why on hover. */
 export function VerifyChoices({ title, value, onChange }: { title: string; value: Verifier[]; onChange(v: Verifier[]): void }) {
 	const { session, openSettings } = useApp();
 	return (

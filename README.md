@@ -180,7 +180,7 @@ Once you've signed, quench (not the page) waits for the transaction and writes t
 
 ## Verification
 
-Tick *Verify after deploy* (for a plan: *Verify deployments*), or use the buttons in the *Deployments* tab. quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
+Tick *Verify after deploy* (for a plan: *Verification* in the summary), or use the buttons in the *Deployments* tab. quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
 
 - **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
 - **Sourcify** needs no key.

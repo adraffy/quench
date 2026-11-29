@@ -81,6 +81,7 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 			`  ${padStart(String(u.n), 3)}  ${pad(u.status === "not run" ? c.gray(u.key) : c.bold(u.key), keyW)}  ${pad(what(u), whatW)}  ${pad(result(u, plan), resW)}  ` +
 				`${pad(u.address ? short(u.address) : "", 13)}  ${padStart(single ? fmtGas(u.gas) : "", 7)}  ${single ? cost(u.gas) : ""}`,
 		);
+		if (u.deps.length) out.push(c.gray(`       depends on ${u.deps.join(", ")}`));
 		if (u.kind === "call") {
 			for (const s of u.steps) {
 				out.push(
@@ -89,7 +90,6 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 				);
 			}
 		}
-		if (u.deps.length) out.push(c.gray(`       uses ${u.deps.join(", ")}`));
 		for (const l of u.logs) out.push(`       ${c.magenta("›")} ${l}`);
 		for (const w of u.warnings ?? []) out.push(`       ${c.yellow(`⚠ ${w}`)}`);
 	}

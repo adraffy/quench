@@ -467,7 +467,7 @@ export function PlanView() {
 								</p>
 							)}
 							{!live && !session.anvil && txCount(plan) > 0 && (
-								<VerifyChoices title="Verify deployments" value={verify} onChange={setVerify} />
+								<VerifyChoices title="Verification" value={verify} onChange={setVerify} />
 							)}
 							<SectionDivider />
 							{live ? (
@@ -745,6 +745,12 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 		const v = fmtValue(shown.value);
 		what = v ? <span className="block truncate font-mono text-xs text-value" title={v}>{v}</span> : null;
 	}
+	// the status that isn't said elsewhere: a planned deploy's method shows by its address, a call's
+	// count by its kind, and "compute" / "use" / "at" would only repeat the kind; a live run always shows
+	const settled = !["failed", "not run", "skipped"].includes(u.status);
+	const countsTxs = u.kind === "call" && settled;
+	const plannedDeploy = u.kind === "deploy" && u.status === "deployed" && !u.steps.every((s) => s.replayed);
+	const showStatus = !!run || !(plannedDeploy || countsTxs || (settled && (u.kind === "compute" || u.kind === "use" || u.kind === "at")));
 	const spend = (s: PlanStep) => {
 		const wei = run ? undefined : weiOf(s);
 		return (
@@ -774,15 +780,32 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 				<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
 					<span className="font-mono text-sm font-semibold text-unit">{u.key}</span>
 					<Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal text-muted-foreground">{u.kind}</Badge>
+					{/* a call's transaction count reads with its kind */}
+					{u.kind === "call" && !run && countsTxs && <span className={cn("text-xs", TONES[st.tone])}>{st.text}</span>}
 					<span className="min-w-0 text-sm">{what}</span>
+					{showStatus && <span className={cn("flex items-center gap-1 text-xs whitespace-nowrap [&_svg]:size-3.5", TONES[st.tone])}>{st.icon}{st.text}</span>}
 				</div>
-				<span className={cn("flex items-center gap-1 text-xs whitespace-nowrap [&_svg]:size-3.5", TONES[st.tone])}>{st.icon}{st.text}</span>
+				{/* what the whole unit's function read: earlier units, and the wallet or chain */}
+				<span className="text-right text-xs text-muted-foreground" title="This unit's function reads these: earlier units' values, and the wallet or chain">
+					{u.deps.length > 0 && (
+						<>
+							depends on{" "}
+							{u.deps.map((d, i) => (
+								<Fragment key={d}>
+									{i > 0 && ", "}
+									<span className={cn("font-mono", plan.units.some((x) => x.key === d) ? "text-unit" : "text-foreground/80")}>{d}</span>
+								</Fragment>
+							))}
+						</>
+					)}
+				</span>
 			</div>
 			<div className="grid min-w-0 grid-cols-1 gap-1 pl-[2.25rem] text-xs">
 				{shown.address && (shown.kind === "deploy" || shown.kind === "use" || shown.kind === "at") && (
 					<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
 						<Hex value={shown.address} short className="sm:hidden" />
 						<Hex value={shown.address} nowrap className="hidden sm:inline-flex" />
+						{shown.method && (shown.kind === "deploy" || shown.kind === "use") && <span>{shown.method.toUpperCase()}</span>}
 						{single?.batched && <span>in the batch</span>}
 						{single && !single.replayed && !single.batched && spend(single)}
 						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
@@ -806,17 +829,6 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 						{s.args && s.args.length > 0 && <div className="pl-4"><ArgsTable params={s.params} args={s.args} /></div>}
 					</div>
 				))}
-				{u.deps.length > 0 && (
-					<div className="text-muted-foreground" title="what this unit's function reads: earlier units, and the wallet or chain">
-						uses{" "}
-						{u.deps.map((d, i) => (
-							<Fragment key={d}>
-								{i > 0 && ", "}
-								<span className={cn("font-mono", plan.units.some((x) => x.key === d) ? "text-unit" : "text-foreground/80")}>{d}</span>
-							</Fragment>
-						))}
-					</div>
-				)}
 				{shown.logs.map((l, i) => <div key={i} className="font-mono"><span className="text-version">›</span> {l}</div>)}
 				{!run && u.warnings?.map((w, i) => (
 					<div key={i} className="mt-1 flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {w}</div>
