@@ -63,7 +63,7 @@ export function PlanGraph({ units, info, hovered, onHover, onSelect }: {
 						>
 							<span className="flex min-w-0 items-baseline gap-1.5">
 								<span className="font-mono text-[11px] text-muted-foreground">{u.n}</span>
-								<span className="truncate font-mono text-sm font-semibold">{u.key}</span>
+								<span className="truncate font-mono text-sm font-semibold text-unit">{u.key}</span>
 								<span className="ml-auto text-[11px] text-muted-foreground">{u.kind}</span>
 							</span>
 							<span className="flex min-w-0 items-center gap-1.5 text-xs">

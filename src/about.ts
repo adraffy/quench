@@ -29,12 +29,12 @@ export async function about(ctx: Context) {
 	const tilde = (p: string) => p.replace(homedir(), "~");
 	const compilers = [...new Set(ctx.contracts.filter((c) => c.category === "src").map((c) => c.compiler.version))].sort();
 	return {
-		quench: { version: quench.version, commit: quench.commit ?? null, how: quench.how, dir: tilde(quench.dir) },
+		quench: { version: quench.version, commit: quench.commit ?? null, dir: tilde(quench.dir) },
 		foundry: foundry ?? null,
 		compilers,
 		project: { root: tilde(ctx.project.root), profile: ctx.project.profile.name },
 		records: ctx.store.ephemeral ? null : tilde(ctx.store.dir),
 		configDir: tilde(globalConfigDir()),
-		rpc: { url: redact(ctx.chain.rpcUrl), source: ctx.chain.rpcSource },
+		rpc: { url: redact(ctx.chain.rpcUrl) },
 	};
 }

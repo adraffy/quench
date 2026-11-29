@@ -67,7 +67,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/
-  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter)
+  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
 ```
 
@@ -100,7 +100,7 @@ test/
 ## UI conventions
 
 - Build from the shadcn components in `ui/components/ui/` and the helpers in `components/common.tsx` and `Section.tsx`: `Section` (titled card), `Row` (right-aligned label column), `Hex` (address/hash with copy + explorer), `Ver` (versions, always in the version color), `CopyButton`, `Hint`.
-- Colors come from theme tokens (`text-success`, `text-warning`, `text-destructive`, `text-primary`, `text-version`); amounts always use theirs: `text-gas` (gas), `text-mint` (ether / native), `text-usd` (USD), `text-value` (argument and prompt values). Light and dark both need to work.
+- Colors come from theme tokens (`text-success`, `text-warning`, `text-destructive`, `text-primary`, `text-version`); amounts always use theirs: `text-gas` (gas), `text-mint` (ether / native), `text-usd` (USD), `text-value` (argument and prompt values); plan unit names are `text-unit`. Light and dark both need to work.
 - Amounts: `fmtUnits` / `fmtNative` / `fmtUsd` / `fmtGwei` in `ui/lib/format.ts`.
 - Check UI changes in a browser at a desktop width (~1400px) and a narrow one before calling them done.
 

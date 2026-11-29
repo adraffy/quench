@@ -20,8 +20,8 @@ async function api<T = any>(path: string, body?: unknown): Promise<{ status: num
 	return { status: res.status, data: (await res.json()) as T };
 }
 
-async function deploy(contract: string, args: unknown[], value?: string) {
-	const prep = await api("/api/prepare", { contract, args, value, from });
+async function deploy(contract: string, args: unknown[], value?: string, label?: string) {
+	const prep = await api("/api/prepare", { contract, args, value, label, from });
 	expect(prep.data.errors).toEqual([]);
 	const sent = await api<{ result: Hex }>("/api/dev/rpc", {
 		method: "eth_sendTransaction",
@@ -42,10 +42,27 @@ afterAll(async () => {
 	app?.ctx.cleanup();
 });
 
-test("all four example contracts are deployable", async () => {
-	const { data } = await api<{ name: string; deployable: boolean }[]>("/api/contracts");
-	const deployable = data.filter((c) => c.deployable).map((c) => c.name).sort();
-	expect(deployable).toEqual(["Registry", "Splitter", "Token", "Vault"]);
+test("every example contract is deployable", async () => {
+	const { data } = await api<{ id: string; name: string; deployable: boolean }[]>("/api/contracts");
+	const deployable = data.filter((c) => c.deployable).map((c) => c.id).sort();
+	expect(deployable).toEqual([
+		"src/Counter.sol:Counter",
+		"src/Counter.sol:CounterFactory",
+		"src/Registry.sol:Registry",
+		"src/Splitter.sol:Splitter",
+		"src/Token.sol:Token",
+		"src/Vault.sol:Vault",
+		"src/legacy/Counter.sol:Counter",
+	]);
+});
+
+test("Counter: two contracts in one file, and the same name in another folder", async () => {
+	const ambiguous = await api("/api/prepare", { contract: "Counter", args: ["1"], from });
+	expect(ambiguous.data.errors[0].message).toBe('"Counter" is ambiguous: src/Counter.sol:Counter, src/legacy/Counter.sol:Counter');
+	const counter = await deploy("src/Counter.sol:Counter", ["5"]);
+	const legacy = await deploy("src/legacy/Counter.sol:Counter", [], undefined, "LegacyCounter");
+	const factory = await deploy("CounterFactory", []);
+	expect([counter.label, legacy.label, factory.label]).toEqual(["Counter", "LegacyCounter", "CounterFactory"]);
 });
 
 test("Token → Vault: the IERC20 param suggests the token; an EOA asset reverts with a decoded error", async () => {

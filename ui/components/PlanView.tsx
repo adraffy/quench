@@ -63,6 +63,9 @@ function Args({ args }: { args: readonly unknown[] }) {
 	);
 }
 
+/** "(3)" after a section's title */
+const Count = ({ n }: { n: number }) => <span className="font-normal text-muted-foreground">({n})</span>;
+
 /** Long values keep their start and end: "0x1234…cdef". */
 const middle = (s: string, max = 48) => (s.length > max ? `${s.slice(0, max - 16)}…${s.slice(-12)}` : s);
 
@@ -324,162 +327,165 @@ export function PlanView() {
 	const formCtx: FormCtx = { candidates: app.candidates, me: w.account, serverErrors, showAll: true, refreshKey: app.refreshKey };
 
 	return (
-		<div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
-			<div className="grid min-w-0 gap-4">
-				<div className="flex flex-wrap items-start gap-3">
-					<div className="grid gap-1">
-						<h1 className="flex items-center gap-2 text-xl font-semibold"><ListChecks className="size-5 text-muted-foreground" /> <span className="font-mono">{state.script}</span></h1>
-						<div className="text-xs text-muted-foreground">
-							{plan ? `${plan.units.length} unit${plan.units.length === 1 ? "" : "s"} · ` : ""}
-							{live ? `run started ${new Date(live.startedAt).toLocaleTimeString()}` : `simulated on a fork of ${session.chain.name}`}
-						</div>
+		<div className="grid grid-cols-1 gap-4">
+			<div className="flex flex-wrap items-start gap-3">
+				<div className="grid gap-1">
+					<h1 className="flex items-center gap-2 text-xl font-semibold"><ListChecks className="size-5 text-muted-foreground" /> <span className="font-mono">{state.script}</span></h1>
+					<div className="text-xs text-muted-foreground">
+						{plan ? `${plan.units.length} unit${plan.units.length === 1 ? "" : "s"} · ` : ""}
+						{live ? `run started ${new Date(live.startedAt).toLocaleTimeString()}` : `simulated on a fork of ${session.chain.name}`}
 					</div>
-					{!live && (
-						<Button variant="outline" size="sm" className="ml-auto" disabled={simulating || running} onClick={() => void simulate({ from: fromFor(), values: promptValues() })} title="Load the plan file again and simulate it">
-							<RefreshCw className={cn(simulating && "animate-spin")} /> {simulating ? "Simulating…" : "Simulate again"}
-						</Button>
-					)}
 				</div>
-
-				{(state.loadError || problem) && (
-					<p className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive">
-						<AlertTriangle className="mt-0.5 size-4 shrink-0" /> {state.loadError ?? problem}
-					</p>
-				)}
-
-				{prompts.length > 0 && (
-					<Section title="Inputs" icon={<FormInput />}>
-						<div className={cn("grid gap-5", (live || running) && "pointer-events-none opacity-60")}>
-							{prompts.map((p, i) => (
-								<div key={p.key} className="grid gap-1.5">
-									{p.label !== p.key && <div className="text-sm font-medium">{p.label}</div>}
-									<AbiForm
-										params={[params[i]!]}
-										values={[values[p.key]]}
-										onChange={([v]) => {
-											edited.current = true;
-											setValues((x) => ({ ...x, [p.key]: v }));
-										}}
-										ctx={formCtx}
-									/>
-									{p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
-								</div>
-							))}
-						</div>
-					</Section>
-				)}
-
-				{plan && (
-					<Section title="Plan" icon={<ListChecks />}>
-						{plan.units.length > 1 && (
-							<div className="-mt-1 mb-2 flex justify-end">
-								<Button
-									variant="ghost"
-									size="xs"
-									className="text-muted-foreground"
-									onClick={() => {
-										setShowGraph(!showGraph);
-										storage.set("planGraph", !showGraph);
-									}}
-								>
-									<Network /> {showGraph ? "Hide graph" : "Show graph"}
-								</Button>
-							</div>
-						)}
-						{showGraph && plan.units.length > 1 && (
-							<div className={cn("-mx-5 mb-3 border-b px-5 pb-4 transition-opacity", simulating && !live && "opacity-60")}>
-								<PlanGraph
-									units={plan.units}
-									info={(u) => nodeInfo(u, live?.plan.units[u.n - 1], live, plan)}
-									hovered={hovered}
-									onHover={setHovered}
-									onSelect={(key) => {
-										document.getElementById(`unit-${key}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-										setPicked(key);
-										setTimeout(() => setPicked((k) => (k === key ? undefined : k)), 1500);
-									}}
-								/>
-							</div>
-						)}
-						<div className={cn("-mx-5 grid grid-cols-1 transition-opacity", simulating && !live && "opacity-60")}>
-							{plan.units.map((u) => (
-								<UnitRow
-									key={u.key}
-									u={u}
-									live={live?.plan.units[u.n - 1]}
-									run={live}
-									plan={plan}
-									highlight={picked === u.key ? "picked" : showGraph && hovered === u.key ? "hovered" : undefined}
-									onHover={showGraph ? setHovered : undefined}
-									onVersion={live || running || simulating ? undefined : setVersion}
-								/>
-							))}
-						</div>
-					</Section>
+				{!live && (
+					<Button variant="outline" size="sm" className="ml-auto" disabled={simulating || running} onClick={() => void simulate({ from: fromFor(), values: promptValues() })} title="Load the plan file again and simulate it">
+						<RefreshCw className={cn(simulating && "animate-spin")} /> {simulating ? "Simulating…" : "Simulate again"}
+					</Button>
 				)}
 			</div>
 
-			<Section title={live ? "Run" : "Summary"} icon={live ? <Play /> : <ListChecks />} className="xl:sticky xl:top-20">
-				{plan ? (
-					<div className="grid gap-3">
-						<Summary plan={plan} run={live} />
-						{!live && batching && batchable(plan) && (
-							<div className="grid gap-1">
-								<label className={cn("flex items-center gap-2 text-sm", tooBig && "opacity-50")} title="EIP-5792 wallet_sendCalls: your wallet gets the whole plan as one request">
-									<Checkbox
-										disabled={!!tooBig}
-										checked={batchPref && !tooBig}
-										onCheckedChange={(c) => {
-											setBatchPref(!!c);
-											storage.set("batch", !!c);
-										}}
-									/>
-									Send as one batch <span className="text-muted-foreground">· one wallet request</span>
-								</label>
-								{tooBig && <p className="pl-6 text-xs text-muted-foreground">Too big to batch: your wallet sends a batch as a single transaction, which would need {tooBig}. The transactions are sent one by one.</p>}
-							</div>
-						)}
-						{!live && plan.resumed && !plan.error && (
-							<p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
-								A run started {new Date(plan.resumed.startedAt).toLocaleString()} didn't finish. The {plan.resumed.steps} transaction{plan.resumed.steps === 1 ? " it" : "s it"} sent {plan.resumed.steps === 1 ? "isn't" : "aren't"} sent again.
-							</p>
-						)}
-						{!live && !session.anvil && txCount(plan) > 0 && (
-							<div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-								<span className="text-muted-foreground">Verify deployments:</span>
-								{(Object.keys(session.verifiers) as Verifier[]).map((v) => (
-									<label key={v} className={cn("flex items-center gap-2", session.verifiers[v] && "opacity-50")} title={session.verifiers[v] ?? ""}>
-										<Checkbox
-											disabled={!!session.verifiers[v]}
-											checked={verify.includes(v) && !session.verifiers[v]}
-											onCheckedChange={(c) => {
-												const next = c ? [...new Set([...verify, v])] : verify.filter((x) => x !== v);
-												setVerify(next);
-												storage.set("verifyAfter", next);
+			{(state.loadError || problem) && (
+				<p className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive">
+					<AlertTriangle className="mt-0.5 size-4 shrink-0" /> {state.loadError ?? problem}
+				</p>
+			)}
+
+			<div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+				<div className="grid min-w-0 gap-4">
+					{prompts.length > 0 && (
+						<Section title={<>Inputs <Count n={prompts.length} /></>} icon={<FormInput />}>
+							<div className={cn("grid gap-5", (live || running) && "pointer-events-none opacity-60")}>
+								{prompts.map((p, i) => (
+									<div key={p.key} className="grid gap-1.5">
+										{p.label !== p.key && <div className="text-sm font-medium">{p.label}</div>}
+										<AbiForm
+											params={[params[i]!]}
+											values={[values[p.key]]}
+											onChange={([v]) => {
+												edited.current = true;
+												setValues((x) => ({ ...x, [p.key]: v }));
 											}}
+											ctx={formCtx}
 										/>
-										{VERIFIER_NAMES[v]}
-									</label>
+										{p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
+									</div>
 								))}
 							</div>
-						)}
-						<SectionDivider />
-						{live ? (
-							<RunAction
-								run={live}
-								walletReady={walletReady}
-								signing={(!!req && (signing === req.id || handled.current.has(req.id))) || (!!batch && (signing === batch.id || handled.current.has(batch.id)))}
-								onSign={() => (live.batch?.status === "awaiting" ? void sendBatch() : req && void sign(req))}
-								onBack={backToPlan}
-							/>
-						) : (
-							<PlanAction plan={plan} simulating={simulating} running={running} onExecute={execute} onShowRun={() => setShowRun(true)} />
-						)}
-					</div>
-				) : (
-					<p className="text-sm text-muted-foreground">{simulating ? "Simulating…" : "Fix the plan file, then simulate again."}</p>
-				)}
-			</Section>
+						</Section>
+					)}
+
+					{plan && (
+						<Section title={<>Plan <Count n={plan.units.length} /></>} icon={<ListChecks />} className="relative">
+							{plan.units.length > 1 && (
+								// on the card's top border, like the title, so it never covers a row
+							<div className="absolute -top-3.5 right-4 bg-card px-1">
+									<Button
+										variant="ghost"
+										size="xs"
+										className="text-primary hover:text-primary"
+										onClick={() => {
+											setShowGraph(!showGraph);
+											storage.set("planGraph", !showGraph);
+										}}
+									>
+										<Network /> {showGraph ? "Hide graph" : "Show graph"}
+									</Button>
+								</div>
+							)}
+							{showGraph && plan.units.length > 1 && (
+								<div className={cn("-mx-5 mb-3 border-b px-5 pb-4 transition-opacity", simulating && !live && "opacity-60")}>
+									<PlanGraph
+										units={plan.units}
+										info={(u) => nodeInfo(u, live?.plan.units[u.n - 1], live, plan)}
+										hovered={hovered}
+										onHover={setHovered}
+										onSelect={(key) => {
+											document.getElementById(`unit-${key}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+											setPicked(key);
+											setTimeout(() => setPicked((k) => (k === key ? undefined : k)), 1500);
+										}}
+									/>
+								</div>
+							)}
+							<div className={cn("-mx-5 grid grid-cols-1 transition-opacity", simulating && !live && "opacity-60")}>
+								{plan.units.map((u) => (
+									<UnitRow
+										key={u.key}
+										u={u}
+										live={live?.plan.units[u.n - 1]}
+										run={live}
+										plan={plan}
+										highlight={picked === u.key ? "picked" : showGraph && hovered === u.key ? "hovered" : undefined}
+										onHover={showGraph ? setHovered : undefined}
+										onVersion={live || running || simulating ? undefined : setVersion}
+									/>
+								))}
+							</div>
+						</Section>
+					)}
+				</div>
+
+				<Section title={live ? "Run" : "Summary"} icon={live ? <Play /> : <ListChecks />} className="xl:sticky xl:top-20">
+					{plan ? (
+						<div className="grid gap-3">
+							<Summary plan={plan} run={live} />
+							{!live && batching && batchable(plan) && (
+								<div className="grid gap-1">
+									<label className={cn("flex items-center gap-2 text-sm", tooBig && "opacity-50")} title="EIP-5792 wallet_sendCalls: your wallet gets the whole plan as one request">
+										<Checkbox
+											disabled={!!tooBig}
+											checked={batchPref && !tooBig}
+											onCheckedChange={(c) => {
+												setBatchPref(!!c);
+												storage.set("batch", !!c);
+											}}
+										/>
+										Send as one batch <span className="text-muted-foreground">· one wallet request</span>
+									</label>
+									{tooBig && <p className="pl-6 text-xs text-muted-foreground">Too big to batch: your wallet sends a batch as a single transaction, which would need {tooBig}. The transactions are sent one by one.</p>}
+								</div>
+							)}
+							{!live && plan.resumed && !plan.error && (
+								<p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
+									A run started {new Date(plan.resumed.startedAt).toLocaleString()} didn't finish. The {plan.resumed.steps} transaction{plan.resumed.steps === 1 ? " it" : "s it"} sent {plan.resumed.steps === 1 ? "isn't" : "aren't"} sent again.
+								</p>
+							)}
+							{!live && !session.anvil && txCount(plan) > 0 && (
+								<div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+									<span className="text-muted-foreground">Verify deployments:</span>
+									{(Object.keys(session.verifiers) as Verifier[]).map((v) => (
+										<label key={v} className={cn("flex items-center gap-2", session.verifiers[v] && "opacity-50")} title={session.verifiers[v] ?? ""}>
+											<Checkbox
+												disabled={!!session.verifiers[v]}
+												checked={verify.includes(v) && !session.verifiers[v]}
+												onCheckedChange={(c) => {
+													const next = c ? [...new Set([...verify, v])] : verify.filter((x) => x !== v);
+													setVerify(next);
+													storage.set("verifyAfter", next);
+												}}
+											/>
+											{VERIFIER_NAMES[v]}
+										</label>
+									))}
+								</div>
+							)}
+							<SectionDivider />
+							{live ? (
+								<RunAction
+									run={live}
+									walletReady={walletReady}
+									signing={(!!req && (signing === req.id || handled.current.has(req.id))) || (!!batch && (signing === batch.id || handled.current.has(batch.id)))}
+									onSign={() => (live.batch?.status === "awaiting" ? void sendBatch() : req && void sign(req))}
+									onBack={backToPlan}
+								/>
+							) : (
+								<PlanAction plan={plan} simulating={simulating} running={running} onExecute={execute} onShowRun={() => setShowRun(true)} />
+							)}
+						</div>
+					) : (
+						<p className="text-sm text-muted-foreground">{simulating ? "Simulating…" : "Fix the plan file, then simulate again."}</p>
+					)}
+				</Section>
+			</div>
 		</div>
 	);
 }
@@ -763,7 +769,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 			<div className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-baseline gap-x-2">
 				<span className="text-right font-mono text-xs text-muted-foreground">{u.n}</span>
 				<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-					<span className="font-mono text-sm font-semibold">{u.key}</span>
+					<span className="font-mono text-sm font-semibold text-unit">{u.key}</span>
 					<Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal text-muted-foreground">{u.kind}</Badge>
 					<span className="min-w-0 text-sm">{what}</span>
 				</div>
@@ -799,7 +805,13 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 				))}
 				{u.deps.length > 0 && (
 					<div className="text-muted-foreground" title="what this unit's function reads: earlier units, and the wallet or chain">
-						uses <span className="font-mono text-foreground/80">{u.deps.join(", ")}</span>
+						uses{" "}
+						{u.deps.map((d, i) => (
+							<Fragment key={d}>
+								{i > 0 && ", "}
+								<span className={cn("font-mono", plan.units.some((x) => x.key === d) ? "text-unit" : "text-foreground/80")}>{d}</span>
+							</Fragment>
+						))}
 					</div>
 				)}
 				{shown.logs.map((l, i) => <div key={i} className="font-mono"><span className="text-version">›</span> {l}</div>)}

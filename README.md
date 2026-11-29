@@ -216,7 +216,7 @@ The preview's **Download** menu saves:
 
 The **Settings** dialog (gear icon) sets the Etherscan key and turns USD prices on or off. Settings are saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): secrets in `.env` (owner-only permissions), preferences in `settings.json`.
 
-The **(i)** button shows the quench and Foundry versions in use, the compiler, and where the project, RPC, records and settings are.
+The header shows the project's folder name. The **(i)** button shows the quench and Foundry versions in use, the compiler, and where the project, RPC, records and settings are.
 
 ## Development
 
@@ -230,6 +230,6 @@ bun test                         # unit + anvil integration tests (needs forge a
 bun run check                    # typecheck
 ```
 
-`bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]) and a payable splitter (array of structs). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
+`bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]), a payable splitter (array of structs), a counter and its factory in one file, and another `Counter` in `src/legacy/` (same name, so it's picked by its full name). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
 
 Design notes in [docs/](docs): [plan.md](docs/plan.md) (overall), [picker.md](docs/picker.md) (picker mode), [script.md](docs/script.md) (deployment plans). Notes for coding agents (layout, conventions, how to test) are in [AGENTS.md](AGENTS.md).

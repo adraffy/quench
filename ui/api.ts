@@ -271,7 +271,7 @@ export type RunState = {
 };
 
 export type About = {
-	quench: { version: string; commit: string | null; how: string; dir: string };
+	quench: { version: string; commit: string | null; dir: string };
 	/** forge's version (anvil and cast ship with it) */
 	foundry: string | null;
 	/** solc (or Solar) builds of the project's contracts */
@@ -280,5 +280,5 @@ export type About = {
 	/** null on anvil (records are temporary) */
 	records: string | null;
 	configDir: string;
-	rpc: { url: string; source: string };
+	rpc: { url: string };
 };
