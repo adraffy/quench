@@ -38,6 +38,7 @@ src/
   env.ts              .env parsing, global config dir, settings.json
   config-commands.ts  quench rpc / quench etherscan
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
+  sources.ts          a contract's compiled source files and NatSpec, from its metadata
   ui-css.ts           Tailwind compiled server-side
   script/
     runtime.ts        what `import … from "quench"` resolves to (Bun virtual module, load.ts)
@@ -49,7 +50,7 @@ src/
     scaffold.ts       quench new
 ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup
   App.tsx             boot, polling (pending, verify), tabs
-  components/         DeployView (picker), PlanView (plans), Deployments, AbiForm, Header, …
+  components/         DeployView (picker), PlanView (plans), ContractDialog (source, ABI), Deployments, AbiForm, Header, …
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction
 test/

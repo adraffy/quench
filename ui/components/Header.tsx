@@ -5,6 +5,7 @@ import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
 import { useApp } from "../context.ts";
 import { useHeartbeat } from "../hooks/useHeartbeat.ts";
 import { QuenchIcon } from "./QuenchIcon.tsx";
+import { AboutButton } from "./AboutDialog.tsx";
 import { shortAddr } from "../lib/format.ts";
 import { setTheme, useTheme } from "../lib/theme.ts";
 import { cn } from "../lib/utils.ts";
@@ -58,6 +59,7 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 					</Button>
 				</nav>
 				<div className="ml-auto flex items-center gap-2">
+					<AboutButton />
 					<ThemeToggle />
 					<Button variant="ghost" size="icon-sm" title="Settings" onClick={openSettings}><Settings /></Button>
 					<WalletMenu />

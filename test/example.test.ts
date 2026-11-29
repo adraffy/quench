@@ -72,3 +72,28 @@ test("Splitter: payable with an array of structs", async () => {
 	const balance = await app.ctx.chain.client.getBalance({ address: s.address });
 	expect(balance).toBe(10n ** 18n);
 });
+
+test("a contract's sources, NatSpec and ABI", async () => {
+	const id = app.ctx.contracts.find((c) => c.name === "Vault")!.id;
+	const { data } = await api(`/api/contract?contract=${encodeURIComponent(id)}`);
+	expect(data.sources.map((s: { path: string; main: boolean; readable: boolean; changed: boolean }) => [s.path, s.main, s.readable, s.changed])).toEqual([
+		["src/Vault.sol", true, true, false],
+		["src/interfaces/IERC20.sol", false, true, false],
+	]);
+	expect(data.sources[0].license).toBe("MIT");
+	expect(data.docs.notice).toContain("Holds deposits of one token");
+	expect(data.abi.some((x: { name?: string }) => x.name === "deposit")).toBe(true);
+
+	const raw = (path: string) =>
+		fetch(`http://127.0.0.1:${app.server.port}${path}`, { headers: { authorization: `Bearer ${app.server.token}` } });
+	const src = await raw(`/api/source?contract=${encodeURIComponent(id)}&path=src/interfaces/IERC20.sol`);
+	expect(src.status).toBe(200);
+	expect(await src.text()).toContain("interface IERC20");
+	// only files compiled for the contract, inside the project
+	for (const path of ["foundry.toml", "src/Token.sol", "../package.json", "/etc/hosts"]) {
+		expect((await raw(`/api/source?contract=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`)).status).toBe(404);
+	}
+	const abi = await raw(`/api/abi?contract=${encodeURIComponent(id)}`);
+	expect(abi.headers.get("content-disposition")).toContain("Vault.abi.json");
+	expect(JSON.parse(await abi.text())).toEqual(data.abi);
+});

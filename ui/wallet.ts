@@ -123,7 +123,10 @@ export function addDevWallet(accounts: Address[], call: (method: string, params:
 				const batch = { hashes: [] as Hex[], failed: false };
 				for (const c of req.calls) {
 					try {
-						batch.hashes.push((await call("eth_sendTransaction", [{ from: req.from ?? selected, to: c.to, data: c.data, value: c.value }])) as Hex);
+						const hash = (await call("eth_sendTransaction", [{ from: req.from ?? selected, to: c.to, data: c.data, value: c.value }])) as Hex;
+						batch.hashes.push(hash);
+						// mined before the next call's gas is estimated (it may depend on this one)
+						for (let i = 0; i < 600 && !(await call("eth_getTransactionReceipt", [hash])); i++) await new Promise((r) => setTimeout(r, 100));
 					} catch (err) {
 						if (!batch.hashes.length) throw err; // nothing sent: like a rejected request
 						batch.failed = true;

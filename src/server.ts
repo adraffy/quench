@@ -12,6 +12,8 @@ import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.
 import { QuenchError } from "./errors.ts";
 import { ethUsd } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
+import { about } from "./about.ts";
+import { contractDocs, contractSources, readSource } from "./sources.ts";
 import { loadPending, removePending, savePending } from "./pending.ts";
 import type { BatchCall, Plan, SignRequest } from "./script/engine.ts";
 import { batchCalls, execute, journalBatch, liveShell, ScriptError, simulate } from "./script/engine.ts";
@@ -338,6 +340,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (method === "GET" && path === "/api/ping") {
 			return json({ ok: true, started });
 		}
+		if (method === "GET" && path === "/api/about") return json(await about(ctx));
 		if (method === "GET" && path === "/api/session") {
 			const { chain } = ctx.chain;
 			return json({
@@ -405,10 +408,22 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				return json({ error: (err as Error).message });
 			}
 		}
-		if (method === "GET" && (path === "/api/artifact" || path === "/api/standard-json")) {
+		if (method === "GET" && (path === "/api/contract" || path === "/api/source")) {
+			const params = new URL(req.url).searchParams;
+			const c = ctx.contracts.find((x) => x.id === params.get("contract"));
+			if (!c) return fail(404, "no such contract");
+			if (path === "/api/contract") {
+				return json({ id: c.id, abi: c.abi, sources: contractSources(ctx.project, c), docs: contractDocs(c) });
+			}
+			const text = readSource(ctx.project, c, params.get("path") ?? "");
+			if (text === undefined) return fail(404, "not a readable source file of this contract");
+			return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
+		}
+		if (method === "GET" && (path === "/api/artifact" || path === "/api/standard-json" || path === "/api/abi")) {
 			const id = new URL(req.url).searchParams.get("contract") ?? "";
 			const c = ctx.contracts.find((x) => x.id === id);
 			if (!c) return fail(404, "no such contract");
+			if (path === "/api/abi") return download(JSON.stringify(c.abi, null, 2) + "\n", `${c.name}.abi.json`);
 			if (path === "/api/artifact") {
 				return download(readFileSync(join(ctx.project.root, c.artifactFile), "utf8"), `${c.name}.json`);
 			}

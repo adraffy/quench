@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, CheckCircle2, ChevronDown, Eye, Hammer, Tag, ChevronRight, Download, FileCode2, FileJson, Hash, Loader2, MapPin, Rocket, Settings2,
+	AlertTriangle, Binary, Braces, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, FileCode2, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -14,6 +14,7 @@ import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wal
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
 import { CopyButton, Hex, Hint, Row, Ver } from "./common.tsx";
+import { ContractButtons } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
 import { WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
@@ -179,7 +180,10 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 		<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
 			<div className="grid min-w-0 gap-4">
 				<div className="grid gap-1">
-					<h1 className="flex items-center gap-2 text-xl font-semibold"><FileCode2 className="size-5 text-muted-foreground" /> {contract.name}</h1>
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+						<h1 className="flex items-center gap-2 text-xl font-semibold"><FileCode2 className="size-5 text-muted-foreground" /> {contract.name}</h1>
+						<div className="flex gap-1.5"><ContractButtons contract={contract} /></div>
+					</div>
 					<div className="font-mono text-xs text-muted-foreground">
 						{contract.path} · <span title={`compiled with ${contract.compiler}`}>{compilerLabel(contract.compiler)}</span>
 						{" · "}{contract.optimizer.enabled ? `optimizer ${contract.optimizer.runs.toLocaleString("en-US")} runs` : "optimizer off"}
@@ -251,29 +255,26 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								)}
 							</div>
 						)}
-						<details className="group" open={draft.method === "create" || !!draft.salt}>
-							<summary className="flex cursor-pointer list-none items-center gap-1 text-sm text-muted-foreground">
-								<ChevronRight className="size-4 transition-transform group-open:rotate-90" /><Settings2 className="size-4" /> Advanced
-							</summary>
-							<div className="mt-3 grid gap-3 pl-5">
-								<div className="grid gap-2 text-sm">
-									<label className={cn("flex items-center gap-2", !session.create2 && "opacity-50")}>
-										<input type="radio" name="method" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
-										CREATE2 <span className="text-muted-foreground">via the deterministic deployer</span>
-									</label>
-									<label className={cn("flex items-center gap-2", !canCreate && "opacity-50")}>
-										<input type="radio" name="method" disabled={!canCreate} checked={method === "create"} onChange={() => setDraft({ method: "create" })} />
-										CREATE <span className="text-muted-foreground">EOA only; address depends on your nonce</span>
-									</label>
-								</div>
-								{method === "create2" && (
-									<div className="grid gap-1.5">
-										<Label>Salt</Label>
-										<Input className="font-mono text-xs" placeholder="default: keccak256(abi.encode(label, version))" value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
-									</div>
-								)}
+						<SectionDivider />
+						<div className="grid gap-1.5">
+							<Label>Method</Label>
+							<div className="grid gap-2 text-sm">
+								<label className={cn("flex items-center gap-2", !session.create2 && "opacity-50")}>
+									<input type="radio" name="method" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
+									CREATE2 <span className="text-muted-foreground">via the deterministic deployer</span>
+								</label>
+								<label className={cn("flex items-center gap-2", !canCreate && "opacity-50")}>
+									<input type="radio" name="method" disabled={!canCreate} checked={method === "create"} onChange={() => setDraft({ method: "create" })} />
+									CREATE <span className="text-muted-foreground">EOA only; address depends on your nonce</span>
+								</label>
 							</div>
-						</details>
+						</div>
+						{method === "create2" && (
+							<div className="grid gap-1.5">
+								<Label>Salt</Label>
+								<Input className="font-mono text-xs" placeholder="default: keccak256(abi.encode(label, version))" value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
+							</div>
+						)}
 					</div>
 				</Section>
 			</div>
@@ -448,20 +449,21 @@ function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: 
 			<DropdownMenuTrigger asChild>
 				<Button variant="outline" size="sm">{busy ? <Loader2 className="animate-spin" /> : <Download />} Download <ChevronDown className="opacity-60" /></Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-64">
+			<DropdownMenuContent align="end" className="w-72">
 				<DropdownMenuLabel className="text-xs text-muted-foreground">This deployment</DropdownMenuLabel>
 				<DropdownMenuItem onClick={() => hex(p.tx?.data, `${name}.calldata.txt`)}>
-					<FileCode2 /> Transaction data <span className="ml-auto text-xs text-muted-foreground">{p.method === "create2" ? "salt + init" : "init"}</span>
+					<SendHorizontal /> Transaction data <span className="ml-auto text-xs text-muted-foreground">{p.method === "create2" ? "salt + init" : "init"}</span>
 				</DropdownMenuItem>
-				<DropdownMenuItem onClick={() => hex(p.initcode, `${name}.initcode.txt`)}><FileCode2 /> Init code <span className="ml-auto text-xs text-muted-foreground">bytecode + args</span></DropdownMenuItem>
+				<DropdownMenuItem onClick={() => hex(p.initcode, `${name}.initcode.txt`)}><Binary /> Init code <span className="ml-auto text-xs text-muted-foreground">bytecode + args</span></DropdownMenuItem>
 				<DropdownMenuItem disabled={!p.argsEncoded || p.argsEncoded === "0x"} onClick={() => hex(p.argsEncoded, `${name}.constructor-args.txt`)}>
-					<FileCode2 /> Constructor args <span className="ml-auto text-xs text-muted-foreground">ABI-encoded</span>
+					<Parentheses /> Constructor args <span className="ml-auto text-xs text-muted-foreground">ABI-encoded</span>
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
 				<DropdownMenuLabel className="text-xs text-muted-foreground">{contract.name}</DropdownMenuLabel>
-				<DropdownMenuItem onClick={() => fetchFile("/api/artifact", `${contract.name}.json`)}><FileJson /> Forge artifact <span className="ml-auto text-xs text-muted-foreground">ABI, bytecode</span></DropdownMenuItem>
+				<DropdownMenuItem onClick={() => fetchFile("/api/abi", `${contract.name}.abi.json`)}><Braces /> ABI <span className="ml-auto text-xs text-muted-foreground">JSON</span></DropdownMenuItem>
+				<DropdownMenuItem onClick={() => fetchFile("/api/artifact", `${contract.name}.json`)}><Hammer /> Forge artifact <span className="ml-auto text-xs text-muted-foreground">ABI, bytecode</span></DropdownMenuItem>
 				<DropdownMenuItem onClick={() => fetchFile("/api/standard-json", `${contract.name}.standard-input.json`)}>
-					<FileJson /> Standard JSON input <span className="ml-auto text-xs text-muted-foreground">for verifying</span>
+					<ShieldCheck /> Standard JSON input <span className="ml-auto text-xs text-muted-foreground">for verifying</span>
 				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>

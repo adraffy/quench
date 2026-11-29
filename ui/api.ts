@@ -239,3 +239,17 @@ export type RunState = {
 	finishedAt?: number;
 	rev: number;
 };
+
+export type About = {
+	quench: { version: string; commit: string | null; how: string; dir: string };
+	bun: string;
+	forge: string | null;
+	anvil: string | null;
+	/** solc (or Solar) builds of the project's contracts */
+	compilers: string[];
+	project: { root: string; profile: string };
+	/** null on anvil (records are temporary) */
+	records: string | null;
+	configDir: string;
+	rpc: { url: string; source: string };
+};

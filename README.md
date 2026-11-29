@@ -184,7 +184,7 @@ Try it with `bun run try test/example/deploy/example.ts --anvil` from a checkout
 Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (label, version, salt, method, code hash, compiler settings, verification status).
 
 - **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
-- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available under *Advanced* for EOA wallets.
+- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available too (under *Method* in the *Record* section), for EOA wallets.
 - Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
 
 Commit the `deployments/` folder to keep the records.
@@ -215,6 +215,12 @@ Any variable in those `.env` files is available to quench and forge, so the glob
 
 On chains whose gas token is ETH, previews and plans also show the cost in USD. The ETH price comes from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. Testnets and anvil use the mainnet ETH price too. Turn it off in **Settings**; then quench makes no price requests.
 
+## Source and ABI
+
+**Source** (next to the contract's name) lists every file compiled for the contract, from the compiler metadata: its own file, the project files it imports, and libraries. Click one to read it. A file edited since the last build is flagged, since the deployed code won't match it until you rebuild.
+
+**ABI** lists the constructor, write and read functions, events and errors with their parameter names, selectors (event topics) and NatSpec comments. Copy it as JSON or in the human-readable format viem and ethers take, or download it.
+
 ## Downloads
 
 The preview's **Download** menu saves:
@@ -222,12 +228,15 @@ The preview's **Download** menu saves:
 - **Transaction data**: exactly what the wallet will send (salt + init code for CREATE2).
 - **Init code**: creation bytecode + ABI-encoded constructor args.
 - **Constructor args**: ABI-encoded.
+- **ABI**: the contract's ABI as JSON.
 - **Forge artifact**: the contract's `out/…json` (ABI, bytecode, metadata).
 - **Standard JSON input**: the solc input for verifying anywhere, from `forge verify-contract --show-standard-json-input`.
 
 ## Settings
 
-Saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): secrets in `.env` (owner-only permissions), preferences in `settings.json`.
+The **(i)** button in the header shows which quench, forge, anvil, Bun and compiler versions are in use, the project, RPC and folders, and links to the repo, issues and Foundry.
+
+Settings are saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): secrets in `.env` (owner-only permissions), preferences in `settings.json`.
 
 ## Development
 

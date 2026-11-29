@@ -308,7 +308,9 @@ describe("live runs", () => {
 	const sendAll = async (calls: Exclude<ReturnType<typeof batchCalls>, string>) => {
 		const hashes: Hex[] = [];
 		for (const c of calls) {
-			hashes.push((await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from: alice, to: c.tx.to, data: c.tx.data }] } as never)) as Hex);
+			const hash = (await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from: alice, to: c.tx.to, data: c.tx.data }] } as never)) as Hex;
+			await ctx.chain.client.waitForTransactionReceipt({ hash }); // mined before the next is estimated
+			hashes.push(hash);
 		}
 		return hashes;
 	};
@@ -454,6 +456,8 @@ export default plan()
 			const receipts = [];
 			for (const c of started.batch.calls) {
 				const hash = await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from: alice, to: c.tx.to, data: c.tx.data }] } as never);
+				// like a wallet sending the calls in turn: each is mined before the next is estimated
+				await ctx.chain.client.waitForTransactionReceipt({ hash: hash as Hex });
 				receipts.push({ transactionHash: hash, status: "0x1" });
 			}
 			expect((await call("/api/run/batch", { id, callsId: "wallet-1" })).data.batch.status).toBe("pending");
