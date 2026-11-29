@@ -16,14 +16,13 @@ import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.ts
 import { CopyButton, Hex, Hint, Row, Ver } from "./common.tsx";
 import { ContractButtons } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
-import { WalletMenu } from "./Header.tsx";
+import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
 import { Section, SectionDivider } from "./Section.tsx";
-import { Checkbox } from "./ui/checkbox.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu.tsx";
 import { Input } from "./ui/input.tsx";
 import { Label } from "./ui/label.tsx";
-import { VERIFIER_NAMES, VerifyStatus } from "./Verify.tsx";
+import { VerifyChoices, VerifyStatus } from "./Verify.tsx";
 
 // Used to preview before a wallet is connected (CREATE2 only: the sender doesn't affect the address).
 const PREVIEW_SENDER: Address = "0x0000000000000000000000000000000000000001";
@@ -234,30 +233,10 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							</p>
 						)}
 						{!session.anvil && !isSolarVersion(contract.compiler) && (
-							<div className="flex flex-wrap items-center gap-4 text-sm">
-								<span className="text-muted-foreground">Verify after deploy:</span>
-								{(Object.keys(session.verifiers) as Verifier[]).map((v) => (
-									<label key={v} className={cn("flex items-center gap-2", session.verifiers[v] && "opacity-50")} title={session.verifiers[v] ?? ""}>
-										<Checkbox
-											disabled={!!session.verifiers[v]}
-											checked={verifyAfter.includes(v) && !session.verifiers[v]}
-											onCheckedChange={(c) => {
-												const next = c ? [...new Set([...verifyAfter, v])] : verifyAfter.filter((x) => x !== v);
-												setVerifyAfter(next);
-												storage.set("verifyAfter", next);
-											}}
-										/>
-										{VERIFIER_NAMES[v]}
-									</label>
-								))}
-								{session.verifiers.etherscan && (
-									<Button variant="link" size="xs" className="h-auto p-0" onClick={app.openSettings}>add an Etherscan key</Button>
-								)}
-							</div>
+							<VerifyChoices title="Verify after deploy" value={verifyAfter} onChange={setVerifyAfter} />
 						)}
-						<SectionDivider />
+						<SectionDivider title="Creation Method" />
 						<div className="grid gap-1.5">
-							<Label>Method</Label>
 							<div className="grid gap-2 text-sm">
 								<label className={cn("flex items-center gap-2", !canCreate && "opacity-50")}>
 									<input type="radio" name="method" disabled={!canCreate} checked={method === "create"} onChange={() => setDraft({ method: "create" })} />
@@ -281,6 +260,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 
 			<Section title="Preview" icon={<Eye />} className="xl:sticky xl:top-20">
 				<div className="grid gap-3">
+					<NoWalletAlert />
 					<PreviewBody
 						contract={contract}
 						preview={preview}
@@ -430,7 +410,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			{p.warnings.map((x, i) => (
 				<div key={i} className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {x}</div>
 			))}
-			{simulatedWithoutWallet && p.ok && <p className="text-xs text-muted-foreground">Simulated without a wallet; connect one to deploy.</p>}
+			{simulatedWithoutWallet && p.ok && !noWallet && <p className="text-xs text-muted-foreground">Simulated without a wallet; connect one to deploy.</p>}
 			{previewing && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" /> Updating…</p>}
 		</div>
 	);
@@ -514,7 +494,8 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 	} else if (phase.kind === "done") {
 		main = <Button size="lg" variant="outline" className="w-full" onClick={onAgain}><Rocket /> Deploy another</Button>;
 	} else if (!w.account) {
-		main = <WalletMenu big />;
+		// no wallet installed: the alert at the top of the preview says so
+		main = w.wallets.length ? <WalletMenu big /> : <Button size="lg" className="w-full" disabled><Rocket /> Deploy</Button>;
 	} else if (w.chainId !== session.chain.id) {
 		main = <Button size="lg" className="w-full" onClick={() => switchChain(session.chain).catch((e) => alert(e.message))}>Switch wallet to {session.chain.name}</Button>;
 	} else {

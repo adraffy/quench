@@ -156,7 +156,7 @@ Type an ENS name where an address goes, and quench shows the address it resolves
 Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (label, version, salt, method, code hash, compiler settings, verification status).
 
 - **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
-- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available too (under *Method* in the *Record* section), for EOA wallets.
+- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available too (under *Creation Method* in the *Record* section), for EOA wallets.
 - With CREATE2, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
 - Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
 

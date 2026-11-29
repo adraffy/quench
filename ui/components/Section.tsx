@@ -14,7 +14,14 @@ export function Section({ title, icon, className, children }: { title: React.Rea
 	);
 }
 
-/** A divider that runs to the section's edges. */
-export function SectionDivider() {
-	return <div role="separator" className="-mx-5 border-t" />;
+/** A divider that runs to the section's edges; with a title, centered on the line like the section's own. */
+export function SectionDivider({ title }: { title?: React.ReactNode } = {}) {
+	if (!title) return <div role="separator" className="-mx-5 border-t" />;
+	return (
+		<div role="separator" className="-mx-5 flex items-center gap-2 text-sm font-semibold">
+			<span className="h-px flex-1 bg-border" />
+			<span className="px-1">{title}</span>
+			<span className="h-px flex-1 bg-border" />
+		</div>
+	);
 }

@@ -201,7 +201,7 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 
 - **Header:** the project's folder name (with the quench icon), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet; banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
 - **Left:** contract list with search and `src` / `lib` / `test` / `script` filters. Badges: deployment count, "needs libraries". Abstract contracts and interfaces hidden.
-- **Main:** contract name, path and compiler, *Source* and *ABI* buttons → *Constructor* → *Record* (label, version, recorded versions + history, verify-after-deploy; below a divider: method, and the salt for CREATE2) → *Preview* (sticky: predicted address, salt, record, gas, fee, cost, downloads, Deploy).
+- **Main:** contract name, path and compiler, *Source* and *ABI* buttons → *Constructor* → *Record* (label, version, recorded versions + history, verify-after-deploy; under a "Creation Method" divider: CREATE or CREATE2, and the salt for CREATE2) → *Preview* (sticky: predicted address, salt, record, gas, fee, cost, downloads, Deploy).
 - **Deployments tab:** confirming deploys first, then records on this chain: label + version, address, contract, date, method, verification (hidden on anvil).
 
 ## Testing

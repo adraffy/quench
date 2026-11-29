@@ -17,19 +17,19 @@ import type { FormCtx, Param } from "./AbiForm.tsx";
 import { oversizedBatch } from "../../src/script/batch.ts";
 import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
 import { CopyButton, Hex, Row, Ver } from "./common.tsx";
-import { WalletMenu } from "./Header.tsx";
+import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import type { NodeInfo } from "./PlanGraph.tsx";
 import { PlanGraph } from "./PlanGraph.tsx";
 import { Section, SectionDivider } from "./Section.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
-import { VERIFIER_NAMES } from "./Verify.tsx";
+import { VerifyChoices } from "./Verify.tsx";
 
 const SENDER_NOTE: Record<Plan["senderSource"], string> = {
 	flag: "--from",
 	records: "last deployer on record",
-	placeholder: "placeholder; connect a wallet",
+	placeholder: "placeholder",
 };
 
 const txCount = (p: Plan) => p.units.reduce((n, u) => n + u.steps.length, 0);
@@ -377,18 +377,18 @@ export function PlanView() {
 					{plan && (
 						<Section title={<>Plan <Count n={plan.units.length} /></>} icon={<ListChecks />} className="relative">
 							{plan.units.length > 1 && (
-								// on the card's top border, like the title, so it never covers a row
-							<div className="absolute -top-3.5 right-4 bg-card px-1">
+								// centered on the card's top border, like the title (a fieldset positions from below its legend, hence -top-2.5), so it never covers a row
+								<div className="absolute -top-2.5 right-4 -translate-y-1/2">
 									<Button
-										variant="ghost"
+										variant="outline"
 										size="xs"
-										className="text-primary hover:text-primary"
+										className="bg-card text-primary shadow-none hover:bg-card hover:text-primary dark:border-border dark:bg-card dark:hover:bg-card"
 										onClick={() => {
 											setShowGraph(!showGraph);
 											storage.set("planGraph", !showGraph);
 										}}
 									>
-										<Network /> {showGraph ? "Hide graph" : "Show graph"}
+										<Network /> {showGraph ? "Hide Graph" : "Show Graph"}
 									</Button>
 								</div>
 							)}
@@ -428,6 +428,7 @@ export function PlanView() {
 				<Section title={live ? "Run" : "Summary"} icon={live ? <Play /> : <ListChecks />} className="xl:sticky xl:top-20">
 					{plan ? (
 						<div className="grid gap-3">
+							<NoWalletAlert />
 							<Summary plan={plan} run={live} />
 							{!live && batching && batchable(plan) && (
 								<div className="grid gap-1">
@@ -466,23 +467,7 @@ export function PlanView() {
 								</p>
 							)}
 							{!live && !session.anvil && txCount(plan) > 0 && (
-								<div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-									<span className="text-muted-foreground">Verify deployments:</span>
-									{(Object.keys(session.verifiers) as Verifier[]).map((v) => (
-										<label key={v} className={cn("flex items-center gap-2", session.verifiers[v] && "opacity-50")} title={session.verifiers[v] ?? ""}>
-											<Checkbox
-												disabled={!!session.verifiers[v]}
-												checked={verify.includes(v) && !session.verifiers[v]}
-												onCheckedChange={(c) => {
-													const next = c ? [...new Set([...verify, v])] : verify.filter((x) => x !== v);
-													setVerify(next);
-													storage.set("verifyAfter", next);
-												}}
-											/>
-											{VERIFIER_NAMES[v]}
-										</label>
-									))}
-								</div>
+								<VerifyChoices title="Verify deployments" value={verify} onChange={setVerify} />
 							)}
 							<SectionDivider />
 							{live ? (
@@ -549,7 +534,7 @@ function PlanAction({ plan, simulating, running, onExecute, onShowRun }: { plan:
 	if (plan.error) {
 		return <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">The plan fails at <b>{plan.error.unit}</b> (#{plan.error.n}). Fix it, then simulate again.</p>;
 	}
-	if (!w.account) return <WalletMenu big />;
+	if (!w.account) return w.wallets.length ? <WalletMenu big /> : <Button size="lg" className="w-full" disabled><Play /> Execute</Button>;
 	if (w.chainId !== session.chain.id) {
 		return <Button size="lg" className="w-full" onClick={() => switchChain(session.chain).catch((e) => alert(e.message))}>Switch wallet to {session.chain.name}</Button>;
 	}

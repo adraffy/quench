@@ -77,7 +77,7 @@ function HeartbeatBanner() {
 			<Unplug className="size-4 shrink-0" />
 			{beat === "down" ? (
 				<span>
-					<b>quench stopped responding.</b> Start it again in your terminal, then open the new URL it prints. Nothing on this page can be deployed until then.
+					<b>quench stopped responding.</b> Start it again in your terminal, then open the new URL.
 				</span>
 			) : (
 				<span>
@@ -103,6 +103,17 @@ function ChainBanner() {
 }
 
 /** Connect button / wallet picker, or the connected account. */
+/** At the top of the preview or summary when there's no wallet to sign with. */
+export function NoWalletAlert() {
+	const w = useWallet();
+	if (w.account || w.wallets.length) return null;
+	return (
+		<p className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+			<Unplug className="mt-0.5 size-4 shrink-0" /> No browser wallet found.
+		</p>
+	);
+}
+
 export function WalletMenu({ big = false }: { big?: boolean }) {
 	const w = useWallet();
 	const dev = w.current?.dev;
