@@ -318,6 +318,7 @@ describe("live runs", () => {
 	test("a batch: sent in one wallet request, then recorded without asking again", async () => {
 		const file = write("batch", PLAN.replaceAll("Live", "Bat"));
 		const expected = await simulate(ctx, file, { from: alice });
+		expect(expected.txGasLimit).toBe((2n ** 24n).toString()); // anvil's 30M block gas limit is higher
 		const calls = batchCalls(expected);
 		if (typeof calls === "string") throw new Error(calls);
 		expect(calls.map((c) => `${c.unit}#${c.index}`)).toEqual(["token#0", "vault#0", "fund#0", "fund#1"]);

@@ -47,6 +47,7 @@ src/
     types.ts          unit/plan types (the runtime's public API)
     engine.ts         simulate() on an anvil fork, execute() live; Runner, journal replay, divergence check
     journal.ts        deployments/<chainId>/.runs/ (resume without re-sending)
+    batch.ts          whether an atomic EIP-5792 batch fits in one transaction (shared with the UI)
     plan.ts           --dry text table and --json
     typegen.ts        .quench/quench.d.ts for editors
     scaffold.ts       quench new

@@ -11,8 +11,9 @@ import { useApp } from "../context.ts";
 import { fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
-import { callsStatus, canSendCalls, isUserRejection, sendCalls, sendTransaction, switchChain, useWallet } from "../wallet.ts";
+import { batchSupport, callsStatus, isUserRejection, sendCalls, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
+import { oversizedBatch } from "../../src/script/batch.ts";
 import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
 import { CopyButton, Hex, Row, Ver } from "./common.tsx";
 import { WalletMenu } from "./Header.tsx";
@@ -77,8 +78,8 @@ export function PlanView() {
 	const [simulating, setSimulating] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const [verify, setVerify] = useState<Verifier[]>(() => storage.get<Verifier[]>("verifyAfter") ?? []);
-	/** the wallet takes wallet_sendCalls (EIP-5792) */
-	const [canBatch, setCanBatch] = useState(false);
+	/** the wallet takes wallet_sendCalls (EIP-5792); atomic: as one transaction */
+	const [batching, setBatching] = useState<{ atomic: boolean } | null>(null);
 	const [batchPref, setBatchPref] = useState(() => storage.get<boolean>("batch") ?? true);
 	/** this page started the run: ask the wallet as soon as a transaction is ready */
 	const autoSign = useRef(false);
@@ -143,8 +144,8 @@ export function PlanView() {
 		);
 
 	useEffect(() => {
-		setCanBatch(false);
-		if (w.account && w.chainId === session.chain.id) void canSendCalls(session.chain.id).then(setCanBatch);
+		setBatching(null);
+		if (w.account && w.chainId === session.chain.id) void batchSupport(session.chain.id).then(setBatching);
 	}, [w.account, w.chainId, w.current]);
 
 	// the contracts were rebuilt (now, or before this page loaded): the simulation used the old
@@ -258,12 +259,14 @@ export function PlanView() {
 		return () => clearInterval(t);
 	}, [batch?.callsId, batch?.status, w.account]);
 
-	const useBatch = !!plan && canBatch && batchPref && batchable(plan);
+	/** an atomic batch has to fit in one transaction */
+	const tooBig = plan && batching?.atomic ? oversizedBatch(plan) : undefined;
+	const useBatch = !!plan && !!batching && batchPref && batchable(plan) && !tooBig;
 	const execute = async () => {
 		if (!plan) return;
 		autoSign.current = true;
 		try {
-			const r = await api<RunState>("/api/run", { planId: plan.id, verify: session.anvil ? [] : verify.filter((v) => !session.verifiers[v]), batch: useBatch });
+			const r = await api<RunState>("/api/run", { planId: plan.id, verify: session.anvil ? [] : verify.filter((v) => !session.verifiers[v]), batch: useBatch, atomic: batching?.atomic });
 			setRun(r);
 			setShowRun(true);
 			setProblem(undefined);
@@ -386,17 +389,21 @@ export function PlanView() {
 				{plan ? (
 					<div className="grid gap-3">
 						<Summary plan={plan} run={live} />
-						{!live && canBatch && batchable(plan) && (
-							<label className="flex items-center gap-2 text-sm" title="EIP-5792 wallet_sendCalls: your wallet gets the whole plan as one request">
-								<Checkbox
-									checked={batchPref}
-									onCheckedChange={(c) => {
-										setBatchPref(!!c);
-										storage.set("batch", !!c);
-									}}
-								/>
-								Send as one batch <span className="text-muted-foreground">· one wallet request</span>
-							</label>
+						{!live && batching && batchable(plan) && (
+							<div className="grid gap-1">
+								<label className={cn("flex items-center gap-2 text-sm", tooBig && "opacity-50")} title="EIP-5792 wallet_sendCalls: your wallet gets the whole plan as one request">
+									<Checkbox
+										disabled={!!tooBig}
+										checked={batchPref && !tooBig}
+										onCheckedChange={(c) => {
+											setBatchPref(!!c);
+											storage.set("batch", !!c);
+										}}
+									/>
+									Send as one batch <span className="text-muted-foreground">· one wallet request</span>
+								</label>
+								{tooBig && <p className="pl-6 text-xs text-muted-foreground">Too big to batch: your wallet sends a batch as a single transaction, which would need {tooBig}. The transactions are sent one by one.</p>}
+							</div>
 						)}
 						{!live && plan.resumed && !plan.error && (
 							<p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">

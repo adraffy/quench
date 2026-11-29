@@ -31,6 +31,7 @@ import { ensResolver, resolveNames, resolveValue } from "../ens.ts";
 import { coerceArgs, coerceValue, looksLikeName, parseInteger, ValueError } from "../values.ts";
 import type { JournalStep } from "./journal.ts";
 import { Journal, sameTx } from "./journal.ts";
+import { oversizedBatch, TX_GAS_CAP } from "./batch.ts";
 import { loadScript } from "./load.ts";
 import type { AnyHandle, Builtins, DeployOpts, Receipt, TxOpts, UnitDef, UnitKind } from "./types.ts";
 
@@ -72,8 +73,10 @@ export type BatchCall = {
  * The reviewed plan's unsent transactions, in order, to send as one wallet_sendCalls batch;
  * or why they can't be.
  */
-export function batchCalls(plan: Plan): BatchCall[] | string {
+export function batchCalls(plan: Plan, { atomic = true }: { atomic?: boolean } = {}): BatchCall[] | string {
 	if (plan.error) return "the plan has an error";
+	const big = atomic ? oversizedBatch(plan) : undefined;
+	if (big) return `one transaction would need ${big}`;
 	const calls: BatchCall[] = [];
 	for (const u of plan.units) {
 		for (const [index, s] of u.steps.entries()) {
@@ -162,6 +165,8 @@ export type Plan = {
 	gas: string;
 	gasPrice?: string;
 	cost?: string;
+	/** the most gas one transaction can use on the target chain: the block gas limit, or EIP-7825's 2^24 if lower */
+	txGasLimit?: string;
 	/** an earlier run of this plan by this sender didn't finish: its transactions are reused */
 	resumed?: { steps: number; startedAt: string };
 	/** live: where the run is */
@@ -287,6 +292,7 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 			const price = block.baseFeePerGas !== null && block.baseFeePerGas !== undefined ? block.baseFeePerGas + tip : await real.getGasPrice();
 			plan.gasPrice = price.toString();
 			plan.cost = (gas * price).toString();
+			plan.txGasLimit = (block.gasLimit < TX_GAS_CAP ? block.gasLimit : TX_GAS_CAP).toString();
 		} catch {}
 		return plan;
 	} finally {

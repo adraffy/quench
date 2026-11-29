@@ -90,10 +90,12 @@ One `Runner`, run against a **backend**:
 
 When the wallet answers `wallet_getCapabilities` and the plan has two or more unsent transactions (none a CREATE), the summary offers **Send as one batch** (on by default):
 
-1. `POST /api/run {planId, batch: true}`: the server takes the reviewed plan's unsent transactions (`batchCalls`) and puts them in `run.batch` (`awaiting`).
+1. `POST /api/run {planId, batch: true, atomic}`: the server takes the reviewed plan's unsent transactions (`batchCalls`) and puts them in `run.batch` (`awaiting`).
 2. The page sends them with `wallet_sendCalls` (version `2.0.0`, `atomicRequired: false`; `1.0` for wallets on the first draft) and posts the wallet's id (`pending`), or the error (the run fails; nothing was sent).
 3. The page polls `wallet_getCallsStatus` and posts the final status. 200 or 600 (partly reverted): each successful call's transaction is written to the journal (`journalBatch`); one receipt for all calls when the wallet sent them as one transaction (`atomic`). 4xx/5xx: the run fails; nothing changed.
 4. The live run starts as usual. Its transactions match the journal, so they're replayed: deployments are recorded from them, nothing is signed again. Steps from this run's batch are marked `batched` (not "sent earlier"); their gas is the batch's. Anything the batch didn't complete is asked for one by one.
+
+**Size.** A wallet that sends the batch atomically (`wallet_getCapabilities` says `atomic: supported|ready`, or doesn't say) runs every call in one transaction. The simulation records `txGasLimit`: the target chain's block gas limit, or EIP-7825's 2²⁴ if lower (applied on every chain). When the unsent calls' gas plus 10% (`batchGas`, `src/script/batch.ts`) is over it, the page doesn't offer the batch and says why, and `batchCalls` refuses it. A non-atomic wallet sends separate transactions, so the check doesn't apply.
 
 The batch is exactly the reviewed simulation's transactions. The live run recomputes each unit afterwards, so a plan whose later transactions depend on values read between earlier ones can diverge after a batch; the divergence check then stops it before anything else is sent.
 

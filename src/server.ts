@@ -669,7 +669,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		}
 		if (method === "GET" && path === "/api/run") return json(liveRun ?? null);
 		if (method === "POST" && path === "/api/run") {
-			const body = await readBody<{ planId?: string; verify?: string[]; batch?: boolean }>(req);
+			// atomic: whether the wallet would send the batch as one transaction (unknown counts as yes)
+			const body = await readBody<{ planId?: string; verify?: string[]; batch?: boolean; atomic?: boolean }>(req);
 			if (!body) return fail(400, "invalid JSON");
 			if (liveRun?.status === "running") return fail(409, "a run is already in progress");
 			const expected = s.plan;
@@ -679,7 +680,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const verify = (body.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v) && !verifiers()[v as Verifier]);
 			let calls: BatchCall[] | undefined;
 			if (body.batch) {
-				const b = batchCalls(expected);
+				const b = batchCalls(expected, { atomic: body.atomic !== false });
 				if (typeof b === "string") return fail(400, `can't batch: ${b}`);
 				calls = b;
 			}

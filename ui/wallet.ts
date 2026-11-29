@@ -216,14 +216,22 @@ export async function sendTransaction(tx: { to: Address | null; data: Hex; value
 export type CallsResult = { status: number; atomic?: boolean; receipts: { transactionHash?: Hex; status?: string }[] };
 
 /** Whether the wallet takes wallet_sendCalls on this chain (atomically or not). */
-export async function canSendCalls(chainId: number): Promise<boolean> {
+/**
+ * Whether the wallet takes wallet_sendCalls (EIP-5792) on this chain, and if so whether it sends a
+ * batch as one transaction (atomic: an EIP-7702 or smart account). A wallet that doesn't say is
+ * taken to be atomic, since that's the case with a gas limit to respect.
+ */
+export async function batchSupport(chainId: number): Promise<{ atomic: boolean } | null> {
 	const p = wallet.current?.provider;
-	if (!p || !wallet.account) return false;
+	if (!p || !wallet.account) return null;
 	try {
 		const caps = (await p.request({ method: "wallet_getCapabilities", params: [wallet.account, [numberToHex(chainId)]] })) as Record<string, unknown> | null;
-		return !!caps && typeof caps === "object";
+		if (!caps || typeof caps !== "object") return null;
+		const chain = (caps[numberToHex(chainId)] ?? caps[String(chainId)] ?? {}) as { atomic?: { status?: string }; atomicBatch?: { supported?: boolean } };
+		const atomic = chain.atomic?.status ? chain.atomic.status !== "unsupported" : chain.atomicBatch ? chain.atomicBatch.supported !== false : true;
+		return { atomic };
 	} catch {
-		return false;
+		return null;
 	}
 }
 
