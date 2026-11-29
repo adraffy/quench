@@ -1,12 +1,13 @@
 import { FileCode2, Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Candidates, ContractInfo, Deployment, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
-import { api, hasToken } from "./api.ts";
+import type { Candidates, ContractInfo, Deployment, OutStatus, PendingDeploy, Ping, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
+import { api, ApiError, hasToken } from "./api.ts";
 import { DeployView } from "./components/DeployView.tsx";
 import { Deployments } from "./components/Deployments.tsx";
 import { PlanView } from "./components/PlanView.tsx";
 import type { Tab } from "./components/Header.tsx";
 import { Header } from "./components/Header.tsx";
+import { OutBanner } from "./components/OutBanner.tsx";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { Badge } from "./components/ui/badge.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -96,6 +97,42 @@ export function App() {
 		setRefreshKey((k) => k + 1);
 	}, []);
 
+	// heartbeat: is quench still there, and was out/ rebuilt behind its back?
+	const [out, setOut] = useState<OutStatus>();
+	const [offline, setOffline] = useState(false);
+	useEffect(() => {
+		if (!session) return;
+		const beat = async () => {
+			try {
+				const p = await api<Ping>("/api/ping");
+				setOffline(false);
+				setOut((prev) => (JSON.stringify(prev) === JSON.stringify(p.out) ? prev : p.out));
+			} catch (err) {
+				if (!(err instanceof ApiError)) setOffline(true);
+			}
+		};
+		void beat();
+		const t = setInterval(beat, 3000);
+		return () => clearInterval(t);
+	}, [session]);
+
+	// after a rebuild (from this page or another): reload the contracts and what was prepared from them
+	const outRev = useRef<number>(undefined);
+	useEffect(() => {
+		if (out === undefined) return;
+		if (outRev.current !== undefined && outRev.current !== out.rev) void refreshDeployments();
+		outRev.current = out.rev;
+	}, [out?.rev]);
+
+	const rebuild = useCallback(async () => {
+		setOut((o) => o && { ...o, rebuilding: true, error: null });
+		try {
+			setOut(await api<OutStatus>("/api/rebuild", {}));
+		} catch (err) {
+			setOut((o) => o && { ...o, rebuilding: false, error: (err as Error).message });
+		}
+	}, []);
+
 	// poll pending deployments while any are waiting for confirmation
 	const waiting = pending.some((p) => p.status === "pending");
 	useEffect(() => {
@@ -172,11 +209,13 @@ export function App() {
 				setSession(await api<Session>("/api/session")); // verifier availability may have changed
 			},
 			openSettings: () => setSettingsOpen(true),
+			out,
+			rebuild,
 			explorer(kind, v) {
 				return session.chain.explorer ? `${session.chain.explorer}/${kind}/${v}` : undefined;
 			},
 		};
-	}, [session, contracts, deployments, jobs, pending, dismissed, price, settings, refreshKey, refreshDeployments]);
+	}, [session, contracts, deployments, jobs, pending, dismissed, price, settings, refreshKey, refreshDeployments, out, rebuild]);
 
 	if (fatal) return <Splash>{fatal}</Splash>;
 	if (!ctx) return <Splash><Loader2 className="mr-2 size-4 animate-spin" /> Loading…</Splash>;
@@ -185,6 +224,7 @@ export function App() {
 	return (
 		<AppContext.Provider value={ctx}>
 			<Header tab={tab} onTab={setTab} />
+			<OutBanner offline={offline} />
 			{tab === "plan" ? (
 				<main className="min-w-0 p-4 sm:p-6">
 					<PlanView />

@@ -197,7 +197,7 @@ Details in [script.md](script.md).
 5. ✅ **Verification** — checkboxes, `forge verify-contract`, status.
 6. ✅ **Plan mode engine** — units, typed handles, typegen + `quench new`, version resolution, anvil-fork simulation with `--from`, dependencies, `--dry` text/JSON.
 7. ✅ **Plan UI + live runs** — plan view, prompts form, execute with per-transaction signing, divergence check, journal + resume, EIP-5792 batches.
-8. **Polish** — ✅ ENS names in address fields; export-as-plan from the picker, `export --hardhat-deploy`, `--compile` single binary, dependency graph view, warn when `out/` is rebuilt by something other than quench, L2 data fees in cost estimates.
+8. **Polish** — ✅ ENS names in address fields; ✅ warn when `out/` is rebuilt by something other than quench (rebuild from the page); export-as-plan from the picker, `export --hardhat-deploy`, `--compile` single binary, dependency graph view, L2 data fees in cost estimates.
 
 ## Open questions
 

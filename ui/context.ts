@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Address } from "viem";
-import type { Candidates, ContractInfo, Deployment, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
+import type { Candidates, ContractInfo, Deployment, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 
 export type AppCtx = {
 	session: Session;
@@ -17,6 +17,9 @@ export type AppCtx = {
 	settings?: Settings;
 	/** bumps whenever deployments change */
 	refreshKey: number;
+	/** out/ vs the build quench loaded, from the heartbeat */
+	out?: OutStatus;
+	rebuild(): Promise<void>;
 	refreshDeployments(): Promise<void>;
 	/** reload verification jobs (some are started by the server) */
 	refreshJobs(): void;

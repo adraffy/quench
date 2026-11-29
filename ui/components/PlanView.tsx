@@ -127,6 +127,16 @@ export function PlanView() {
 		if (w.account && w.chainId === session.chain.id) void canSendCalls(session.chain.id).then(setCanBatch);
 	}, [w.account, w.chainId, w.current]);
 
+	// the contracts were rebuilt (now, or before this page loaded): the simulation used the old
+	// bytecode, and /api/run refuses it
+	const builtRev = useRef(app.out?.rev);
+	useEffect(() => {
+		if (app.out === undefined) return;
+		const changed = builtRev.current !== undefined && builtRev.current !== app.out.rev;
+		builtRev.current = app.out.rev;
+		if ((changed || state?.stale) && !running && !simulating) void simulate({ from: fromFor(), values: promptValues() });
+	}, [app.out?.rev, state?.stale]);
+
 	// simulate as the connected wallet
 	useEffect(() => {
 		if (!plan || running || showRun || !w.account || w.account === plan.sender) return;

@@ -39,6 +39,8 @@ src/
   config-commands.ts  quench rpc / quench etherscan
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
+  ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)
+  outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
   ui-css.ts           Tailwind compiled server-side
   script/
     runtime.ts        what `import … from "quench"` resolves to (Bun virtual module, load.ts)
@@ -64,6 +66,7 @@ test/
 - **The server is authoritative.** The page prepares through `/api/prepare` and signs; the server waits for receipts, checks them, and writes records, so the page can reload or navigate mid-deploy. In a plan run the server drives: the page polls `/api/run` and signs the `request` it finds.
 - **Anvil** (`--anvil`, or an `--rpc` that answers `anvil_nodeInfo`): built-in wallet over `/api/dev/rpc`, records in a temp store (`ephemeral`), verification off. On a fork, real records are shown read-only.
 - **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`.
+- **Artifacts are loaded once.** `ctx.contracts` is the build quench loaded; `OutWatch` compares `out/` with it on a timer, and only `/api/rebuild` replaces it (a plan simulated before that can't run).
 - **Plans run twice**: simulated, then live. A live run compares every transaction with the reviewed simulation before asking for a signature, and journals what it sent.
 
 ## Rules the product keeps

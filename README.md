@@ -84,7 +84,7 @@ quench runs `forge build`, prints a URL with an access token, and opens it in yo
 | `--open` / `--no-open` | Open the browser. Default: yes, unless running over SSH. |
 | `--root <dir>` | Project folder. Default: nearest `foundry.toml` upward. |
 | `--profile <name>` | Foundry profile to build, deploy and verify with. Default: `$FOUNDRY_PROFILE`, else `[profile.quench]` if `foundry.toml` has one. |
-| `--no-build` | Skip `forge build`. |
+| `--no-build` | Skip `forge build` (the page's rebuild button then just reloads `out/`). |
 | `-v`, `--verbose` | Show forge's full build output. By default quench prints a one-line summary (files compiled, warning and lint counts). |
 
 ### Default RPCs
@@ -229,6 +229,12 @@ On chains whose gas token is ETH, previews and plans also show the cost in USD. 
 **Source** (next to the contract's name) lists every file compiled for the contract, from the compiler metadata: its own file, the project files it imports, and libraries. Click one to read it. A file edited since the last build is flagged, since the deployed code won't match it until you rebuild.
 
 **ABI** lists the constructor, write and read functions, events and errors with their parameter names, selectors (event topics) and NatSpec comments. Copy it as JSON or in the human-readable format viem and ethers take, or download it.
+
+## When out/ changes
+
+quench loads your contracts from `out/` when it starts. If something else rebuilds them while it runs (`forge build`, `forge test` or `forge clean` in another terminal), the page keeps deploying the build quench loaded, which no longer matches your sources. quench checks `out/` every couple of seconds; when a contract in `src/` has different bytecode, the page and the terminal say which ones. Click **Rebuild** to run `forge build` with quench's profile and use the new artifacts (with `--no-build`, **Reload out/** just reads `out/` again). A plan is simulated again after a rebuild, and a plan simulated before it can't be run.
+
+The page also says when it can't reach quench (it stopped, or the connection dropped).
 
 ## Downloads
 

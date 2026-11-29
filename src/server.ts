@@ -11,6 +11,7 @@ import { finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensResolver } from "./ens.ts";
 import { QuenchError } from "./errors.ts";
+import { OutWatch } from "./outwatch.ts";
 import { ethUsd } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
 import { about } from "./about.ts";
@@ -264,6 +265,11 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	}
 	const jobs = new Map<string, VerifyJob>();
 	const started = Date.now();
+	const outWatch = new OutWatch(ctx, {
+		canBuild: !!ctx.project.build, // not with --no-build
+		onChanged: (names) =>
+			console.warn(`quench: ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} were` : `${names[0]} was`} rebuilt outside quench (out/ changed). The page still deploys the build quench loaded; rebuild from the page to use the new one.`),
+	}).start();
 
 	// script mode
 	const script = opts.script
@@ -274,6 +280,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			plan: opts.script.plan,
 			values: opts.script.values ?? {},
 			loadError: undefined as string | undefined,
+			/** the build (outWatch.rev) the plan was simulated with */
+			builtRev: 0,
 		}
 		: undefined;
 	let simulating: Promise<unknown> = Promise.resolve();
@@ -281,7 +289,33 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	let liveRun: RunState | undefined;
 	let stopping = false;
 	let waiter: { id: string; resolve(hash: Hex): void; reject(err: Error): void } | undefined;
-	const planView = () => ({ script: script!.name, plan: script!.plan ?? null, values: script!.values, simulating: simulations > 0, loadError: script!.loadError ?? null });
+	/** Simulate the plan again with its current values; one simulation at a time, the latest request wins. */
+	const resimulate = async (from: Address | undefined) => {
+		const s = script!;
+		simulations++;
+		const next = simulating.then(async () => {
+			ctx.store.reload();
+			s.builtRev = outWatch.rev;
+			try {
+				s.plan = await simulate(ctx, s.path, { from, values: s.values });
+				s.loadError = undefined;
+			} catch (err) {
+				s.loadError = (err as Error).message;
+				if (!(err instanceof QuenchError)) console.error(err);
+			}
+		});
+		simulating = next.finally(() => simulations--);
+		await simulating;
+	};
+	const planView = () => ({
+		script: script!.name,
+		plan: script!.plan ?? null,
+		values: script!.values,
+		simulating: simulations > 0,
+		loadError: script!.loadError ?? null,
+		// simulated with artifacts that were rebuilt since
+		stale: !!script!.plan && script!.builtRev !== outWatch.rev,
+	});
 	const standardJson = new Map<string, string>();
 
 	const settingsView = () => {
@@ -339,7 +373,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const api = async (req: Request, path: string): Promise<Response> => {
 		const method = req.method;
 		if (method === "GET" && path === "/api/ping") {
-			return json({ ok: true, started });
+			return json({ ok: true, started, out: outWatch.status() });
 		}
 		if (method === "GET" && path === "/api/about") return json(await about(ctx));
 		if (method === "GET" && path === "/api/session") {
@@ -502,6 +536,16 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (!type) return fail(400, "missing ?type=");
 			return json(candidates(ctx, type));
 		}
+		if (method === "POST" && path === "/api/rebuild") {
+			if (liveRun?.status === "running") return fail(409, "a plan run is in progress; rebuild after it finishes");
+			try {
+				await outWatch.rebuild();
+			} catch (err) {
+				return fail(err instanceof QuenchError ? 422 : 500, (err as Error).message);
+			}
+			// a plan simulated before this can't run (/api/run checks); the page simulates again
+			return json(outWatch.status());
+		}
 		if (method === "GET" && path === "/api/ens") {
 			const name = new URL(req.url).searchParams.get("name");
 			if (!name) return fail(400, "missing ?name=");
@@ -620,20 +664,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (body.from !== undefined && !isAddress(body.from)) return fail(400, "invalid from");
 			if (liveRun?.status === "running") return fail(409, "a run is in progress");
 			if (body.values && typeof body.values === "object") s.values = body.values;
-			// one simulation at a time; the latest request wins
-			simulations++;
-			const next = simulating.then(async () => {
-				ctx.store.reload();
-				try {
-					s.plan = await simulate(ctx, s.path, { from: body.from as Address | undefined, values: s.values });
-					s.loadError = undefined;
-				} catch (err) {
-					s.loadError = (err as Error).message;
-					if (!(err instanceof QuenchError)) console.error(err);
-				}
-			});
-			simulating = next.finally(() => simulations--);
-			await simulating;
+			await resimulate(body.from as Address | undefined);
 			return json(planView());
 		}
 		if (method === "GET" && path === "/api/run") return json(liveRun ?? null);
@@ -643,6 +674,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (liveRun?.status === "running") return fail(409, "a run is already in progress");
 			const expected = s.plan;
 			if (!expected || expected.id !== body.planId) return fail(409, "the plan changed; review it again");
+			if (script!.builtRev !== outWatch.rev) return fail(409, "the contracts were rebuilt since this simulation; review it again");
 			if (expected.error) return fail(400, "the plan has an error");
 			const verify = (body.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v) && !verifiers()[v as Verifier]);
 			let calls: BatchCall[] | undefined;
@@ -815,6 +847,9 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		urls,
 		port,
 		token,
-		stop: () => server!.stop(true),
+		stop: () => {
+			outWatch.stop();
+			return server!.stop(true);
+		},
 	};
 }

@@ -94,7 +94,8 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/artifact`, `/api/standard-json`, `/api/abi` | downloads |
 | `GET/POST /api/settings`, `GET /api/price` | Etherscan key, USD prices |
 | `POST /api/dev/rpc` | anvil only: the built-in wallet's RPC (a fixed list of methods; sends only from anvil's accounts) |
-| `GET /api/ping` | heartbeat; the page shows a banner when quench stops or restarts |
+| `GET /api/ping` | heartbeat (every 3s): the page shows a banner when quench stops, and `out` says whether `out/` changed under quench (`src/outwatch.ts`) |
+| `POST /api/rebuild` | `forge build` with quench's profile (or reload `out/` with `--no-build`), then use the new artifacts; refused during a plan run |
 | `GET /api/about` | versions (quench; Foundry from `forge --version`; compilers) and where things are (project, records, settings, RPC) |
 
 In picker mode the **browser** drives: prepare → wallet → submitted. (In plan mode the server drives; see [script.md](script.md).)

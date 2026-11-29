@@ -129,6 +129,11 @@ export type PendingDeploy = {
 	updatedAt: number;
 };
 
+/** out/ compared with the build quench loaded (src/outwatch.ts); GET /api/ping, POST /api/rebuild */
+export type OutStatus = { rev: number; changed: string[]; at: number | null; rebuilding: boolean; error: string | null; canBuild: boolean };
+
+export type Ping = { ok: true; started: number; out: OutStatus };
+
 /** GET /api/ens?name= (src/ens.ts) */
 export type EnsResult = { name: string; address: Address | null; via: string; error?: string };
 
@@ -219,7 +224,7 @@ export type Plan = {
 	current?: { n: number; key: string; phase: "running" | "signing" | "confirming"; hash?: Hex };
 };
 
-export type PlanState = { script: string; plan: Plan | null; values: Record<string, unknown>; simulating: boolean; loadError: string | null };
+export type PlanState = { script: string; plan: Plan | null; values: Record<string, unknown>; simulating: boolean; loadError: string | null; stale: boolean };
 
 export type SignRequest = {
 	id: string;
