@@ -20,18 +20,17 @@ async function toolVersion(tool: string): Promise<string | undefined> {
 	}
 }
 
-let tools: Promise<{ forge?: string; anvil?: string }> | undefined;
+let forgeVersion: Promise<string | undefined> | undefined;
 
 export async function about(ctx: Context) {
-	tools ??= Promise.all([toolVersion("forge"), toolVersion("anvil")]).then(([forge, anvil]) => ({ forge, anvil }));
-	const [quench, { forge, anvil }] = await Promise.all([versionInfo(), tools]);
+	// forge, anvil and cast ship together: forge's version is Foundry's
+	forgeVersion ??= toolVersion("forge");
+	const [quench, foundry] = await Promise.all([versionInfo(), forgeVersion]);
 	const tilde = (p: string) => p.replace(homedir(), "~");
 	const compilers = [...new Set(ctx.contracts.filter((c) => c.category === "src").map((c) => c.compiler.version))].sort();
 	return {
 		quench: { version: quench.version, commit: quench.commit ?? null, how: quench.how, dir: tilde(quench.dir) },
-		bun: Bun.version,
-		forge: forge ?? null,
-		anvil: anvil ?? null,
+		foundry: foundry ?? null,
 		compilers,
 		project: { root: tilde(ctx.project.root), profile: ctx.project.profile.name },
 		records: ctx.store.ephemeral ? null : tilde(ctx.store.dir),

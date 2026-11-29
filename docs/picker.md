@@ -94,7 +94,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET/POST /api/settings`, `GET /api/price` | Etherscan key, USD prices |
 | `POST /api/dev/rpc` | anvil only: the built-in wallet's RPC (a fixed list of methods; sends only from anvil's accounts) |
 | `GET /api/ping` | heartbeat; the page shows a banner when quench stops or restarts |
-| `GET /api/about` | versions (quench, forge, anvil, Bun, compilers) and where things are (project, records, settings, RPC) |
+| `GET /api/about` | versions (quench; Foundry from `forge --version`; compilers) and where things are (project, records, settings, RPC) |
 
 In picker mode the **browser** drives: prepare → wallet → submitted. (In plan mode the server drives; see [script.md](script.md).)
 
@@ -182,7 +182,7 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 
 ## UI screens
 
-- **Header:** chain badge (red on mainnet, dashed on anvil), Deploy / Deployments tabs, about (versions of quench, forge, anvil, Bun and the compiler; project, RPC, folders; links), theme toggle, settings, wallet; banners for a wrong chain and for quench stopping.
+- **Header:** chain badge (red on mainnet, dashed on anvil), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet; banners for a wrong chain and for quench stopping.
 - **Left:** contract list with search and `src` / `lib` / `test` / `script` filters. Badges: deployment count, "needs libraries". Abstract contracts and interfaces hidden.
 - **Main:** contract name, path and compiler, *Source* and *ABI* buttons → *Constructor* → *Record* (label, version, recorded versions + history, verify-after-deploy; below a divider: method, and the salt for CREATE2) → *Preview* (sticky: predicted address, salt, record, gas, fee, cost, downloads, Deploy).
 - **Deployments tab:** confirming deploys first, then records on this chain: label + version, address, contract, date, method, verification (hidden on anvil).

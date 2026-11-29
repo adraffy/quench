@@ -1,5 +1,5 @@
 import { homedir, networkInterfaces, hostname as osHostname } from "node:os";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import type { Address, Hex } from "viem";
 import { isAddress, isHex } from "viem";
 import { existsSync, readFileSync } from "node:fs";
@@ -358,6 +358,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				verifiers: verifiers(),
 				anvil: ctx.anvil ? { fork: ctx.anvil.fork, forkBlock: ctx.anvil.forkBlock, spawned: ctx.anvil.spawned, accounts: ctx.anvil.accounts } : null,
 				script: script ? { path: script.name } : null,
+				/** the folder with foundry.toml, for the page title */
+				project: { name: basename(ctx.project.root) },
 			});
 		}
 		if (method === "GET" && path === "/api/contracts") {

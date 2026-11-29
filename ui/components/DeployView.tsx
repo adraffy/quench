@@ -259,13 +259,13 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						<div className="grid gap-1.5">
 							<Label>Method</Label>
 							<div className="grid gap-2 text-sm">
-								<label className={cn("flex items-center gap-2", !session.create2 && "opacity-50")}>
-									<input type="radio" name="method" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
-									CREATE2 <span className="text-muted-foreground">via the deterministic deployer</span>
-								</label>
 								<label className={cn("flex items-center gap-2", !canCreate && "opacity-50")}>
 									<input type="radio" name="method" disabled={!canCreate} checked={method === "create"} onChange={() => setDraft({ method: "create" })} />
 									CREATE <span className="text-muted-foreground">EOA only; address depends on your nonce</span>
+								</label>
+								<label className={cn("flex items-center gap-2", !session.create2 && "opacity-50")}>
+									<input type="radio" name="method" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
+									CREATE2 <span className="text-muted-foreground">via the deterministic deployer</span>
 								</label>
 							</div>
 						</div>

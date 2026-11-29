@@ -234,7 +234,7 @@ The preview's **Download** menu saves:
 
 ## Settings
 
-The **(i)** button in the header shows which quench, forge, anvil, Bun and compiler versions are in use, the project, RPC and folders, and links to the repo, issues and Foundry.
+The **(i)** button in the header shows the quench and Foundry versions in use (linked to their sites), the compiler, the project, RPC and folders.
 
 Settings are saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): secrets in `.env` (owner-only permissions), preferences in `settings.json`.
 

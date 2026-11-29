@@ -59,7 +59,8 @@ export function App() {
 				setSettings(st);
 				setSession(s);
 				if (s.script) setTab("plan");
-				document.title = s.script ? `quench · ${s.script.path.split("/").at(-1)} · ${s.chain.name}` : `quench · ${s.chain.name}`;
+				// quench · <project folder> [· <plan>] · <network>
+				document.title = ["quench", s.project.name, s.script?.path.split("/").at(-1), s.chain.name].filter(Boolean).join(" · ");
 				setCodeCheck(async (a) => (await api<{ contract: boolean }>(`/api/code?address=${a}`)).contract);
 				discover({ reconnect: !s.anvil });
 				if (s.anvil) {

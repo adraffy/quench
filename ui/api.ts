@@ -65,6 +65,8 @@ export type Session = {
 	anvil: { fork: string | null; forkBlock: number | null; spawned: boolean; accounts: Address[] } | null;
 	/** script mode: the plan being run */
 	script: { path: string } | null;
+	/** the Foundry project's folder */
+	project: { name: string };
 };
 
 export type Verifier = "etherscan" | "sourcify";
@@ -242,9 +244,8 @@ export type RunState = {
 
 export type About = {
 	quench: { version: string; commit: string | null; how: string; dir: string };
-	bun: string;
-	forge: string | null;
-	anvil: string | null;
+	/** forge's version (anvil and cast ship with it) */
+	foundry: string | null;
 	/** solc (or Solar) builds of the project's contracts */
 	compilers: string[];
 	project: { root: string; profile: string };
