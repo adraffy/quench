@@ -73,6 +73,7 @@ One `Runner`, run against a **backend**:
 - **Version resolution** for `deploy` exactly as in [plan.md](plan.md): no record → deploy; same code + args → reuse; different → error with the diff; must increase.
 - **Dependencies.** Exact: the keys a unit's function reads from its environment (tracked by a proxy).
 - **Divergence check.** The live run compares each transaction with the reviewed simulation (same unit, same position, same `{to, data, value}`). A mismatch stops the run before it's signed. The live run also checks the plan file still has the same units.
+- **ENS names.** A name in an address slot (prompt values, `deploy`/call arguments, `at()`) is resolved before encoding, on Ethereum (Sepolia when deploying to Sepolia; never the fork), in both runs; the plan shows the address.
 - **Cost.** `gasUsed` from the simulation × current fees; total at the top. USD as in picker mode.
 - The plan runs at least twice (simulation, then live). Side effects in its functions (`fetch`, files) happen each time; documented.
 

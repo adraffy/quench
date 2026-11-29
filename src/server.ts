@@ -9,6 +9,7 @@ import { CREATE2_FACTORY, redact } from "./chain.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
+import { ensResolver } from "./ens.ts";
 import { QuenchError } from "./errors.ts";
 import { ethUsd } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
@@ -500,6 +501,11 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const type = new URL(req.url).searchParams.get("type");
 			if (!type) return fail(400, "missing ?type=");
 			return json(candidates(ctx, type));
+		}
+		if (method === "GET" && path === "/api/ens") {
+			const name = new URL(req.url).searchParams.get("name");
+			if (!name) return fail(400, "missing ?name=");
+			return json(await ensResolver(ctx)(name));
 		}
 		if (method === "POST" && path === "/api/prepare") {
 			let body: PrepareInput;

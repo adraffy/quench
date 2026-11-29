@@ -83,6 +83,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/contracts` | `Contract[]` (minus internals) + deployment count per contract |
 | `GET /api/deployments` | all records on this chain |
 | `GET /api/candidates?type=IA` | deployments whose ABI implements `IA` (see below) |
+| `GET /api/ens?name=x.eth` | the name's address for this chain (`{name, address, via, error?}`), cached for a minute |
 | `GET /api/code?address=` | whether an account has code (smart account → no CREATE) |
 | `POST /api/prepare` | `{ contract, args, value, label, version, method, salt?, from }` → `{ prepareId, tx, predictedAddress, initcode, argsEncoded, gas, fees, cost, warnings[], errors[] }` |
 | `POST /api/submitted` | `{ prepareId, txHash, background?, verify? }` → tracks it as pending, waits for the receipt, checks, writes the record |
@@ -121,7 +122,7 @@ Generated recursively from the ABI param tree. Client-side validation with viem 
 
 | ABI type | Widget | Notes |
 |---|---|---|
-| `address` | text + suggestions | **Suggested** (by `internalType`), **all deployments**, **my address**, or typed. Checksummed; invalid checksum is an error. ENS names later. |
+| `address` | text + suggestions | **Suggested** (by `internalType`), **all deployments**, **my address**, or typed. Checksummed; invalid checksum is an error. Or an ENS name: the field shows what it resolves to (`/api/ens`), and the server resolves it again in `/api/prepare` (`src/ens.ts`). |
 | `uintN` / `intN` | text | Accepts `123`, `1e18`, `0x…`, `1.5 ether`, `2 gwei`; shows the parsed value and range (`uint96`: 0 … 2⁹⁶−1). |
 | `bool` | toggle | |
 | `string` | text / textarea | |

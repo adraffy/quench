@@ -129,6 +129,9 @@ export type PendingDeploy = {
 	updatedAt: number;
 };
 
+/** GET /api/ens?name= (src/ens.ts) */
+export type EnsResult = { name: string; address: Address | null; via: string; error?: string };
+
 export type Candidates = { interface: string | null; matched: boolean; deployments: Deployment[] };
 
 export type PrepareInput = {

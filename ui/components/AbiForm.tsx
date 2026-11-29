@@ -1,15 +1,16 @@
 // Constructor form generated from the ABI: one typed, controlled field per parameter.
 
-import { Plus, Type, Wallet, X } from "lucide-react";
+import { Loader2, Plus, Type, Wallet, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AbiParameter, Address } from "viem";
 import { formatEther, keccak256, pad, stringToHex, toBytes } from "viem";
 import { namehash } from "viem/ens";
-import { coerceValue, intRange, parseInteger, ValueError } from "../../src/values.ts";
-import type { Candidates } from "../api.ts";
+import { coerceValue, intRange, looksLikeName, parseInteger, ValueError } from "../../src/values.ts";
+import type { Candidates, EnsResult } from "../api.ts";
+import { api } from "../api.ts";
 import { shortAddr } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
-import { Ver } from "./common.tsx";
+import { Hex, Ver } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
@@ -52,6 +53,7 @@ function leafError(p: Param, raw: unknown, path: string): string | undefined {
 	const { type } = p;
 	const v = typeof raw === "string" ? raw.trim() : raw;
 	if (v === "" && (intRange(type) || type === "address" || /^bytes\d+$/.test(type))) return "required";
+	if (type === "address" && looksLikeName(v)) return; // the server resolves it; the field shows the lookup
 	try {
 		coerceValue(p, type === "bytes" && v === "" ? "0x" : v, path);
 	} catch (err) {
@@ -147,7 +149,9 @@ function LeafField({ param, path, value, onChange, ctx, hideHead }: FieldProps) 
 	const isBytes = /^bytes\d*$/.test(type);
 	const mono = type === "address" || isBytes || !!range;
 	const serverError = ctx.serverErrors.get(path);
-	const error = serverError ?? (touched || ctx.showAll ? leafError(param, value, path) : undefined);
+	const ens = useEnsLookup(type === "address" ? value : undefined);
+	const ensError = ens?.result && !ens.result.address ? (ens.result.error ? `${ens.name}: ${ens.result.error}` : `${ens.result.name} has no address${ens.result.via ? ` (looked up on ${ens.result.via})` : ""}`) : undefined;
+	const error = serverError ?? ensError ?? (touched || ctx.showAll ? leafError(param, value, path) : undefined);
 	const set = (v: unknown) => {
 		setTouched(true);
 		onChange(v);
@@ -163,7 +167,7 @@ function LeafField({ param, path, value, onChange, ctx, hideHead }: FieldProps) 
 	const isEnum = param.internalType?.startsWith("enum ");
 
 	const placeholder =
-		type === "address" ? "0x… address"
+		type === "address" ? "0x… address or ENS name"
 		: isEnum ? "0, 1, …"
 		: range ? (type.startsWith("u") ? "123, 1e18, 1.5 ether, 0x…" : "-5, 1e18, 0x…")
 		: /^bytes(\d+)$/.test(type) ? `0x… (${type.slice(5)} bytes)`
@@ -202,11 +206,65 @@ function LeafField({ param, path, value, onChange, ctx, hideHead }: FieldProps) 
 		<div className="grid min-w-0 gap-1.5">
 			{!hideHead && <FieldHead param={param} path={path} />}
 			{control}
+			{ens && !error && <EnsHint lookup={ens} />}
 			{type === "address" && <AddressSuggestions param={param} ctx={ctx} onPick={set} />}
 			{type === "bytes32" && <Bytes32Helper onPick={set} />}
 			{hint && <div className="font-mono text-xs text-muted-foreground">{hint}</div>}
 			{isEnum && !hint && <div className="text-xs text-muted-foreground">enum: enter the member's index</div>}
 			{error && <div className="text-xs text-destructive">{error}</div>}
+		</div>
+	);
+}
+
+const ensCache = new Map<string, Promise<EnsResult>>();
+
+/** The server's answer for a name, shared by every field and kept for a minute (the server caches too). */
+function lookupName(name: string): Promise<EnsResult> {
+	let p = ensCache.get(name);
+	if (!p) {
+		p = api<EnsResult>(`/api/ens?name=${encodeURIComponent(name)}`).catch((err: Error) => ({ name, address: null, via: "", error: err.message }));
+		ensCache.set(name, p);
+		setTimeout(() => ensCache.delete(name), 60_000);
+	}
+	return p;
+}
+
+type EnsLookup = { name: string; result?: EnsResult };
+
+/** For a value that looks like an ENS name: its lookup, after a short pause in typing. */
+function useEnsLookup(value: unknown): EnsLookup | undefined {
+	const name = looksLikeName(value) ? (value as string).trim() : undefined;
+	const [done, setDone] = useState<EnsLookup>();
+	useEffect(() => {
+		if (!name) return;
+		let live = true;
+		const t = setTimeout(() => void lookupName(name).then((result) => live && setDone({ name, result })), 300);
+		return () => {
+			live = false;
+			clearTimeout(t);
+		};
+	}, [name]);
+	if (!name) return undefined;
+	return done?.name === name ? done : { name };
+}
+
+function EnsHint({ lookup }: { lookup: EnsLookup }) {
+	const { result } = lookup;
+	if (!result) {
+		return (
+			<div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+				<Loader2 className="size-3 animate-spin" /> looking up {lookup.name}…
+			</div>
+		);
+	}
+	if (!result.address) return null;
+	return (
+		<div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+			<span className="font-mono">=</span>
+			<Hex value={result.address} short className="text-foreground sm:hidden" />
+			<Hex value={result.address} className="hidden text-foreground sm:inline-flex" />
+			{result.name !== lookup.name && <span>· as {result.name}</span>}
+			<span>· ENS on {result.via}</span>
 		</div>
 	);
 }

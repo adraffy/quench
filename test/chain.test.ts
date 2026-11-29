@@ -1,22 +1,38 @@
 import { describe, expect, test } from "bun:test";
-import { findChain, redact, rpcFromFoundry } from "../src/chain.ts";
+import { findChain, NAMED_CHAINS, redact, rpcFromFoundry } from "../src/chain.ts";
 
 describe("findChain", () => {
 	test.each([
 		["1", 1],
 		["mainnet", 1],
 		["ethereum", 1],
+		["Base", 8453],
+		["arb", 42161],
+		["arbitrum", 42161],
+		["optimism", 10],
+		["linea", 59144],
+		["polygon", 137],
+		["celo", 42220],
 		["sepolia", 11155111],
 		["base-sepolia", 84532],
-		["baseSepolia", 84532],
-		["optimism", 10],
+		["arbitrum-sepolia", 421614],
+		["optimism-sepolia", 11155420],
+		["linea-sepolia", 59141],
+		["polygon-amoy", 80002],
+		["celo-sepolia", 11142220],
 		[8453, 8453],
+		["100", 100], // any chain viem knows, by id
 	] as const)("%p → %p", (ref, id) => {
 		expect(findChain(ref)?.id).toBe(id);
 	});
 
-	test("unknown", () => {
-		expect(findChain("nope")).toBeUndefined();
+	test.each(["nope", "eth", "op-sepolia", "arbitrum-one", "baseSepolia", "gnosis"])("%p isn't a name", (ref) => {
+		expect(findChain(ref)).toBeUndefined();
+	});
+
+	test("--help lists every name", () => {
+		const help = Bun.spawnSync(["bun", "src/cli.ts", "--help"]).stdout.toString().replace(/\s+/g, " ");
+		for (const { names } of NAMED_CHAINS) for (const n of names) expect(help).toMatch(new RegExp(`[ (]${n}[ ,;.)]`));
 	});
 });
 

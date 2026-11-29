@@ -37,7 +37,10 @@ usage:
   quench version                show which quench this is (also: --version)
 
 options:
-  --chain <id|name>   target chain (default: 1, mainnet)
+  --chain <name|id>   target chain (default: mainnet). By name: mainnet (ethereum), base,
+                      arbitrum (arb), optimism, linea, polygon, celo; sepolia,
+                      base-sepolia, arbitrum-sepolia, optimism-sepolia, linea-sepolia,
+                      polygon-amoy, celo-sepolia. Any other chain by id.
   --rpc <url>         RPC URL (default: foundry.toml rpc_endpoints, then the one saved
                       with \`quench rpc\`, then the chain's public RPC)
   --anvil             deploy to a throwaway anvil that quench starts: fresh, or a fork

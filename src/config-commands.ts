@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { createPublicClient, http } from "viem";
-import { findChain, redact } from "./chain.ts";
+import { findChain, redact, unknownChain } from "./chain.ts";
 import { c } from "./color.ts";
 import { globalEnvFile, loadEnvFiles, parseEnv, rpcVar, setGlobalEnv } from "./env.ts";
 import { QuenchError } from "./errors.ts";
@@ -51,7 +51,7 @@ const chainLabel = (id: number) => `${findChain(id)?.name ?? "Chain"} (${id})`;
 function chainId(ref: string) {
 	if (/^\d+$/.test(ref)) return Number(ref);
 	const chain = findChain(ref);
-	if (!chain) throw new QuenchError(`unknown chain "${ref}"; use its id`);
+	if (!chain) throw unknownChain(ref);
 	return chain.id;
 }
 

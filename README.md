@@ -8,6 +8,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 
 - No private keys on the command line: your browser wallet signs.
 - Typed constructor forms generated from the ABI, with a live preview of the predicted address, gas and cost (optionally in USD).
+- ENS names wherever an address goes (`vitalik.eth`), in the form, in prompts and in plan arguments.
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
 - Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
 - Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`.
@@ -74,7 +75,7 @@ quench runs `forge build`, prints a URL with an access token, and opens it in yo
 
 | Option | |
 |---|---|
-| `--chain <id\|name>` | Target chain, e.g. `1`, `sepolia`, `base-sepolia`. Default: mainnet. |
+| `--chain <name\|id>` | Target chain. Default: mainnet. By name: `mainnet` (`ethereum`), `base`, `arbitrum` (`arb`), `optimism`, `linea`, `polygon`, `celo`, and the testnets `sepolia`, `base-sepolia`, `arbitrum-sepolia`, `optimism-sepolia`, `linea-sepolia`, `polygon-amoy`, `celo-sepolia`. Any other chain by id (e.g. `100`), with `--rpc` if quench doesn't know it. |
 | `--rpc <url>` | RPC URL. Default: the chain's entry in `foundry.toml` `[rpc_endpoints]`, else the one saved with `quench rpc`, else its public RPC. |
 | `--anvil` | Start a throwaway anvil: fresh, or a fork of `--chain`/`--rpc`. |
 | `--lan` | Listen on all interfaces and print this machine's LAN URL (e.g. `http://192.168.1.20:4321`). |
@@ -171,13 +172,21 @@ If a run stops part-way (a rejected signature, a revert, **Stop**, or quench exi
 | `.call(key, fn)` | Transactions: each contract method call that changes state is a transaction. |
 | `.compute(key, fn)` | A computed value: reads, fetches, math (no transactions). |
 
-`args`, `opts` and `address` can be values or functions of the earlier units. Contract values are handles: pass them anywhere an address goes, read with `await vault.totalDeposits()`, send with `await token.approve(…)` (in a `call`), `.with({ value })` for payable calls, `handle["f(uint256)"](…)` for overloads. `quench` also exports `parseEther`, `parseUnits`, `namehash`, `keccak256`, `zeroAddress` and a few more viem helpers.
+`args`, `opts` and `address` can be values or functions of the earlier units. An address can also be an ENS name (`"nick.eth"`, `--set owner=vitalik.eth`); see [ENS names](#ens-names). Contract values are handles: pass them anywhere an address goes, read with `await vault.totalDeposits()`, send with `await token.approve(…)` (in a `call`), `.with({ value })` for payable calls, `handle["f(uint256)"](…)` for overloads. `quench` also exports `parseEther`, `parseUnits`, `namehash`, `keccak256`, `zeroAddress` and a few more viem helpers.
 
 **Editor types.** quench writes `.quench/quench.d.ts` from your build output (regenerated on every run, or with `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` adds this when there's no tsconfig), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
 
 The plan runs once to simulate and again to execute, so side effects in its functions (requests, files) happen each time.
 
 Try it with `bun run try test/example/deploy/example.ts --anvil` from a checkout of quench.
+
+## ENS names
+
+Type an ENS name where an address goes, and quench shows the address it resolves to under the field. Names are resolved by quench when it prepares the transaction, and records keep the address, not the name.
+
+- Names are looked up on Ethereum (on Sepolia when you deploy to Sepolia), using the RPC quench would use for that chain (`foundry.toml`, `quench rpc`, or the public one).
+- On Ethereum, Sepolia and anvil, a name means its ETH address. On another chain, quench asks for the name's address on that chain ([ENSIP-11](https://docs.ens.domains/ensip/11)) and falls back to its default EVM address ([ENSIP-19](https://docs.ens.domains/ensip/19)).
+- A name with no address is an error on its field.
 
 ## Deployments
 

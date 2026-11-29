@@ -19,6 +19,7 @@ import { QuenchError } from "./errors.ts";
 import type { Project } from "./project.ts";
 import type { DeploymentRecord, StoredDeployment } from "./store.ts";
 import { Store } from "./store.ts";
+import { ensResolver, resolveNames } from "./ens.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
 
 export type Method = "create2" | "create";
@@ -156,7 +157,8 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 
 	let args: unknown[] = [];
 	try {
-		args = coerceArgs(contract.ctor?.inputs ?? [], input.args ?? []);
+		const params = contract.ctor?.inputs ?? [];
+		args = coerceArgs(params, await resolveNames(params, input.args ?? [], ensResolver(ctx)));
 	} catch (err) {
 		if (!(err instanceof ValueError)) throw err;
 		errors.push({ path: err.path, message: err.message });

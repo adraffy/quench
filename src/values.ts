@@ -14,6 +14,13 @@ export class ValueError extends Error {
 	}
 }
 
+/** An ENS name where an address goes ("vitalik.eth", "0xabc.eth"): has a dot and isn't hex. Resolved by the server (src/ens.ts). */
+export function looksLikeName(value: unknown): boolean {
+	if (typeof value !== "string") return false;
+	const s = value.trim();
+	return s.includes(".") && !/^0x[0-9a-f]*$/i.test(s);
+}
+
 const UNITS: Record<string, number> = { wei: 0, gwei: 9, ether: 18, eth: 18 };
 
 /**
@@ -100,6 +107,7 @@ export function coerceValue(param: AbiParameter, value: unknown, path = param.na
 	if (type === "address") {
 		if (typeof value !== "string") return fail(`expected an address`);
 		const s = value.trim();
+		if (looksLikeName(s)) return fail(`"${s}" is an ENS name, which needs resolving first`);
 		if (!/^0x[0-9a-fA-F]{40}$/.test(s)) return fail(`not an address: "${s}"`);
 		if (!isAddress(s, { strict: true }) && s !== `0x${s.slice(2).toUpperCase()}`) {
 			return fail(`bad checksum: "${s}"`);

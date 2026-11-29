@@ -20,7 +20,7 @@ Proxies/upgrades, Solidity library linking, multi-chain in one run, general cont
 
 ```sh
 quench                               # picker mode, mainnet
-quench --chain sepolia               # chain by id or name (default: 1)
+quench --chain sepolia               # chain by name or id (default: mainnet)
 quench --rpc http://localhost:8545   # chain id read from the RPC
 quench --anvil [--chain base]        # throwaway anvil, fresh or a fork
 quench deploy/ens.ts                 # plan mode: simulate → review in browser → execute
@@ -33,7 +33,7 @@ quench etherscan <key> | quench etherscan | quench etherscan rm
 quench upgrade | quench version
 ```
 
-- `--chain <id|name>` (default `1`, mainnet) and/or `--rpc <url>`. With only `--rpc`, the chain comes from `eth_chainId`; with both, they must agree.
+- `--chain <name|id>` (default mainnet) and/or `--rpc <url>`. Names are a short list (`NAMED_CHAINS` in `src/chain.ts`: mainnet, base, arbitrum, optimism, linea, polygon, celo and their testnets); any other chain viem knows works by id. With only `--rpc`, the chain comes from `eth_chainId`; with both, they must agree.
 - **RPC resolution:** `--rpc` → `foundry.toml` `[rpc_endpoints]` entry for that chain → the one saved with `quench rpc` (`QUENCH_RPC_<id>`) → the chain's public RPC (viem's chain list). A `foundry.toml` entry that needs an unset `${VAR}` falls through to the saved one.
 - `--anvil` starts a throwaway anvil: fresh, or a fork of `--chain`/`--rpc` when given. An `--rpc` that points at an anvil is detected via `anvil_nodeInfo` and treated the same way. On anvil: the page gets a built-in wallet backed by anvil's unlocked test accounts (no browser wallet needed), records go to a temp folder that's deleted on exit (on a fork, the real chain's records are shown read-only), and verification is off.
 - `--from <address>` is just an address, never a key: the sender impersonated on the simulation fork (`anvil_impersonateAccount`), so access-controlled calls simulate correctly. Without it: the last deployer on record, else a funded placeholder (the plan says so). In the browser, the plan is re-simulated as the connected wallet.
@@ -197,7 +197,7 @@ Details in [script.md](script.md).
 5. ✅ **Verification** — checkboxes, `forge verify-contract`, status.
 6. ✅ **Plan mode engine** — units, typed handles, typegen + `quench new`, version resolution, anvil-fork simulation with `--from`, dependencies, `--dry` text/JSON.
 7. ✅ **Plan UI + live runs** — plan view, prompts form, execute with per-transaction signing, divergence check, journal + resume, EIP-5792 batches.
-8. **Polish** — ENS names in address fields, export-as-plan from the picker, `export --hardhat-deploy`, `--compile` single binary, dependency graph view, warn when `out/` is rebuilt by something other than quench, L2 data fees in cost estimates.
+8. **Polish** — ✅ ENS names in address fields; export-as-plan from the picker, `export --hardhat-deploy`, `--compile` single binary, dependency graph view, warn when `out/` is rebuilt by something other than quench, L2 data fees in cost estimates.
 
 ## Open questions
 

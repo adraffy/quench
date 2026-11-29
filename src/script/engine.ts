@@ -26,7 +26,9 @@ import { defaultSalt, describeRevert, finalize, prepare } from "../deploy.ts";
 import { QuenchError } from "../errors.ts";
 import type { StoredDeployment } from "../store.ts";
 import { Store } from "../store.ts";
-import { coerceArgs, coerceValue, parseInteger, ValueError } from "../values.ts";
+import type { Resolver } from "../ens.ts";
+import { ensResolver, resolveNames, resolveValue } from "../ens.ts";
+import { coerceArgs, coerceValue, looksLikeName, parseInteger, ValueError } from "../values.ts";
 import type { JournalStep } from "./journal.ts";
 import { Journal, sameTx } from "./journal.ts";
 import { loadScript } from "./load.ts";
@@ -275,7 +277,7 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 				throw new ScriptError(describeRevert(err, abi ? ({ abi } as Contract) : undefined));
 			}
 		};
-		await new Runner({ ctx: sim, sender, live: false, submit, journal }, plan, units, opts.values ?? {}, scriptPath).run();
+		await new Runner({ ctx: sim, ens: ensResolver(target), sender, live: false, submit, journal }, plan, units, opts.values ?? {}, scriptPath).run();
 
 		const gas = plan.units.reduce((sum, u) => sum + BigInt(u.gas ?? 0), 0n);
 		plan.gas = gas.toString();
@@ -332,7 +334,7 @@ export function execute(target: Context, scriptPath: string, opts: ExecuteOption
 		const journal = Journal.open(target.store.dir, plan.script, target.chain.chain.id, expected.sender, { writable: true });
 		if (journal.size) plan.resumed = { steps: journal.size, startedAt: journal.startedAt };
 		await new Runner(
-			{ ctx: target, sender: expected.sender, live: true, submit: (req) => opts.submit(req), journal, expected, batch: opts.batch, onRecord: opts.onRecord, onChange: opts.onChange },
+			{ ctx: target, ens: ensResolver(target), sender: expected.sender, live: true, submit: (req) => opts.submit(req), journal, expected, batch: opts.batch, onRecord: opts.onRecord, onChange: opts.onChange },
 			plan,
 			units,
 			opts.values ?? {},
@@ -360,6 +362,8 @@ export function liveShell(target: Context, scriptPath: string, expected: Plan): 
 type Backend = {
 	/** where transactions go and reads come from (the fork, or the real chain) */
 	ctx: Context;
+	/** ENS names in address slots resolve against the real chain, in the simulation too */
+	ens: Resolver;
 	sender: Address;
 	live: boolean;
 	submit(req: SignRequest, abi?: Abi): Promise<Hex>;
@@ -465,7 +469,8 @@ class Runner {
 				if (raw === undefined) throw new ScriptError(`prompt "${def.key}" (${def.type}) needs a value: --set ${def.key}=…`);
 				let value;
 				try {
-					value = coerceValue({ name: def.key, type: def.type! } as AbiParameter, raw, def.key);
+					const param = { name: def.key, type: def.type! } as AbiParameter;
+					value = coerceValue(param, await resolveValue(param, raw, def.key, this.b.ens), def.key);
 				} catch (err) {
 					throw new ScriptError(err instanceof ValueError ? err.message : String(err));
 				}
@@ -501,7 +506,12 @@ class Runner {
 			}
 			case "at": {
 				const c = this.contract(def.contract!, { deployable: false });
-				const addr = unwrap(await resolve(def.address)) as string;
+				let addr = unwrap(await resolve(def.address)) as string;
+				if (looksLikeName(addr)) {
+					const r = await this.b.ens(addr);
+					if (!r.address) throw new ScriptError(`at("${def.contract}"): ${r.error ? `${addr}: ${r.error}` : `${r.name} has no address`}`);
+					addr = r.address;
+				}
 				if (typeof addr !== "string" || !isAddress(addr, { strict: false })) throw new ScriptError(`at("${def.contract}"): not an address: ${String(addr)}`);
 				const a = getAddress(addr);
 				Object.assign(up, { contract: c.name, address: a, value: a });
@@ -535,9 +545,9 @@ class Runner {
 		throw new ScriptError(`"${ref}" is ambiguous: ${matches.map((c) => c.id).join(", ")}; use the full name`);
 	}
 
-	private coerce(params: readonly AbiParameter[], args: unknown[], what: string) {
+	private async coerce(params: readonly AbiParameter[], args: unknown[], what: string) {
 		try {
-			return coerceArgs(params, unwrap(args));
+			return coerceArgs(params, await resolveNames(params, unwrap(args), this.b.ens));
 		} catch (err) {
 			if (err instanceof ValueError) throw new ScriptError(`${what}: ${err.message}`);
 			throw err;
@@ -633,7 +643,7 @@ class Runner {
 		if (other) throw new ScriptError(`"${other}" already deploys ${label} v${version}; give this one its own label: { as: "…" }`);
 		this.deployedHere.set(`${label}@${version}`, up.key);
 
-		const values = this.coerce(c.ctor?.inputs ?? [], args, `deploy("${name}")`);
+		const values = await this.coerce(c.ctor?.inputs ?? [], args, `deploy("${name}")`);
 		const initcode = encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args: values } as never);
 		const argsEncoded = `0x${initcode.slice(c.bytecode.length)}` as Hex;
 		const hash = codeHash(c.bytecode, c.deployedBytecode);
@@ -771,7 +781,7 @@ class Runner {
 		const f = this.resolveFn(info, ref, args.length);
 		const sig = toFunctionSignature(f);
 		const who = info.label ?? info.name;
-		const values = this.coerce(f.inputs, args, `${who}.${sig}`);
+		const values = await this.coerce(f.inputs, args, `${who}.${sig}`);
 		const data = encodeFunctionData({ abi: [f], functionName: f.name, args: values } as never);
 		if (f.stateMutability === "view" || f.stateMutability === "pure") {
 			let res;
