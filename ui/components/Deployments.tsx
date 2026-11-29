@@ -28,7 +28,7 @@ export function Deployments() {
 									<td className="px-4 py-2.5 whitespace-nowrap">
 										<span className="font-medium">{p.label}</span> <Ver n={p.version} />
 									</td>
-									<td className="px-4 py-2.5"><Hex value={p.address} short /></td>
+									<td className="px-4 py-2.5"><Hex value={p.address} nowrap /></td>
 									<td className="px-4 py-2.5 font-mono text-xs">{p.contract.split(":").at(-1)?.split("@")[0]}</td>
 									<td className="px-4 py-2.5" colSpan={session.anvil ? 2 : 3}>
 										{p.status === "pending" ? (
@@ -50,7 +50,7 @@ export function Deployments() {
 										{d.readonly && <Badge variant="outline" className="ml-2" title="from the real chain's records">real</Badge>}
 
 									</td>
-									<td className="px-4 py-2.5"><Hex value={d.address} short /></td>
+									<td className="px-4 py-2.5"><Hex value={d.address} nowrap /></td>
 									<td className="px-4 py-2.5 font-mono text-xs" title={d.artifact}>{d.artifact.split(":").at(-1)}</td>
 									<td className="px-4 py-2.5 whitespace-nowrap" title={`block ${d.block}`}>{new Date(d.timestamp).toLocaleString()}</td>
 									<td className="px-4 py-2.5 text-xs">{d.method.toUpperCase()}</td>

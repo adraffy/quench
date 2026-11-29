@@ -46,6 +46,8 @@ export type Step = {
 	fn?: string;
 	/** decoded args, JSON-safe */
 	args?: unknown[];
+	/** the args' names and types, from the ABI */
+	params?: Param[];
 	value?: string;
 	gas: string;
 	/** what was sent, for comparing with the live run */
@@ -61,6 +63,10 @@ export type Step = {
 };
 
 /** A transaction about to be sent: a step without its outcome. */
+export type Param = { name: string; type: string };
+
+const paramsOf = (inputs: readonly AbiParameter[]): Param[] => inputs.map((p) => ({ name: p.name ?? "", type: p.type }));
+
 export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched" | "l1Fee">;
 
 /** One transaction of a batch: a step of the reviewed plan that hasn't been sent yet. */
@@ -142,6 +148,14 @@ export type UnitPlan = {
 	method?: Method;
 	/** deploy: decoded constructor args */
 	args?: unknown[];
+	/** deploy: the constructor's parameter names and types */
+	params?: Param[];
+	/** deploy: the next version the label can take (one past the highest recorded) */
+	nextVersion?: number;
+	/** deploy: the version was set in the page, not by the plan file */
+	versionSet?: boolean;
+	/** deploy: this version is recorded with other code or args */
+	conflict?: boolean;
 	/** the unit's value, JSON-safe (handles as addresses) */
 	value?: unknown;
 	/** prompt: where the value came from */
@@ -212,6 +226,8 @@ export type SimulateOptions = {
 	from?: Address;
 	/** prompt values by key (`--set key=value`) */
 	values?: Record<string, unknown>;
+	/** deploy versions set in the page, by unit key; they win over the plan file's */
+	versions?: Record<string, number>;
 };
 
 /** The plan's file relative to the project, which also names its journal. */
@@ -287,7 +303,7 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 				throw new ScriptError(describeRevert(err, abi ? ({ abi } as Contract) : undefined));
 			}
 		};
-		await new Runner({ ctx: sim, ens: ensResolver(target), sender, live: false, submit, journal }, plan, units, opts.values ?? {}, scriptPath).run();
+		await new Runner({ ctx: sim, versions: opts.versions, ens: ensResolver(target), sender, live: false, submit, journal }, plan, units, opts.values ?? {}, scriptPath).run();
 
 		const gas = plan.units.reduce((sum, u) => sum + BigInt(u.gas ?? 0), 0n);
 		plan.gas = gas.toString();
@@ -321,6 +337,8 @@ export type ExecuteOptions = {
 	expected: Plan;
 	/** prompt values (as simulated) */
 	values?: Record<string, unknown>;
+	/** deploy versions set in the page (as simulated) */
+	versions?: Record<string, number>;
 	/** ask the wallet to sign and send; resolves with the transaction hash */
 	submit(req: SignRequest): Promise<Hex>;
 	/** the wallet_sendCalls batch this run sent first (journaled with journalBatch) */
@@ -355,7 +373,7 @@ export function execute(target: Context, scriptPath: string, opts: ExecuteOption
 		const journal = Journal.open(target.store.dir, plan.script, target.chain.chain.id, expected.sender, { writable: true });
 		if (journal.size) plan.resumed = { steps: journal.size, startedAt: journal.startedAt };
 		await new Runner(
-			{ ctx: target, ens: ensResolver(target), sender: expected.sender, live: true, submit: (req) => opts.submit(req), journal, expected, batch: opts.batch, onRecord: opts.onRecord, onChange: opts.onChange },
+			{ ctx: target, versions: opts.versions, ens: ensResolver(target), sender: expected.sender, live: true, submit: (req) => opts.submit(req), journal, expected, batch: opts.batch, onRecord: opts.onRecord, onChange: opts.onChange },
 			plan,
 			units,
 			opts.values ?? {},
@@ -383,6 +401,8 @@ export function liveShell(target: Context, scriptPath: string, expected: Plan): 
 type Backend = {
 	/** where transactions go and reads come from (the fork, or the real chain) */
 	ctx: Context;
+	/** deploy versions set in the page, by unit key */
+	versions?: Record<string, number>;
 	/** ENS names in address slots resolve against the real chain, in the simulation too */
 	ens: Resolver;
 	sender: Address;
@@ -658,7 +678,10 @@ class Runner {
 		const store = this.sim.store;
 		const c = this.contract(name);
 		const label = opts.as ?? c.name;
-		const version = opts.version ?? 1;
+		const set = this.b.versions?.[up.key];
+		const version = set ?? opts.version ?? 1;
+		const nextVersion = Math.max(0, ...store.versions(label).map((r) => r.version)) + 1;
+		Object.assign(up, { label, version, nextVersion, params: paramsOf(c.ctor?.inputs ?? []), ...(set !== undefined ? { versionSet: true } : {}) });
 		if (!Number.isSafeInteger(version) || version < 1) throw new ScriptError(`${label}: version must be a positive integer`);
 		const other = this.deployedHere.get(`${label}@${version}`);
 		if (other) throw new ScriptError(`"${other}" already deploys ${label} v${version}; give this one its own label: { as: "…" }`);
@@ -681,7 +704,10 @@ class Runner {
 		if (existing) {
 			const sameCode = existing.codeHash?.toLowerCase() === hash.toLowerCase();
 			const sameArgs = existing.argsEncoded?.toLowerCase() === argsEncoded.toLowerCase();
-			if (!sameCode || !sameArgs) throw new ScriptError(this.versionDiff(c, label, version, existing, sameCode, argsEncoded));
+			if (!sameCode || !sameArgs) {
+				up.conflict = true;
+				throw new ScriptError(this.versionDiff(c, label, version, existing, sameCode, argsEncoded));
+			}
 			const code = await this.client.getCode({ address: existing.address });
 			if (!code || code === "0x") throw new ScriptError(`${label} v${version} is recorded at ${existing.address} (${existing.file}), but there's no code there`);
 			if (prior?.kind === "deploy" && prior.address?.toLowerCase() === existing.address.toLowerCase()) {
@@ -826,6 +852,7 @@ class Runner {
 			address: info.address,
 			fn: sig,
 			args: jsonSafe(values) as unknown[],
+			params: paramsOf(f.inputs),
 			value: value ? value.toString() : undefined,
 			tx: { to: info.address, data, value: value.toString() },
 		};

@@ -151,6 +151,28 @@ describe("versions", () => {
 		expect(plan.error?.message).toContain("Token v1 is already deployed");
 		expect(plan.error?.message).toContain('args[1] symbol_  "EX" → "EXX"');
 		expect(plan.error?.message).toContain("{ version: 2 }");
+		// what the page needs to offer "Deploy as v2"
+		expect(plan.units[0]).toMatchObject({ conflict: true, version: 1, nextVersion: 2 });
+	}, 30_000);
+
+	test("a version set in the page wins over the plan file's", async () => {
+		const plan = await run("page", `.deploy("t", "Token", ["Example", "EXX", 18, 1000n, "${alice}"])`, { versions: { t: 2 } });
+		expect(plan.error).toBeUndefined();
+		expect(plan.units[0]).toMatchObject({ status: "deployed", version: 2, versionSet: true });
+		// and a reused deploy can be redeployed as the next version the same way
+		const reused = await run("again", `.deploy("t", "Token", ["Example", "EX", 18, 1000n, "${alice}"])`, { versions: { t: 2 } });
+		expect(reused.units[0]).toMatchObject({ status: "deployed", version: 2 });
+	}, 30_000);
+
+	test("arguments come with their names and types", async () => {
+		const plan = await run("params", `.deploy("t", "Token", ["Example", "EX", 18, 1000n, "${alice}"])`);
+		expect(plan.units[0]!.params).toEqual([
+			{ name: "name_", type: "string" },
+			{ name: "symbol_", type: "string" },
+			{ name: "decimals_", type: "uint8" },
+			{ name: "supply", type: "uint256" },
+			{ name: "holder", type: "address" },
+		]);
 	}, 30_000);
 
 	test("a new version deploys", async () => {

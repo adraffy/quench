@@ -3,9 +3,9 @@
 import {
 	AlertTriangle, ArrowLeft, CheckCircle2, CircleDashed, CircleStop, FormInput, ListChecks, Loader2, Network, Play, RefreshCw, Wallet, XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
-import type { Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
+import type { Param as ArgParam, Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
 import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
 import { fmtFee, fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
@@ -60,6 +60,32 @@ function Args({ args }: { args: readonly unknown[] }) {
 			<span className="text-value">{args.map((a) => (isAddr(a) ? shortAddr(a) : fmtValue(a))).join(", ")}</span>
 			<span className="text-muted-foreground">)</span>
 		</>
+	);
+}
+
+/** Long values keep their start and end: "0x1234…cdef". */
+const middle = (s: string, max = 48) => (s.length > max ? `${s.slice(0, max - 16)}…${s.slice(-12)}` : s);
+
+/** A call's or constructor's arguments: name, type, value (shortened; full on hover and copy). */
+function ArgsTable({ params, args }: { params?: ArgParam[]; args: readonly unknown[] }) {
+	if (!args.length) return null;
+	if (!params || params.length !== args.length) return <span className="min-w-0 truncate font-mono"><Args args={args} /></span>;
+	return (
+		<div className="grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 font-mono">
+			{params.map((p, i) => {
+				const full = fmtValue(args[i]);
+				return (
+					<Fragment key={i}>
+						<span className="text-foreground/80">{p.name || `arg${i}`}</span>
+						<span className="text-muted-foreground">{p.type}</span>
+						<span className="flex min-w-0 items-center gap-0.5">
+							<span className="min-w-0 truncate text-value" title={full}>{middle(full)}</span>
+							<CopyButton text={typeof args[i] === "string" ? (args[i] as string) : JSON.stringify(args[i])} />
+						</span>
+					</Fragment>
+				);
+			})}
+		</div>
 	);
 }
 
@@ -118,7 +144,7 @@ export function PlanView() {
 		})();
 	}, []);
 
-	const simulate = useCallback(async (opts: { from?: Address; values?: Record<string, unknown> } = {}) => {
+	const simulate = useCallback(async (opts: { from?: Address; values?: Record<string, unknown>; versions?: Record<string, number> } = {}) => {
 		const id = ++seq.current;
 		setSimulating(true);
 		try {
@@ -134,6 +160,13 @@ export function PlanView() {
 	}, []);
 
 	const fromFor = () => w.account ?? (plan?.senderSource === "flag" ? plan.sender : undefined);
+	/** a deploy's version set in the page (undefined: back to the plan file's) */
+	const setVersion = (key: string, version: number | undefined) => {
+		const versions = { ...state?.versions };
+		if (version === undefined) delete versions[key];
+		else versions[key] = version;
+		void simulate({ from: fromFor(), values: promptValues(), versions });
+	};
 	// values left at the prompt's default aren't sent, so the plan says "default"
 	const promptValues = () =>
 		Object.fromEntries(
@@ -378,6 +411,7 @@ export function PlanView() {
 									plan={plan}
 									highlight={picked === u.key ? "picked" : showGraph && hovered === u.key ? "hovered" : undefined}
 									onHover={showGraph ? setHovered : undefined}
+									onVersion={live || running || simulating ? undefined : setVersion}
 								/>
 							))}
 						</div>
@@ -661,13 +695,15 @@ function nodeInfo(u: PlanUnit, live: PlanUnit | undefined, run: RunState | null,
 	};
 }
 
-function UnitRow({ u, live, run, plan, highlight, onHover }: {
+function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 	u: PlanUnit;
 	live?: PlanUnit;
 	run: RunState | null;
 	plan: Plan;
 	highlight?: "hovered" | "picked";
 	onHover?(key: string | undefined): void;
+	/** set (or with undefined, reset) a deploy's version from the page; absent during a run */
+	onVersion?(key: string, version: number | undefined): void;
 }) {
 	const { session, price } = useApp();
 	const shown = run && live && live.status !== "not run" ? live : u;
@@ -686,6 +722,12 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 			<span>
 				<span className="font-medium">{shown.label}</span> <Ver n={shown.version ?? "?"} />
 				{shown.contract && shown.contract !== shown.label && <span className="text-muted-foreground"> · {shown.contract}</span>}
+				{u.versionSet && (
+					<span className="text-xs text-muted-foreground">
+						{" · "}version set here
+						{onVersion && <> · <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => onVersion(u.key, undefined)}>use the plan's</button></>}
+					</span>
+				)}
 			</span>
 		) : null;
 	} else if (shown.kind === "at") {
@@ -737,23 +779,22 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
 					</div>
 				)}
-				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && (
-					<div className="flex min-w-0 items-center gap-1">
-						<span className="min-w-0 truncate font-mono" title={JSON.stringify(shown.args, null, 1)}><Args args={shown.args} /></span>
-						<CopyButton text={JSON.stringify(shown.args)} />
+				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} />}
+				{onVersion && !run && u.status === "reused" && u.nextVersion && (
+					<div className="text-muted-foreground">
+						Recorded with the same code and arguments, so it's reused.{" "}
+						<button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => onVersion(u.key, u.nextVersion)}>Deploy v{u.nextVersion} instead</button>
 					</div>
 				)}
 				{shown.kind === "call" && shown.steps.map((s, i) => (
-					<div key={i} className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
-						<span className="flex min-w-0 items-center gap-1">
-							<span className="min-w-0 truncate font-mono text-foreground" title={JSON.stringify(s.args)}>
-								↳ {s.label ?? s.contract}.{s.fn?.split("(")[0]}<Args args={s.args ?? []} />
-							</span>
-							{(s.args ?? []).length > 0 && <CopyButton text={JSON.stringify(s.args)} />}
-						</span>
-						{s.replayed ? <span>sent earlier</span> : s.batched ? <span>in the batch</span> : spend(s)}
-						{s.value && s.value !== "0" && <span>value <span className="text-mint">{fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span></span>}
-						{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
+					<div key={i} className="grid min-w-0 gap-0.5">
+						<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
+							<span className="min-w-0 truncate font-mono text-foreground">↳ {s.label ?? s.contract}.{s.fn?.split("(")[0]}</span>
+							{s.replayed ? <span>sent earlier</span> : s.batched ? <span>in the batch</span> : spend(s)}
+							{s.value && s.value !== "0" && <span>value <span className="text-mint">{fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span></span>}
+							{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
+						</div>
+						{s.args && s.args.length > 0 && <div className="pl-4"><ArgsTable params={s.params} args={s.args} /></div>}
 					</div>
 				))}
 				{u.deps.length > 0 && (
@@ -766,6 +807,12 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 					<div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive">
 						{failed.message}
 						{failed.at && <div className="mt-1 font-mono text-xs opacity-80">at {failed.at}</div>}
+						{onVersion && !run && u.conflict && u.nextVersion && (
+							<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal">
+								<Button size="xs" variant="outline" className="text-foreground" onClick={() => onVersion(u.key, u.nextVersion)}>Deploy as v{u.nextVersion}</Button>
+								<span className="text-xs text-muted-foreground">for this review, or set the version in the plan file to keep it</span>
+							</div>
+						)}
 					</div>
 				)}
 			</div>

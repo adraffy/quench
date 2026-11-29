@@ -173,6 +173,8 @@ export type PrepareResult = {
 
 // script mode: same shapes as src/script/engine.ts (JSON)
 
+export type Param = { name: string; type: string };
+
 export type PlanStep = {
 	kind: "deploy" | "call";
 	contract?: string;
@@ -180,6 +182,8 @@ export type PlanStep = {
 	address: Address;
 	fn?: string;
 	args?: unknown[];
+	/** the args' names and types */
+	params?: Param[];
 	value?: string;
 	gas: string;
 	tx: { to: Address | null; data: Hex; value: string };
@@ -204,6 +208,14 @@ export type PlanUnit = {
 	address?: Address;
 	method?: "create2" | "create";
 	args?: unknown[];
+	/** deploy: the constructor's parameter names and types */
+	params?: Param[];
+	/** deploy: one past the label's highest recorded version */
+	nextVersion?: number;
+	/** deploy: the version was set in the page */
+	versionSet?: boolean;
+	/** deploy: this version is recorded with other code or args */
+	conflict?: boolean;
 	value?: unknown;
 	source?: "set" | "default";
 	steps: PlanStep[];
@@ -232,7 +244,7 @@ export type Plan = {
 	current?: { n: number; key: string; phase: "running" | "signing" | "confirming"; hash?: Hex };
 };
 
-export type PlanState = { script: string; plan: Plan | null; values: Record<string, unknown>; simulating: boolean; loadError: string | null; stale: boolean };
+export type PlanState = { script: string; plan: Plan | null; values: Record<string, unknown>; versions: Record<string, number>; simulating: boolean; loadError: string | null; stale: boolean };
 
 export type SignRequest = {
 	id: string;

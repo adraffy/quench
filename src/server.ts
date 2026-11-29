@@ -279,6 +279,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			name: relative(ctx.project.root, opts.script.path) || opts.script.path,
 			plan: opts.script.plan,
 			values: opts.script.values ?? {},
+			/** deploy versions set in the page, by unit key */
+			versions: {} as Record<string, number>,
 			loadError: undefined as string | undefined,
 			/** the build (outWatch.rev) the plan was simulated with */
 			builtRev: 0,
@@ -297,7 +299,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			ctx.store.reload();
 			s.builtRev = outWatch.rev;
 			try {
-				s.plan = await simulate(ctx, s.path, { from, values: s.values });
+				s.plan = await simulate(ctx, s.path, { from, values: s.values, versions: s.versions });
 				s.loadError = undefined;
 			} catch (err) {
 				s.loadError = (err as Error).message;
@@ -311,6 +313,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		script: script!.name,
 		plan: script!.plan ?? null,
 		values: script!.values,
+		versions: script!.versions,
 		simulating: simulations > 0,
 		loadError: script!.loadError ?? null,
 		// simulated with artifacts that were rebuilt since
@@ -627,6 +630,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		const r = execute(ctx, path, {
 			expected,
 			values,
+			versions: script!.versions,
 			batch: state.batch?.status === "done" ? state.batch.id : undefined,
 			submit: (signReq) =>
 				new Promise<Hex>((resolve, reject) => {
@@ -660,11 +664,16 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		const s = script!;
 		if (method === "GET" && path === "/api/plan") return json(planView());
 		if (method === "POST" && path === "/api/plan/simulate") {
-			const body = await readBody<{ from?: string; values?: Record<string, unknown> }>(req);
+			const body = await readBody<{ from?: string; values?: Record<string, unknown>; versions?: Record<string, unknown> }>(req);
 			if (!body) return fail(400, "invalid JSON");
 			if (body.from !== undefined && !isAddress(body.from)) return fail(400, "invalid from");
 			if (liveRun?.status === "running") return fail(409, "a run is in progress");
 			if (body.values && typeof body.values === "object") s.values = body.values;
+			if (body.versions && typeof body.versions === "object") {
+				const bad = Object.entries(body.versions).find(([, v]) => !Number.isSafeInteger(v) || (v as number) < 1);
+				if (bad) return fail(400, `invalid version for ${bad[0]}`);
+				s.versions = body.versions as Record<string, number>;
+			}
 			await resimulate(body.from as Address | undefined);
 			return json(planView());
 		}
