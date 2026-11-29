@@ -126,3 +126,42 @@ export async function resolveValue(param: AbiParameter, value: unknown, path: st
 	if (r.address) return r.address;
 	throw new ValueError(path, r.error ? `${value}: ${r.error}` : `${r.name} has no address${r.via ? ` (looked up on ${r.via})` : ""}`);
 }
+
+export type PrimaryName = { address: Address; name: string | null; via: string; error?: string };
+
+const namers = new WeakMap<Context, (address: Address) => Promise<PrimaryName>>();
+const NAME_TTL = 5 * 60_000;
+
+/**
+ * An address's primary ENS name for this chain (reverse resolution, checked forward by the
+ * Universal Resolver), looked up where forward names are: Ethereum, or Sepolia for Sepolia.
+ * Off Ethereum: the name set for that chain (ENSIP-19), else the default one.
+ */
+export function ensNamer(ctx: Context): (address: Address) => Promise<PrimaryName> {
+	let n = namers.get(ctx);
+	if (n) return n;
+	const cache = new Map<string, { at: number; result: Promise<PrimaryName> }>();
+	let where: Lookup | undefined;
+	n = (input) => {
+		const address = getAddress(input);
+		const hit = cache.get(address);
+		if (hit && Date.now() - hit.at < NAME_TTL) return hit.result;
+		const result = (async (): Promise<PrimaryName> => {
+			try {
+				where ??= lookup(ctx);
+				for (const coinType of where.coinTypes) {
+					const name = await where.client.getEnsName({ address, coinType });
+					if (name) return { address, name, via: where.via };
+				}
+				return { address, name: null, via: where.via };
+			} catch (err) {
+				cache.delete(address);
+				return { address, name: null, via: where?.via ?? "", error: shortMessage(err) };
+			}
+		})();
+		cache.set(address, { at: Date.now(), result });
+		return result;
+	};
+	namers.set(ctx, n);
+	return n;
+}

@@ -5,6 +5,7 @@ import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
 import { useApp } from "../context.ts";
 import { QuenchIcon } from "./QuenchIcon.tsx";
 import { AboutButton } from "./AboutDialog.tsx";
+import { usePrimaryName } from "../lib/ens.ts";
 import { shortAddr } from "../lib/format.ts";
 import { setTheme, useTheme } from "../lib/theme.ts";
 import { cn } from "../lib/utils.ts";
@@ -107,13 +108,18 @@ function ChainBanner() {
 export function WalletMenu({ big = false }: { big?: boolean }) {
 	const w = useWallet();
 	const dev = w.current?.dev;
+	const name = usePrimaryName(w.account);
 	const onError = (e: unknown) => !isUserRejection(e) && alert((e as Error).message);
 
 	if (w.account && dev) {
 		return (
 			<div className="flex items-center gap-2">
 				<Select value={w.account} onValueChange={(a) => dev.select(a as Address)}>
-					<SelectTrigger size="sm" className="font-mono text-xs"><SelectValue /></SelectTrigger>
+					<SelectTrigger size="sm" className="font-mono text-xs" title={w.account}>
+						<SelectValue>
+							#{dev.accounts.indexOf(w.account)} {name ? <span className="max-w-40 truncate font-sans font-medium">{name}</span> : shortAddr(w.account)}
+						</SelectValue>
+					</SelectTrigger>
 					<SelectContent>
 						{dev.accounts.map((a, i) => (
 							<SelectItem key={a} value={a} className="font-mono text-xs">#{i} {shortAddr(a)}</SelectItem>
@@ -128,14 +134,15 @@ export function WalletMenu({ big = false }: { big?: boolean }) {
 		return (
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button variant="outline" size="sm" className="font-mono text-xs">
+					<Button variant="outline" size="sm" className="font-mono text-xs" title={w.account}>
 						{w.current?.info.icon ? <img src={w.current.info.icon} alt="" className="size-4 rounded-sm" /> : <Wallet />}
-						{shortAddr(w.account)}
+						{name ? <span className="max-w-40 truncate font-sans font-medium">{name}</span> : shortAddr(w.account)}
 						{w.smartAccount && <Badge variant="secondary" className="font-sans">smart account</Badge>}
 						<ChevronDown className="opacity-60" />
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
+					{name && <DropdownMenuLabel className="pb-0 text-sm">{name}</DropdownMenuLabel>}
 					<DropdownMenuLabel className="font-mono text-xs">{w.account}</DropdownMenuLabel>
 					<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">via {w.current?.info.name}</DropdownMenuLabel>
 					<DropdownMenuSeparator />

@@ -145,10 +145,10 @@ Try it with `bun run try test/example/deploy/example.ts --anvil` from a checkout
 
 ## ENS names
 
-Type an ENS name where an address goes, and quench shows the address it resolves to under the field. Names are resolved by quench when it prepares the transaction, and records keep the address, not the name.
+Type an ENS name where an address goes, and quench shows the address it resolves to under the field. Names are resolved by quench when it prepares the transaction, and records keep the address, not the name. The other way round, the connected wallet shows its primary name (in the header and as a plan's sender) when it has one.
 
 - Names are looked up on Ethereum (on Sepolia when you deploy to Sepolia), using the RPC quench would use for that chain (`foundry.toml`, `quench rpc`, or the public one).
-- On Ethereum, Sepolia and anvil, a name means its ETH address. On another chain, quench asks for the name's address on that chain ([ENSIP-11](https://docs.ens.domains/ensip/11)) and falls back to its default EVM address ([ENSIP-19](https://docs.ens.domains/ensip/19)).
+- On Ethereum, Sepolia and anvil, a name means its ETH address, and a primary name is the one set for Ethereum. On another chain, quench asks for the name's address on that chain ([ENSIP-11](https://docs.ens.domains/ensip/11)) and falls back to its default EVM address ([ENSIP-19](https://docs.ens.domains/ensip/19)).
 - A name with no address is an error on its field.
 
 ## Deployments

@@ -83,3 +83,22 @@ describe("ensHome", () => {
 		expect(ensHome(ctx(foundry, { anvil }))).toEqual({ home: mainnet, coinTypes: [60n] });
 	});
 });
+
+describe("primary names", () => {
+	test("the endpoint rejects a bad address", async () => {
+		const { startAnvil, tempProject } = await import("./helpers.ts");
+		const { startApp } = await import("../src/app.ts");
+		const anvil = await startAnvil();
+		const project = tempProject();
+		const app = await startApp({ cwd: project.dir, rpc: anvil.url, port: 0, quiet: true });
+		try {
+			const res = await fetch(`http://127.0.0.1:${app.server.port}/api/ens/name?address=nope`, { headers: { authorization: `Bearer ${app.server.token}` } });
+			expect(res.status).toBe(400);
+		} finally {
+			await app.server.stop();
+			app.ctx.cleanup();
+			anvil.stop();
+			project.cleanup();
+		}
+	}, 60_000);
+});

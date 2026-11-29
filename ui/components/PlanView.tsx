@@ -8,6 +8,7 @@ import type { Address } from "viem";
 import type { Param as ArgParam, Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
 import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
+import { usePrimaryName } from "../lib/ens.ts";
 import { fmtFee, fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
@@ -513,9 +514,11 @@ function Summary({ plan, run }: { plan: Plan; run: RunState | null }) {
 	const txs = txCount(plan);
 	const earlier = replayedCount(plan);
 	const mine = w.account && w.account === plan.sender;
+	const name = usePrimaryName(plan.sender);
 	return (
 		<div className="grid gap-1.5">
 			<Row label="Sender">
+				{name && <span className="mr-1.5 font-medium">{name}</span>}
 				<Hex value={plan.sender} short className="max-w-full" />
 				<span className="text-xs text-muted-foreground">{mine ? "your wallet" : SENDER_NOTE[plan.senderSource]}</span>
 			</Row>

@@ -135,6 +135,9 @@ export type OutStatus = { rev: number; changed: string[]; at: number | null; reb
 
 export type Ping = { ok: true; started: number; out: OutStatus };
 
+/** GET /api/ens/name?address= (src/ens.ts): the primary name */
+export type PrimaryName = { address: Address; name: string | null; via: string; error?: string };
+
 /** GET /api/ens?name= (src/ens.ts) */
 export type EnsResult = { name: string; address: Address | null; via: string; error?: string };
 

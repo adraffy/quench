@@ -96,6 +96,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/deployments` | all records on this chain |
 | `GET /api/candidates?type=IA` | deployments whose ABI implements `IA` (see below) |
 | `GET /api/ens?name=x.eth` | the name's address for this chain (`{name, address, via, error?}`), cached for a minute |
+| `GET /api/ens/name?address=` | the address's primary name (reverse resolution, verified forward; the chain's ENSIP-19 name, else the default), cached five minutes |
 | `GET /api/code?address=` | whether an account has code (smart account → no CREATE) |
 | `POST /api/prepare` | `{ contract, args, value, label, version, method, salt?, from }` → `{ prepareId, tx, predictedAddress, initcode, argsEncoded, gas, fees, cost, warnings[], errors[] }` |
 | `POST /api/submitted` | `{ prepareId, txHash, background?, verify? }` → tracks it as pending, waits for the receipt, checks, writes the record |

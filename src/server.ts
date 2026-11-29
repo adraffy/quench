@@ -9,7 +9,7 @@ import { CREATE2_FACTORY, redact } from "./chain.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
-import { ensResolver } from "./ens.ts";
+import { ensNamer, ensResolver } from "./ens.ts";
 import { QuenchError } from "./errors.ts";
 import { OutWatch } from "./outwatch.ts";
 import { priced, usdPrice } from "./price.ts";
@@ -549,6 +549,11 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			}
 			// a plan simulated before this can't run (/api/run checks); the page simulates again
 			return json(outWatch.status());
+		}
+		if (method === "GET" && path === "/api/ens/name") {
+			const address = new URL(req.url).searchParams.get("address");
+			if (!address || !isAddress(address)) return fail(400, "missing or invalid ?address=");
+			return json(await ensNamer(ctx)(address));
 		}
 		if (method === "GET" && path === "/api/ens") {
 			const name = new URL(req.url).searchParams.get("name");
