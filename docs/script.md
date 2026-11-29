@@ -12,7 +12,7 @@ quench deploy/ens.ts              # simulate, open the browser: review the plan,
 
 1. **Build + typegen.** `forge build`, then `.quench/` gets fresh types for this project's contracts and recorded labels.
 2. **Precheck.** Run the plan against a **simulation** (an anvil fork of the target chain). Version errors, reverts and exceptions are printed and quench exits non-zero; the browser never opens.
-3. **Review.** The page shows the plan: each unit, decoded args, dependencies (`← token, wallet`), addresses, gas, cost. Prompts are a form. When a wallet connects, or a prompt changes, the plan is re-simulated.
+3. **Review.** The page shows the plan: each unit, decoded args, dependencies (`uses token, wallet`), addresses, gas, cost. Prompts are a form. When a wallet connects, or a prompt changes, the plan is re-simulated.
 4. **Execute.** One click. The plan runs again for real; each transaction waits for the wallet to sign it, then for its receipt. Deployments are recorded as they confirm.
 5. **Verify** what was ticked.
 6. **Resume** if the run stopped part-way: what it sent isn't sent again.
@@ -36,7 +36,7 @@ A plan is a chain of named **units**, run in order: `prompt`, `deploy`, `use`, `
 Why units instead of a free-form `async` script:
 
 - **The structure is known before running**: names, kinds, contracts. The page can show every unit immediately; units after a failure show as "not run".
-- **Exact dependencies**: each function gets a tracked object; whatever it reads becomes an edge (`← token, wallet`). Using a later or unknown unit is an error.
+- **Exact dependencies**: each function gets a tracked object; whatever it reads becomes an edge (shown as `uses token, wallet`). Using a later or unknown unit is an error.
 - **Prompts are inputs**, not pauses: rendered as a form, given with `--set`; changing one re-simulates.
 - **Resumable**: every transaction belongs to a named unit, so a journal can say which ones an interrupted run already sent.
 - **Typed by the chain**: each call to `.deploy(…)` etc. returns `Plan<Env & { key: Value }>`, so a unit's function is typed with exactly the units before it. (An object literal can't do this: TypeScript can't infer properties that reference each other.)

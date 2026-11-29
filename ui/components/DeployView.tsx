@@ -395,7 +395,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				</>
 			)}
 			{p.label && p.version !== undefined && <Row label="Record">{p.label} <Ver n={p.version} /></Row>}
-			{p.gas && <Row label="Gas">{BigInt(p.gas).toLocaleString("en-US")}</Row>}
+			{p.gas && <Row label="Gas"><span className="text-gas">{BigInt(p.gas).toLocaleString("en-US")}</span></Row>}
 			{f && (
 				<Row label="Fee">
 					<WithMax value={f.baseFeePerGas ? fmtGwei(BigInt(f.baseFeePerGas) + BigInt(f.maxPriorityFeePerGas ?? 0)) : fmtGwei(f.maxFeePerGas)} max={fmtGwei(f.maxFeePerGas)} unit=" gwei" approx={false} />
@@ -408,11 +408,11 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			)}
 			{p.cost && usd !== undefined && (
 				<Row label="USD">
-					<WithMax value={fmtUsd(p.cost.likely, usd)} max={fmtUsd(p.cost.max, usd)} className="font-semibold text-mint" />
+					<WithMax value={fmtUsd(p.cost.likely, usd)} max={fmtUsd(p.cost.max, usd)} className="font-semibold text-usd" />
 				</Row>
 			)}
 			{p.tx && BigInt(p.tx.value) > 0n && (
-				<Row label="Value">{fmtNative(p.tx.value, sym)}{usd !== undefined && <span className="text-muted-foreground"> · {fmtUsd(p.tx.value, usd)}</span>}</Row>
+				<Row label="Value"><span className="text-mint">{fmtNative(p.tx.value, sym)}</span>{usd !== undefined && <span className="text-muted-foreground"> · <span className="text-usd">{fmtUsd(p.tx.value, usd)}</span></span>}</Row>
 			)}
 			{p.tx && (
 				<Row label="Calldata">

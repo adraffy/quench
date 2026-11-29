@@ -155,7 +155,7 @@ quench deploy/example.ts --json                 # the plan as JSON (CI)
 quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender
 ```
 
-quench first simulates the plan on an anvil fork of the target chain, so nothing is sent. The output lists every unit with what it did (deploy, reuse, transactions, values), its address, gas and cost, and the units it used (`← token, wallet`). Errors (a version mismatch, a revert, a bad argument, an exception, a unit that uses a later one) stop with the unit and line; the units after it show as "not run", and quench exits without opening the browser.
+quench first simulates the plan on an anvil fork of the target chain, so nothing is sent. The output lists every unit with what it did (deploy, reuse, transactions, values), its address, gas and cost, and the units it used (`uses token, wallet`). Errors (a version mismatch, a revert, a bad argument, an exception, a unit that uses a later one) stop with the unit and line; the units after it show as "not run", and quench exits without opening the browser.
 
 Without `--dry`, the page then shows the plan, with a graph of which units feed which (hover a unit to see its inputs and the units that use it; click it to jump to its row). Prompts are a form there; changing one, or connecting a wallet, simulates the plan again (as that wallet). **Execute** runs it for real: each transaction is sent to your wallet to sign, in order, and deployments are recorded as they confirm. Before signing anything, quench checks that the transaction is the one in the plan you reviewed, and stops if it isn't.
 

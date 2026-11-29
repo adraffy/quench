@@ -27,6 +27,10 @@
 	--warning: oklch(0.6 0.13 75);
 	--mint: oklch(0.5 0.11 168);
 	--version: oklch(0.52 0.2 295);
+	/* gas amounts; USD amounts (ether amounts are mint); argument values */
+	--gas: oklch(0.58 0.14 48);
+	--usd: oklch(0.44 0.12 150);
+	--value: oklch(0.5 0.1 230);
 }
 
 .dark {
@@ -52,6 +56,9 @@
 	--warning: oklch(0.82 0.14 85);
 	--mint: oklch(0.86 0.13 168);
 	--version: oklch(0.78 0.14 295);
+	--gas: oklch(0.78 0.12 55);
+	--usd: oklch(0.74 0.14 150);
+	--value: oklch(0.8 0.09 230);
 }
 
 @theme inline {
@@ -81,6 +88,9 @@
 	--color-warning: var(--warning);
 	--color-mint: var(--mint);
 	--color-version: var(--version);
+	--color-gas: var(--gas);
+	--color-usd: var(--usd);
+	--color-value: var(--value);
 	--font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 

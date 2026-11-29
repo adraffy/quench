@@ -171,7 +171,7 @@ So deploying a new version is a one-character edit (`version: 2`), and nothing i
 ### Flow
 
 1. **Precheck.** Simulate on an anvil fork as `--from` (else the last deployer, else a placeholder). Errors are printed and quench exits non-zero; the browser never opens. `--dry` is this step plus printing the plan (`--json` for JSON).
-2. **Review** in the browser: units, decoded args, dependencies (`← token, wallet`), addresses, gas, cost. Prompts are a form; changing one, or connecting a wallet, re-simulates (as that wallet).
+2. **Review** in the browser: units, decoded args, dependencies (`uses token, wallet`), addresses, gas, cost. Prompts are a form; changing one, or connecting a wallet, re-simulates (as that wallet).
 3. **Execute.** The plan runs again for real; each transaction waits for the wallet, then its receipt. Each one is compared with the reviewed simulation before it's signed; a difference stops the run. With an EIP-5792 wallet, all of them can go as one batch instead.
 4. **Resume** after a failure, Stop, or quench exiting: transactions already sent are replayed from the journal, not sent again.
 5. **Verify** deployments that were ticked.

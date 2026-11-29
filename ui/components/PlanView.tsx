@@ -49,6 +49,19 @@ function fmtValue(v: unknown) {
 	return typeof v === "string" ? v : JSON.stringify(v);
 }
 
+const isAddr = (a: unknown): a is string => typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a);
+
+/** "(a, b, c)": values in the value color, addresses shortened. */
+function Args({ args }: { args: readonly unknown[] }) {
+	return (
+		<>
+			<span className="text-muted-foreground">(</span>
+			<span className="text-value">{args.map((a) => (isAddr(a) ? shortAddr(a) : fmtValue(a))).join(", ")}</span>
+			<span className="text-muted-foreground">)</span>
+		</>
+	);
+}
+
 export function PlanView() {
 	const app = useApp();
 	const { session } = app;
@@ -450,10 +463,10 @@ function Summary({ plan, run }: { plan: Plan; run: RunState | null }) {
 			</Row>
 			{!run && txs > 0 && (
 				<>
-					<Row label="Gas">{BigInt(plan.gas).toLocaleString("en-US")}</Row>
+					<Row label="Gas"><span className="text-gas">{BigInt(plan.gas).toLocaleString("en-US")}</span></Row>
 					{plan.cost && <Row label="Ether"><span className="font-semibold text-mint">~{fmtUnits(BigInt(plan.cost), 18)}</span></Row>}
-					{plan.cost && usd !== undefined && <Row label="USD"><span className="font-semibold text-mint">~{fmtUsd(plan.cost, usd)}</span></Row>}
-					{plan.cost && sym !== "ETH" && <Row label="Cost">{fmtNative(plan.cost, sym)}</Row>}
+					{plan.cost && usd !== undefined && <Row label="USD"><span className="font-semibold text-usd">~{fmtUsd(plan.cost, usd)}</span></Row>}
+					{plan.cost && sym !== "ETH" && <Row label="Cost"><span className="text-mint">{fmtNative(plan.cost, sym)}</span></Row>}
 				</>
 			)}
 		</div>
@@ -627,7 +640,7 @@ function nodeInfo(u: PlanUnit, live: PlanUnit | undefined, run: RunState | null,
 		shown.kind === "deploy" || shown.kind === "use" ? (shown.label ? <>{shown.label} <Ver n={shown.version ?? "?"} /></> : null)
 		: shown.kind === "at" ? shown.contract
 		: shown.kind === "call" ? (calls.length ? calls.join(", ") : <span className="text-muted-foreground">no transactions</span>)
-		: value ? <span className="font-mono">{value}</span> : null;
+		: value ? <span className="font-mono text-value">{value}</span> : null;
 	const failed = (run ? run.plan.error : plan.error)?.n === u.n;
 	const reads = u.deps.length ? `reads ${u.deps.join(", ")}` : "reads nothing";
 	return {
@@ -668,8 +681,15 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 		what = <span className="font-medium">{shown.contract}</span>;
 	} else if (shown.kind === "prompt" || shown.kind === "compute") {
 		const v = fmtValue(shown.value);
-		what = v ? <span className="block truncate font-mono text-xs" title={v}>{v}</span> : null;
+		what = v ? <span className="block truncate font-mono text-xs text-value" title={v}>{v}</span> : null;
 	}
+	const spend = (gas: string | undefined) => (
+		<span>
+			<span className="text-gas">{fmtGas(gas)} gas</span>
+			{!run && cost(gas) && <> · <span className="text-mint">~{cost(gas)}</span></>}
+			{!run && cost(gas) && usd !== undefined && plan.gasPrice && <> · <span className="text-usd">~{fmtUsd(BigInt(gas!) * BigInt(plan.gasPrice), usd)}</span></>}
+		</span>
+	);
 
 	return (
 		<div
@@ -699,30 +719,34 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 						<Hex value={shown.address} short className="sm:hidden" />
 						<Hex value={shown.address} nowrap className="hidden sm:inline-flex" />
 						{single?.batched && <span>in the batch</span>}
-						{single && !single.replayed && !single.batched && (
-							<span>
-								{fmtGas(single.gas)} gas{!run && cost(single.gas) && <> · ~{cost(single.gas)}{usd !== undefined && plan.gasPrice ? ` · ~${fmtUsd(BigInt(single.gas) * BigInt(plan.gasPrice), usd)}` : ""}</>}
-							</span>
-						)}
+						{single && !single.replayed && !single.batched && spend(single.gas)}
 						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
 					</div>
 				)}
 				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && (
-					<div className="truncate font-mono text-muted-foreground" title={JSON.stringify(shown.args, null, 1)}>
-						({shown.args.map((a) => (typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) ? shortAddr(a) : fmtValue(a))).join(", ")})
+					<div className="flex min-w-0 items-center gap-1">
+						<span className="min-w-0 truncate font-mono" title={JSON.stringify(shown.args, null, 1)}><Args args={shown.args} /></span>
+						<CopyButton text={JSON.stringify(shown.args)} />
 					</div>
 				)}
 				{shown.kind === "call" && shown.steps.map((s, i) => (
 					<div key={i} className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
-						<span className="min-w-0 truncate font-mono text-foreground" title={JSON.stringify(s.args)}>
-							↳ {s.label ?? s.contract}.{s.fn?.split("(")[0]}({(s.args ?? []).map((a) => (typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) ? shortAddr(a) : fmtValue(a))).join(", ")})
+						<span className="flex min-w-0 items-center gap-1">
+							<span className="min-w-0 truncate font-mono text-foreground" title={JSON.stringify(s.args)}>
+								↳ {s.label ?? s.contract}.{s.fn?.split("(")[0]}<Args args={s.args ?? []} />
+							</span>
+							{(s.args ?? []).length > 0 && <CopyButton text={JSON.stringify(s.args)} />}
 						</span>
-						{s.replayed ? <span>sent earlier</span> : s.batched ? <span>in the batch</span> : <span>{fmtGas(s.gas)} gas{!run && cost(s.gas) ? ` · ~${cost(s.gas)}` : ""}</span>}
-						{s.value && s.value !== "0" && <span>value {fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span>}
+						{s.replayed ? <span>sent earlier</span> : s.batched ? <span>in the batch</span> : spend(s.gas)}
+						{s.value && s.value !== "0" && <span>value <span className="text-mint">{fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span></span>}
 						{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
 					</div>
 				))}
-				{u.deps.length > 0 && <div className="text-muted-foreground">← {u.deps.join(", ")}</div>}
+				{u.deps.length > 0 && (
+					<div className="text-muted-foreground" title="what this unit's function reads: earlier units, and the wallet or chain">
+						uses <span className="font-mono text-foreground/80">{u.deps.join(", ")}</span>
+					</div>
+				)}
 				{shown.logs.map((l, i) => <div key={i} className="font-mono"><span className="text-version">›</span> {l}</div>)}
 				{failed && (
 					<div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive">
