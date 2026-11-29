@@ -69,7 +69,7 @@ Default: **CREATE2 via the deterministic deployer** (`0x4e59b44847b379578588920c
 - Addresses are known before signing, so whole sequences can be planned.
 - **Default salt = `keccak256(abi.encode(label, version))`**, so the same version of the same code and args lands at the same address on every chain. Overridable with `salt`.
 - If there's no record but the predicted address already has code (record lost, or deployed by someone else), quench stops with an error: use a different `salt` or version, or `at()` to use the existing contract. Adopting such contracts into the store may come later.
-- Caveat: `msg.sender` in the constructor is the factory.
+- Caveat: `msg.sender` in the constructor is the factory. quench warns before signing when a constructor would make the factory the `owner()` or `DEFAULT_ADMIN_ROLE` holder.
 
 Per-deploy option for plain **CREATE** (EOA wallets only; address predicted from nonce).
 

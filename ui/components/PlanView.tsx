@@ -444,7 +444,22 @@ export function PlanView() {
 									{tooBig && <p className="pl-6 text-xs text-muted-foreground">Too big to batch: your wallet sends a batch as a single transaction, which would need {tooBig}. The transactions are sent one by one.</p>}
 								</div>
 							)}
-							{!live && plan.resumed && !plan.error && (
+							{!live && plan.units.some((u) => u.warnings?.length) && (
+							<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+								<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+								<span>
+									Check the warning{plan.units.filter((u) => u.warnings?.length).length === 1 ? "" : "s"} on{" "}
+									{plan.units.filter((u) => u.warnings?.length).map((u, i) => (
+										<Fragment key={u.key}>
+											{i > 0 && ", "}
+											<button type="button" className="font-mono underline underline-offset-2" onClick={() => document.getElementById(`unit-${u.key}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>{u.key}</button>
+										</Fragment>
+									))}{" "}
+									before executing.
+								</span>
+							</p>
+						)}
+						{!live && plan.resumed && !plan.error && (
 								<p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
 									A run started {new Date(plan.resumed.startedAt).toLocaleString()} didn't finish. The {plan.resumed.steps} transaction{plan.resumed.steps === 1 ? " it" : "s it"} sent {plan.resumed.steps === 1 ? "isn't" : "aren't"} sent again.
 								</p>
@@ -815,6 +830,9 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 					</div>
 				)}
 				{shown.logs.map((l, i) => <div key={i} className="font-mono"><span className="text-version">›</span> {l}</div>)}
+				{!run && u.warnings?.map((w, i) => (
+					<div key={i} className="mt-1 flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {w}</div>
+				))}
 				{failed && (
 					<div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive">
 						{failed.message}

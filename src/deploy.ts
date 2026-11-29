@@ -21,6 +21,7 @@ import type { DeploymentRecord, StoredDeployment } from "./store.ts";
 import { Store } from "./store.ts";
 import { ensResolver, resolveNames } from "./ens.ts";
 import { l1Fee } from "./l1fee.ts";
+import { factoryOwnership } from "./owner.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
 
 export type Method = "create2" | "create";
@@ -71,6 +72,8 @@ export type PrepareResult = {
 	/** rollups: the L1 data fee, in wei of the gas token */
 	l1Fee?: { wei: bigint; inGas: boolean };
 	warnings: string[];
+	/** CREATE2: what the constructor would hand to the factory (also in `warnings`) */
+	ownership?: string[];
 	errors: { path?: string; message: string }[];
 };
 
@@ -254,6 +257,11 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	let fees: PrepareResult["fees"];
 	let cost: PrepareResult["cost"];
 	let l1Cost: PrepareResult["l1Fee"];
+	let ownership: string[] | undefined;
+	if (!errors.length && method === "create2") {
+		ownership = await factoryOwnership(client, contract.abi, tx, from);
+		warnings.push(...ownership);
+	}
 	if (!errors.length) {
 		try {
 			gas = await client.estimateGas(call);
@@ -284,7 +292,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		}
 	}
 
-	const base = { label, version, method, salt, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost };
+	const base = { label, version, method, salt, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost, ownership };
 	if (errors.length) return done(base);
 
 	const prepared: Prepared = {

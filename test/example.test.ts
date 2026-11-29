@@ -51,9 +51,17 @@ test("every example contract is deployable", async () => {
 		"src/Registry.sol:Registry",
 		"src/Splitter.sol:Splitter",
 		"src/Token.sol:Token",
+		"src/Treasury.sol:Treasury",
 		"src/Vault.sol:Vault",
 		"src/legacy/Counter.sol:Counter",
 	]);
+});
+
+test("Treasury: owner = msg.sender is flagged with CREATE2, not with CREATE", async () => {
+	const create2 = await api("/api/prepare", { contract: "Treasury", args: [], from });
+	expect(create2.data.warnings.join()).toContain("owner() would be the CREATE2 factory");
+	const create = await api("/api/prepare", { contract: "Treasury", args: [], from, method: "create" });
+	expect(create.data.warnings.join()).not.toContain("CREATE2 factory");
 });
 
 test("Counter: two contracts in one file, and the same name in another folder", async () => {

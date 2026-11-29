@@ -91,6 +91,7 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 		}
 		if (u.deps.length) out.push(c.gray(`       uses ${u.deps.join(", ")}`));
 		for (const l of u.logs) out.push(`       ${c.magenta("›")} ${l}`);
+		for (const w of u.warnings ?? []) out.push(`       ${c.yellow(`⚠ ${w}`)}`);
 	}
 
 	if (plan.error) {

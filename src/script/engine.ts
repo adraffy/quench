@@ -156,6 +156,8 @@ export type UnitPlan = {
 	versionSet?: boolean;
 	/** deploy: this version is recorded with other code or args */
 	conflict?: boolean;
+	/** things to know before sending, e.g. the CREATE2 factory would own the contract */
+	warnings?: string[];
 	/** the unit's value, JSON-safe (handles as addresses) */
 	value?: unknown;
 	/** prompt: where the value came from */
@@ -771,6 +773,7 @@ class Runner {
 			const why = result.errors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; ");
 			throw new ScriptError(`${label} v${version}: ${why}`);
 		}
+		if (result.ownership?.length) up.warnings = result.ownership;
 		const tx = { to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value.toString() };
 		const r = await this.sendStep(up, { ...base, address: prepared.predicted, tx }, {
 			abi: c.abi,

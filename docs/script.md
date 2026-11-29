@@ -94,7 +94,7 @@ One `Runner`, run against a **backend**:
 | records | a temp store layered over the real one (later `use()`s see them) | written to `deployments/` as each confirms |
 | reads | the fork | the real chain |
 
-- **Units and steps.** Each unit records its status (deployed / reused / done / skipped / failed / not run), the keys it read, its value, logs, and its transactions (steps: target, calldata, value, gas, decoded args with their ABI names and types). A deploy unit also records `nextVersion` and, when its version is recorded with other code or args, `conflict`.
+- **Units and steps.** Each unit records its status (deployed / reused / done / skipped / failed / not run), the keys it read, its value, logs, and its transactions (steps: target, calldata, value, gas, decoded args with their ABI names and types). A deploy unit also records `nextVersion`, `conflict` when its version is recorded with other code or args, and `warnings` (the CREATE2 ownership check, as in the picker; the summary points to them before Execute, and `--dry` prints them).
 - **Version resolution** for `deploy` exactly as in [plan.md](plan.md): no record → deploy; same code + args → reuse; different → error with the diff; must increase.
 - **Dependencies.** Exact: the keys a unit's function reads from its environment (tracked by a proxy).
 - **Divergence check.** The live run compares each transaction with the reviewed simulation (same unit, same position, same `{to, data, value}`). A mismatch stops the run before it's signed. The live run also checks the plan file still has the same units.

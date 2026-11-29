@@ -168,6 +168,8 @@ export type PrepareResult = {
 	/** rollups: the L1 data fee (wei); in `cost`, or on Arbitrum already in `gas` */
 	l1Fee?: { wei: string; inGas: boolean };
 	warnings: string[];
+	/** CREATE2: what the constructor would hand to the factory (also in warnings) */
+	ownership?: string[];
 	errors: { path?: string; message: string }[];
 };
 
@@ -216,6 +218,8 @@ export type PlanUnit = {
 	versionSet?: boolean;
 	/** deploy: this version is recorded with other code or args */
 	conflict?: boolean;
+	/** e.g. the CREATE2 factory would own the contract */
+	warnings?: string[];
 	value?: unknown;
 	source?: "set" | "default";
 	steps: PlanStep[];

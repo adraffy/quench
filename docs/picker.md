@@ -125,7 +125,7 @@ Once a transaction is submitted the server owns it: it waits for the receipt, ch
 5. Predicted address already has code → `errors[]` ("address in use; change salt").
 6. Simulate: `eth_call` the tx from `from`. Revert → decode against the contract's ABI errors → `errors[]`.
 7. Gas: `eth_estimateGas`; fees: `estimateFeesPerGas`; cost = gas × maxFeePerGas (and the likely cost at base fee + tip). On rollups, the L1 data fee (`src/l1fee.ts`): an OP-stack chain (code at the `GasPriceOracle` predeploy `0x420…0F`) charges `getL1Fee(unsigned tx)` on top, which is added to the cost; on Arbitrum (code at ArbSys `0x…64`), `eth_estimateGas` already includes it as gas, so it's only shown (`NodeInterface.gasEstimateL1Component`).
-8. Later: an ownership warning (simulate deploy + `owner()` with `eth_simulateV1`; warn if it's the factory).
+8. CREATE2 ownership check (`src/owner.ts`): one `eth_call` runs a small probe contract, placed with a state override, that deploys through the factory and then reads `owner()` and `hasRole(DEFAULT_ADMIN_ROLE, factory)` on the new contract in the same call. If the factory would be the owner or admin, the preview warns (`ownership`, also in `warnings`). State overrides work on more RPCs than `eth_simulateV1`; if the RPC refuses them, there's no warning.
 
 The UI calls prepare (debounced) whenever the form becomes valid, so the preview stays live.
 
@@ -211,7 +211,7 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 ## Risks / unknowns
 
 - **Smart-account wallets:** `eth_sendTransaction` from Ambire may return a hash only after bundling, and `from` on chain may differ from what the server expects (relayer vs account). The `/api/submitted` check needs to accept that. Test with Ambire early.
-- **`eth_simulateV1`** isn't available on every RPC, so the ownership warning is best-effort.
+- **The ownership check** needs `eth_call` state overrides (geth, reth, anvil and the public RPCs tried all support them) and only knows `owner()` and `hasRole`; other ownership schemes aren't checked.
 - **CREATE2 factory missing** on some chains — CREATE2 is disabled there (the banner says so).
 - **L2 costs:** L1 data fees are estimated for OP-stack and Arbitrum chains; other rollups (zkSync, Scroll, …) aren't recognized, so their costs leave it out. Arbitrum's precompiles don't run on an anvil fork, so there it's unknown.
 - **Enum member names** need the AST; v1 shows numbers.

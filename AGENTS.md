@@ -45,6 +45,7 @@ src/
   outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
   about.ts            the (i) dialog's data: versions, folders, RPC
   price.ts            gas token → USD (Coinbase, CoinGecko fallback; a fixed token table), cached a minute
+  owner.ts            CREATE2 ownership check: would the factory be owner()/admin? (probe via eth_call state override)
   l1fee.ts            rollup L1 data fee: OP stack (GasPriceOracle) or Arbitrum (NodeInterface), detected by probing
   upgrade.ts          quench upgrade / version (GitHub or npm installs)
   errors.ts, json.ts, color.ts, open.ts   QuenchError, bigint-safe JSON, terminal colors, opening the browser
@@ -67,7 +68,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/
-  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter)
+  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
 ```
 
