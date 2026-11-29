@@ -98,7 +98,7 @@ One `Runner`, run against a **backend**:
 - **Divergence check.** The live run compares each transaction with the reviewed simulation (same unit, same position, same `{to, data, value}`). A mismatch stops the run before it's signed. The live run also checks the plan file still has the same units.
 - **ENS names.** A name in an address slot (prompt values, `deploy`/call arguments, `at()`) is resolved before encoding, on Ethereum (Sepolia when deploying to Sepolia; never the fork), in both runs; the plan shows the address.
 - **Rebuilds.** A plan remembers which build it was simulated with. After a rebuild from the page (`out/` changed under quench), `/api/run` refuses the old simulation and the page simulates again.
-- **Cost.** `gasUsed` from the simulation × current fees; total at the top. USD as in picker mode.
+- **Cost.** `gasUsed` from the simulation × current fees, plus each transaction's L1 data fee on rollups (`l1Fee` per step and in total, estimated against the real chain, since the fork's `gasUsed` leaves it out on Arbitrum too); total at the top. USD as in picker mode.
 - The plan runs at least twice (simulation, then live). Side effects in its functions (`fetch`, files) happen each time; documented.
 
 ## Server + UI

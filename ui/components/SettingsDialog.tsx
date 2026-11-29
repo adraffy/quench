@@ -94,7 +94,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 					<div className="grid gap-1">
 						<Label htmlFor="show-prices" className="flex items-center gap-2"><DollarSign className="size-4" /> Show costs in USD</Label>
 						<p className="text-xs text-muted-foreground">
-							On chains whose gas token is ETH. The ETH price comes from Coinbase (CoinGecko as a fallback); no account or key needed.
+							For ETH and other common gas tokens (POL, CELO, BNB, AVAX, xDAI, MNT). Prices come from Coinbase (CoinGecko as a fallback); no account or key needed.
 						</p>
 					</div>
 					<Switch id="show-prices" checked={showPrices} onCheckedChange={setShowPrices} />

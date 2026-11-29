@@ -46,7 +46,8 @@ export type Settings = {
 	etherscan: { set: boolean; masked: string | null; source: string | null; overridden: boolean };
 };
 
-export type Price = { usd: number; source: string; at: number } | { disabled: true } | { unsupported: string } | { error: string };
+/** USD price of the chain's gas token (src/price.ts) */
+export type Price = { usd: number; symbol: string; source: string; at: number } | { disabled: true } | { unsupported: string } | { error: string };
 
 export type Session = {
 	chain: {
@@ -164,6 +165,8 @@ export type PrepareResult = {
 	gas?: string;
 	fees?: { maxFeePerGas: string; maxPriorityFeePerGas?: string; baseFeePerGas?: string };
 	cost?: { max: string; likely: string };
+	/** rollups: the L1 data fee (wei); in `cost`, or on Arbitrum already in `gas` */
+	l1Fee?: { wei: string; inGas: boolean };
 	warnings: string[];
 	errors: { path?: string; message: string }[];
 };
@@ -180,6 +183,8 @@ export type PlanStep = {
 	value?: string;
 	gas: string;
 	tx: { to: Address | null; data: Hex; value: string };
+	/** rollups: L1 data fee (wei), on top of gas × price */
+	l1Fee?: string;
 	hash?: Hex;
 	replayed?: boolean;
 	batched?: boolean;
@@ -219,7 +224,10 @@ export type Plan = {
 	error?: { unit: string; n: number; message: string; at?: string };
 	gas: string;
 	gasPrice?: string;
+	/** includes l1Fee */
 	cost?: string;
+	/** rollups: the transactions' L1 data fees (wei) */
+	l1Fee?: string;
 	resumed?: { steps: number; startedAt: string };
 	current?: { n: number; key: string; phase: "running" | "signing" | "confirming"; hash?: Hex };
 };

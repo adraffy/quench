@@ -191,7 +191,7 @@ Details in [script.md](script.md).
 
 ## What's next
 
-- **L2 data fees** in cost estimates (OP-stack `GasPriceOracle`, Arbitrum `NodeInterface`, Linea `linea_estimateGas`); today L2 costs leave out the L1 data fee.
+- **Linea gas price** from `linea_estimateGas`, which prices in its data cost; today it's the generic fee estimate.
 - **Adopt existing contracts** with no record (a CREATE2 collision, or contracts deployed by other tools): check the code matches, then write a record. Today it's an error.
 - **Show what a `call` changed** in the plan (decoded events from the simulation).
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.

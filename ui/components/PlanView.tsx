@@ -8,7 +8,7 @@ import type { Address } from "viem";
 import type { Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
 import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
-import { fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
+import { fmtFee, fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { batchSupport, callsStatus, isUserRejection, sendCalls, sendTransaction, switchChain, useWallet } from "../wallet.ts";
@@ -471,9 +471,11 @@ function Summary({ plan, run }: { plan: Plan; run: RunState | null }) {
 			{!run && txs > 0 && (
 				<>
 					<Row label="Gas"><span className="text-gas">{BigInt(plan.gas).toLocaleString("en-US")}</span></Row>
-					{plan.cost && <Row label="Ether"><span className="font-semibold text-mint">~{fmtUnits(BigInt(plan.cost), 18)}</span></Row>}
+					{plan.l1Fee && plan.l1Fee !== "0" && (
+						<Row label="L1 data"><span className="text-mint" title="The rollup's fee for posting the transactions' data to Ethereum; included below">~{fmtFee(plan.l1Fee, sym)}</span></Row>
+					)}
+					{plan.cost && <Row label={sym === "ETH" ? "Ether" : sym}><span className="font-semibold text-mint">~{fmtUnits(BigInt(plan.cost), 18)}</span></Row>}
 					{plan.cost && usd !== undefined && <Row label="USD"><span className="font-semibold text-usd">~{fmtUsd(plan.cost, usd)}</span></Row>}
-					{plan.cost && sym !== "ETH" && <Row label="Cost"><span className="text-mint">{fmtNative(plan.cost, sym)}</span></Row>}
 				</>
 			)}
 		</div>
@@ -672,7 +674,9 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 	const st = unitStatus(u, live, run);
 	const failed = (run ? run.plan.error : plan.error)?.n === u.n ? (run ? run.plan.error : plan.error) : undefined;
 	const price1 = plan.gasPrice ? BigInt(plan.gasPrice) : undefined;
-	const cost = (gas?: string) => (gas && gas !== "0" && price1 ? fmtNative(BigInt(gas) * price1, session.chain.nativeCurrency.symbol) : "");
+	const sym = session.chain.nativeCurrency.symbol;
+	/** gas × price, plus the L1 data fee on rollups */
+	const weiOf = (s: PlanStep) => (s.gas && s.gas !== "0" && price1 ? BigInt(s.gas) * price1 + BigInt(s.l1Fee ?? 0) : undefined);
 	const usd = price && "usd" in price ? price.usd : undefined;
 	const single = shown.kind === "deploy" && shown.steps.length === 1 ? shown.steps[0] : undefined;
 
@@ -690,13 +694,16 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 		const v = fmtValue(shown.value);
 		what = v ? <span className="block truncate font-mono text-xs text-value" title={v}>{v}</span> : null;
 	}
-	const spend = (gas: string | undefined) => (
-		<span>
-			<span className="text-gas">{fmtGas(gas)} gas</span>
-			{!run && cost(gas) && <> · <span className="text-mint">~{cost(gas)}</span></>}
-			{!run && cost(gas) && usd !== undefined && plan.gasPrice && <> · <span className="text-usd">~{fmtUsd(BigInt(gas!) * BigInt(plan.gasPrice), usd)}</span></>}
-		</span>
-	);
+	const spend = (s: PlanStep) => {
+		const wei = run ? undefined : weiOf(s);
+		return (
+			<span title={s.l1Fee && s.l1Fee !== "0" ? `includes ~${fmtFee(s.l1Fee, sym)} for L1 data` : undefined}>
+				<span className="text-gas">{fmtGas(s.gas)} gas</span>
+				{wei !== undefined && <> · <span className="text-mint">~{fmtNative(wei, sym)}</span></>}
+				{wei !== undefined && usd !== undefined && <> · <span className="text-usd">~{fmtUsd(wei, usd)}</span></>}
+			</span>
+		);
+	};
 
 	return (
 		<div
@@ -726,7 +733,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 						<Hex value={shown.address} short className="sm:hidden" />
 						<Hex value={shown.address} nowrap className="hidden sm:inline-flex" />
 						{single?.batched && <span>in the batch</span>}
-						{single && !single.replayed && !single.batched && spend(single.gas)}
+						{single && !single.replayed && !single.batched && spend(single)}
 						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
 					</div>
 				)}
@@ -744,7 +751,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover }: {
 							</span>
 							{(s.args ?? []).length > 0 && <CopyButton text={JSON.stringify(s.args)} />}
 						</span>
-						{s.replayed ? <span>sent earlier</span> : s.batched ? <span>in the batch</span> : spend(s.gas)}
+						{s.replayed ? <span>sent earlier</span> : s.batched ? <span>in the batch</span> : spend(s)}
 						{s.value && s.value !== "0" && <span>value <span className="text-mint">{fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span></span>}
 						{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
 					</div>

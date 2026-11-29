@@ -44,7 +44,8 @@ src/
   ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)
   outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
   about.ts            the (i) dialog's data: versions, folders, RPC
-  price.ts            ETH/USD (Coinbase, CoinGecko fallback), cached a minute
+  price.ts            gas token → USD (Coinbase, CoinGecko fallback; a fixed token table), cached a minute
+  l1fee.ts            rollup L1 data fee: OP stack (GasPriceOracle) or Arbitrum (NodeInterface), detected by probing
   upgrade.ts          quench upgrade / version (GitHub or npm installs)
   errors.ts, json.ts, color.ts, open.ts   QuenchError, bigint-safe JSON, terminal colors, opening the browser
   ui-css.ts           Tailwind compiled server-side

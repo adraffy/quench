@@ -78,7 +78,7 @@ export function App() {
 		})();
 	}, []);
 
-	// ETH/USD price, refreshed every minute while enabled
+	// the gas token's USD price, refreshed every minute while enabled
 	useEffect(() => {
 		if (!session || !settings?.showPrices) {
 			setPrice(undefined);

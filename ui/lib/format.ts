@@ -31,13 +31,20 @@ export function fmtNative(wei: string | bigint, symbol: string) {
 	return `${fmtUnits(BigInt(wei), 18)} ${symbol === "ETH" ? "Ξ" : symbol}`;
 }
 
+/** A small fee: in gwei below 0.0001 of the token ("0.61 gwei"), else like fmtNative. */
+export function fmtFee(wei: string | bigint, symbol: string) {
+	const v = BigInt(wei);
+	return v > 0n && v < 10n ** 14n ? `${fmtGwei(v)} gwei` : fmtNative(v, symbol);
+}
+
 /** Gas price from wei, in gwei, same rounding: "2.000", "0.0123", "112.3". */
 export function fmtGwei(wei: string | bigint) {
 	return fmtUnits(BigInt(wei), 9);
 }
 
-export function fmtUsd(wei: string | bigint, usdPerEth: number) {
-	const usd = Number(formatEther(BigInt(wei))) * usdPerEth;
+/** wei of the gas token × its USD price */
+export function fmtUsd(wei: string | bigint, usdPerToken: number) {
+	const usd = Number(formatEther(BigInt(wei))) * usdPerToken;
 	if (usd > 0 && usd < 0.01) return "<$0.01";
 	return usd.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: usd < 100 ? 2 : 0 });
 }

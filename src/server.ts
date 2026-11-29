@@ -12,7 +12,7 @@ import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.
 import { ensResolver } from "./ens.ts";
 import { QuenchError } from "./errors.ts";
 import { OutWatch } from "./outwatch.ts";
-import { ethUsd } from "./price.ts";
+import { priced, usdPrice } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
 import { about } from "./about.ts";
 import { contractDocs, contractSources, readSource } from "./sources.ts";
@@ -438,9 +438,10 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		}
 		if (method === "GET" && path === "/api/price") {
 			if (!readSettings().showPrices) return json({ disabled: true });
-			if (ctx.chain.chain.nativeCurrency.symbol !== "ETH") return json({ unsupported: ctx.chain.chain.nativeCurrency.symbol });
+			const symbol = ctx.chain.chain.nativeCurrency.symbol;
+			if (!priced(symbol)) return json({ unsupported: symbol });
 			try {
-				return json(await ethUsd());
+				return json(await usdPrice(symbol));
 			} catch (err) {
 				return json({ error: (err as Error).message });
 			}

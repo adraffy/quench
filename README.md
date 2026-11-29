@@ -185,9 +185,9 @@ Any variable in those `.env` files is available to quench and forge, so the glob
 
 ## Costs in USD
 
-On chains whose gas token is ETH, previews and plans also show the cost in USD. The ETH price comes from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. Testnets and anvil use the mainnet ETH price too. Turn it off in **Settings**; then quench makes no price requests.
+Previews and plans also show the cost in USD, for ETH and the other common gas tokens (POL, CELO, BNB, AVAX, xDAI, MNT). Prices come from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. Testnets and anvil use the mainnet token's price. Turn it off in **Settings**; then quench makes no price requests.
 
-Costs are gas × the current fee. On rollups (Base, OP, Arbitrum, …) they leave out the L1 data fee, so they're lower than what you'll pay.
+Costs are gas × the current fee, plus the L1 data fee on rollups: what the rollup charges for posting the transaction to Ethereum. quench recognizes OP-stack chains (Base, OP, Celo, …) and Arbitrum chains by the fee contract each keeps at a fixed address, so this works on any of them, not only the named ones. (On an anvil fork of Arbitrum it can't be estimated, since anvil doesn't run Arbitrum's built-in contracts.)
 
 ## Source and ABI
 

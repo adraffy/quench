@@ -20,6 +20,7 @@ import type { Project } from "./project.ts";
 import type { DeploymentRecord, StoredDeployment } from "./store.ts";
 import { Store } from "./store.ts";
 import { ensResolver, resolveNames } from "./ens.ts";
+import { l1Fee } from "./l1fee.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
 
 export type Method = "create2" | "create";
@@ -65,7 +66,10 @@ export type PrepareResult = {
 	predictedAddress?: Address;
 	gas?: bigint;
 	fees?: { maxFeePerGas: bigint; maxPriorityFeePerGas?: bigint; baseFeePerGas?: bigint };
+	/** cost includes it; on Arbitrum it's already in `gas` (eth_estimateGas counts it), so it's shown, not added */
 	cost?: { max: bigint; likely: bigint };
+	/** rollups: the L1 data fee, in wei of the gas token */
+	l1Fee?: { wei: bigint; inGas: boolean };
 	warnings: string[];
 	errors: { path?: string; message: string }[];
 };
@@ -249,6 +253,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	let gas: bigint | undefined;
 	let fees: PrepareResult["fees"];
 	let cost: PrepareResult["cost"];
+	let l1Cost: PrepareResult["l1Fee"];
 	if (!errors.length) {
 		try {
 			gas = await client.estimateGas(call);
@@ -268,13 +273,18 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 					? fees.baseFeePerGas + (fees.maxPriorityFeePerGas ?? 0n)
 					: fees.maxFeePerGas;
 				cost = { max: gas * fees.maxFeePerGas, likely: gas * likelyPrice };
+				const l1 = await l1Fee(client, { ...tx, gas, maxFeePerGas: fees.maxFeePerGas, maxPriorityFeePerGas: fees.maxPriorityFeePerGas }, likelyPrice);
+				if (l1) {
+					l1Cost = { wei: l1.wei, inGas: l1.kind === "arbitrum" };
+					if (l1.kind === "op") cost = { max: cost.max + l1.wei, likely: cost.likely + l1.wei };
+				}
 			}
 		} catch (err) {
 			warnings.push(`could not fetch fees: ${(err as Error).message.split("\n")[0]}`);
 		}
 	}
 
-	const base = { label, version, method, salt, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost };
+	const base = { label, version, method, salt, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost };
 	if (errors.length) return done(base);
 
 	const prepared: Prepared = {

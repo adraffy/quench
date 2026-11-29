@@ -6,7 +6,7 @@ import type { Address, Hex as HexT } from "viem";
 import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResult, Verifier } from "../api.ts";
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
-import { compilerLabel, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
+import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
@@ -399,6 +399,12 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			{f && (
 				<Row label="Fee">
 					<WithMax value={f.baseFeePerGas ? fmtGwei(BigInt(f.baseFeePerGas) + BigInt(f.maxPriorityFeePerGas ?? 0)) : fmtGwei(f.maxFeePerGas)} max={fmtGwei(f.maxFeePerGas)} unit=" gwei" approx={false} />
+				</Row>
+			)}
+			{p.l1Fee && BigInt(p.l1Fee.wei) > 0n && (
+				<Row label="L1 data">
+					<span className="text-mint" title="The rollup's fee for posting this transaction's data to Ethereum">~{fmtFee(p.l1Fee.wei, sym)}</span>
+					<span className="text-xs text-muted-foreground"> · {p.l1Fee.inGas ? "in the gas above" : "in the cost below"}</span>
 				</Row>
 			)}
 			{p.cost && (

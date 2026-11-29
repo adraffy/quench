@@ -31,6 +31,7 @@ import { ensResolver, resolveNames, resolveValue } from "../ens.ts";
 import { coerceArgs, coerceValue, looksLikeName, parseInteger, ValueError } from "../values.ts";
 import type { JournalStep } from "./journal.ts";
 import { Journal, sameTx } from "./journal.ts";
+import { l1Fee } from "../l1fee.ts";
 import { oversizedBatch, TX_GAS_CAP } from "./batch.ts";
 import { loadScript } from "./load.ts";
 import type { AnyHandle, Builtins, DeployOpts, Receipt, TxOpts, UnitDef, UnitKind } from "./types.ts";
@@ -49,6 +50,8 @@ export type Step = {
 	gas: string;
 	/** what was sent, for comparing with the live run */
 	tx: { to: Address | null; data: Hex; value: string };
+	/** rollups: the L1 data fee in wei (simulation; on top of `gas` × price, which leaves it out) */
+	l1Fee?: string;
 	/** live: the transaction hash */
 	hash?: Hex;
 	/** sent by an earlier, unfinished run of this plan (not sent again) */
@@ -58,7 +61,7 @@ export type Step = {
 };
 
 /** A transaction about to be sent: a step without its outcome. */
-export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched">;
+export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched" | "l1Fee">;
 
 /** One transaction of a batch: a step of the reviewed plan that hasn't been sent yet. */
 export type BatchCall = {
@@ -82,7 +85,7 @@ export function batchCalls(plan: Plan, { atomic = true }: { atomic?: boolean } =
 		for (const [index, s] of u.steps.entries()) {
 			if (s.replayed) continue;
 			if (!s.tx.to) return "a CREATE deployment can't be batched";
-			const { gas, hash, replayed, batched, ...step } = s;
+			const { gas, hash, replayed, batched, l1Fee: _, ...step } = s;
 			calls.push({ unit: u.key, n: u.n, index, step, tx: { to: s.tx.to, data: s.tx.data, value: s.tx.value } });
 		}
 	}
@@ -165,6 +168,8 @@ export type Plan = {
 	gas: string;
 	gasPrice?: string;
 	cost?: string;
+	/** rollups: the transactions' L1 data fees (wei), included in `cost` */
+	l1Fee?: string;
 	/** the most gas one transaction can use on the target chain: the block gas limit, or EIP-7825's 2^24 if lower */
 	txGasLimit?: string;
 	/** an earlier run of this plan by this sender didn't finish: its transactions are reused */
@@ -291,7 +296,17 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 			const [block, tip] = await Promise.all([real.getBlock(), real.estimateMaxPriorityFeePerGas().catch(() => 0n)]);
 			const price = block.baseFeePerGas !== null && block.baseFeePerGas !== undefined ? block.baseFeePerGas + tip : await real.getGasPrice();
 			plan.gasPrice = price.toString();
-			plan.cost = (gas * price).toString();
+			// rollups: each unsent transaction's L1 data fee, which the fork's gasUsed leaves out
+			const steps = plan.units.flatMap((u) => u.steps).filter((s) => !s.replayed);
+			const fees = await Promise.all(steps.map((s) => l1Fee(real, { to: s.tx.to, data: s.tx.data, value: BigInt(s.tx.value), gas: BigInt(s.gas) }, price)));
+			let l1 = 0n;
+			fees.forEach((f, i) => {
+				if (!f) return;
+				steps[i]!.l1Fee = f.wei.toString();
+				l1 += f.wei;
+			});
+			if (fees.some(Boolean)) plan.l1Fee = l1.toString();
+			plan.cost = (gas * price + l1).toString();
 			plan.txGasLimit = (block.gasLimit < TX_GAS_CAP ? block.gasLimit : TX_GAS_CAP).toString();
 		} catch {}
 		return plan;
