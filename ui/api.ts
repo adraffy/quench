@@ -172,6 +172,7 @@ export type PlanStep = {
 	tx: { to: Address | null; data: Hex; value: string };
 	hash?: Hex;
 	replayed?: boolean;
+	batched?: boolean;
 };
 
 export type UnitStatus = "deployed" | "reused" | "done" | "skipped" | "failed" | "not run";
@@ -220,9 +221,11 @@ export type SignRequest = {
 	unit: string;
 	n: number;
 	index: number;
-	step: Omit<PlanStep, "gas" | "hash" | "replayed">;
+	step: Omit<PlanStep, "gas" | "hash" | "replayed" | "batched">;
 	tx: { to: Address | null; data: Hex; value: string; gas?: string };
 };
+
+export type BatchCall = { unit: string; n: number; index: number; step: SignRequest["step"]; tx: { to: Address; data: Hex; value: string } };
 
 export type RunState = {
 	planId: string;
@@ -230,6 +233,7 @@ export type RunState = {
 	status: "running" | "done" | "failed" | "stopped";
 	plan: Plan;
 	request?: SignRequest;
+	batch?: { id: string; calls: BatchCall[]; status: "awaiting" | "pending" | "done" | "failed"; callsId?: string; recorded?: number };
 	verify: Verifier[];
 	startedAt: number;
 	finishedAt?: number;

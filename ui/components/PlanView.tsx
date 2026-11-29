@@ -11,7 +11,7 @@ import { useApp } from "../context.ts";
 import { fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
-import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
+import { callsStatus, canSendCalls, isUserRejection, sendCalls, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
 import { CopyButton, Hex, Row, Ver } from "./common.tsx";
@@ -29,6 +29,11 @@ const SENDER_NOTE: Record<Plan["senderSource"], string> = {
 };
 
 const txCount = (p: Plan) => p.units.reduce((n, u) => n + u.steps.length, 0);
+/** what a batch would send: every unsent transaction, none a CREATE (wallet_sendCalls needs a `to`) */
+const batchable = (p: Plan) => {
+	const unsent = p.units.flatMap((u) => u.steps.filter((s) => !s.replayed));
+	return unsent.length >= 2 && unsent.every((s) => s.tx.to) && !p.error;
+};
 const replayedCount = (p: Plan) => p.units.reduce((n, u) => n + u.steps.filter((s) => s.replayed).length, 0);
 
 function fmtGas(g: string | undefined) {
@@ -57,6 +62,9 @@ export function PlanView() {
 	const [simulating, setSimulating] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const [verify, setVerify] = useState<Verifier[]>(() => storage.get<Verifier[]>("verifyAfter") ?? []);
+	/** the wallet takes wallet_sendCalls (EIP-5792) */
+	const [canBatch, setCanBatch] = useState(false);
+	const [batchPref, setBatchPref] = useState(() => storage.get<boolean>("batch") ?? true);
 	/** this page started the run: ask the wallet as soon as a transaction is ready */
 	const autoSign = useRef(false);
 	const handled = useRef(new Set<string>());
@@ -113,6 +121,11 @@ export function PlanView() {
 				.filter(([, v, d]) => d === undefined || JSON.stringify(v) !== JSON.stringify(d))
 				.map(([k, v]) => [k, v]),
 		);
+
+	useEffect(() => {
+		setCanBatch(false);
+		if (w.account && w.chainId === session.chain.id) void canSendCalls(session.chain.id).then(setCanBatch);
+	}, [w.account, w.chainId, w.current]);
 
 	// simulate as the connected wallet
 	useEffect(() => {
@@ -178,11 +191,49 @@ export function PlanView() {
 		if (req && autoSign.current && walletReady && !handled.current.has(req.id)) void sign(req);
 	}, [req?.id, walletReady]);
 
+	// a batch: send it when the run asks, then follow it in the wallet until it's final
+	const batch = run?.batch;
+	const sendBatch = async () => {
+		if (!batch || handled.current.has(batch.id)) return;
+		handled.current.add(batch.id);
+		setSigning(batch.id);
+		try {
+			let reply: Record<string, unknown>;
+			try {
+				reply = { callsId: await sendCalls(session.chain.id, batch.calls.map((c) => c.tx)) };
+			} catch (err) {
+				reply = { error: isUserRejection(err) ? "rejected in the wallet" : ((err as Error).message ?? String(err)).split("\n")[0] };
+			}
+			setRun(await api<RunState>("/api/run/batch", { id: batch.id, ...reply }));
+		} catch (err) {
+			setProblem((err as Error).message);
+		} finally {
+			setSigning(undefined);
+		}
+	};
+	useEffect(() => {
+		if (batch?.status === "awaiting" && autoSign.current && walletReady) void sendBatch();
+	}, [batch?.id, batch?.status, walletReady]);
+	useEffect(() => {
+		const callsId = batch?.status === "pending" ? batch.callsId : undefined;
+		if (!callsId || !w.account) return;
+		let posted = false;
+		const t = setInterval(async () => {
+			const result = await callsStatus(callsId).catch(() => undefined);
+			if (!result || posted) return;
+			posted = true;
+			clearInterval(t);
+			setRun(await api<RunState>("/api/run/batch", { id: batch!.id, result }).catch((err) => (setProblem((err as Error).message), null)));
+		}, 1500);
+		return () => clearInterval(t);
+	}, [batch?.callsId, batch?.status, w.account]);
+
+	const useBatch = !!plan && canBatch && batchPref && batchable(plan);
 	const execute = async () => {
 		if (!plan) return;
 		autoSign.current = true;
 		try {
-			const r = await api<RunState>("/api/run", { planId: plan.id, verify: session.anvil ? [] : verify.filter((v) => !session.verifiers[v]) });
+			const r = await api<RunState>("/api/run", { planId: plan.id, verify: session.anvil ? [] : verify.filter((v) => !session.verifiers[v]), batch: useBatch });
 			setRun(r);
 			setShowRun(true);
 			setProblem(undefined);
@@ -267,6 +318,18 @@ export function PlanView() {
 				{plan ? (
 					<div className="grid gap-3">
 						<Summary plan={plan} run={live} />
+						{!live && canBatch && batchable(plan) && (
+							<label className="flex items-center gap-2 text-sm" title="EIP-5792 wallet_sendCalls: your wallet gets the whole plan as one request">
+								<Checkbox
+									checked={batchPref}
+									onCheckedChange={(c) => {
+										setBatchPref(!!c);
+										storage.set("batch", !!c);
+									}}
+								/>
+								Send as one batch <span className="text-muted-foreground">· one wallet request</span>
+							</label>
+						)}
 						{!live && plan.resumed && !plan.error && (
 							<p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
 								A run started {new Date(plan.resumed.startedAt).toLocaleString()} didn't finish. The {plan.resumed.steps} transaction{plan.resumed.steps === 1 ? " it" : "s it"} sent {plan.resumed.steps === 1 ? "isn't" : "aren't"} sent again.
@@ -293,7 +356,13 @@ export function PlanView() {
 						)}
 						<SectionDivider />
 						{live ? (
-							<RunAction run={live} walletReady={walletReady} signing={!!req && (signing === req.id || handled.current.has(req.id))} onSign={() => req && void sign(req)} onBack={backToPlan} />
+							<RunAction
+								run={live}
+								walletReady={walletReady}
+								signing={(!!req && (signing === req.id || handled.current.has(req.id))) || (!!batch && (signing === batch.id || handled.current.has(batch.id)))}
+								onSign={() => (live.batch?.status === "awaiting" ? void sendBatch() : req && void sign(req))}
+								onBack={backToPlan}
+							/>
 						) : (
 							<PlanAction plan={plan} simulating={simulating} running={running} onExecute={execute} onShowRun={() => setShowRun(true)} />
 						)}
@@ -366,7 +435,27 @@ function RunAction({ run, walletReady, signing, onSign, onBack }: { run: RunStat
 
 	if (run.status === "running") {
 		let main: React.ReactNode;
-		if (run.request) {
+		const batch = run.batch;
+		if (batch?.status === "awaiting") {
+			const n = batch.calls.length;
+			main = !walletReady ? (
+				<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
+					<Wallet className="mt-0.5 size-4 shrink-0" />
+					{w.account !== run.sender ? <span>Switch your wallet to <span className="font-mono">{shortAddr(run.sender)}</span>, the account this run was simulated with.</span> : <span>Switch your wallet to {session.chain.name}.</span>}
+				</p>
+			) : signing ? (
+				<Button size="lg" className="w-full" disabled><Loader2 className="animate-spin" /> Confirm the batch in your wallet…</Button>
+			) : (
+				<Button size="lg" className="w-full" onClick={onSign}><Wallet /> Sign {n} transactions as one batch</Button>
+			);
+		} else if (batch?.status === "pending") {
+			main = (
+				<div className="grid justify-items-center gap-1 rounded-lg bg-primary/10 px-3 py-3 text-sm">
+					<span className="flex items-center gap-2 font-medium text-primary"><Loader2 className="size-4 animate-spin" /> Waiting for the batch…</span>
+					<span className="text-xs text-muted-foreground">{batch.calls.length} transactions, sent with wallet_sendCalls</span>
+				</div>
+			);
+		} else if (run.request) {
 			const what = describeStep(run.request.step);
 			main = !walletReady ? (
 				<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
@@ -415,7 +504,7 @@ function RunAction({ run, walletReady, signing, onSign, onBack }: { run: RunStat
 				</div>
 			) : (
 				<p className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
-					<CheckCircle2 className="size-4" /> Done · {sent} transaction{sent === 1 ? "" : "s"} sent
+					<CheckCircle2 className="size-4" /> Done · {sent} transaction{sent === 1 ? "" : "s"} sent{run.batch?.status === "done" ? " in one batch" : ""}
 				</p>
 			)}
 			<Button size="lg" variant="outline" className="w-full" onClick={onBack}><ArrowLeft /> Back to the plan</Button>
@@ -513,7 +602,8 @@ function UnitRow({ u, live, run, plan }: { u: PlanUnit; live?: PlanUnit; run: Ru
 				{shown.address && (shown.kind === "deploy" || shown.kind === "use" || shown.kind === "at") && (
 					<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
 						<Hex value={shown.address} nowrap />
-						{single && !single.replayed && (
+						{single?.batched && <span>in the batch</span>}
+						{single && !single.replayed && !single.batched && (
 							<span>
 								{fmtGas(single.gas)} gas{!run && cost(single.gas) && <> · ~{cost(single.gas)}{usd !== undefined && plan.gasPrice ? ` · ~${fmtUsd(BigInt(single.gas) * BigInt(plan.gasPrice), usd)}` : ""}</>}
 							</span>
@@ -531,7 +621,7 @@ function UnitRow({ u, live, run, plan }: { u: PlanUnit; live?: PlanUnit; run: Ru
 						<span className="min-w-0 truncate font-mono text-foreground" title={JSON.stringify(s.args)}>
 							↳ {s.label ?? s.contract}.{s.fn?.split("(")[0]}({(s.args ?? []).map((a) => (typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) ? shortAddr(a) : fmtValue(a))).join(", ")})
 						</span>
-						{s.replayed ? <span>sent earlier</span> : <span>{fmtGas(s.gas)} gas{!run && cost(s.gas) ? ` · ~${cost(s.gas)}` : ""}</span>}
+						{s.replayed ? <span>sent earlier</span> : s.batched ? <span>in the batch</span> : <span>{fmtGas(s.gas)} gas{!run && cost(s.gas) ? ` · ~${cost(s.gas)}` : ""}</span>}
 						{s.value && s.value !== "0" && <span>value {fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span>}
 						{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
 					</div>

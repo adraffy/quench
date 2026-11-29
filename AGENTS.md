@@ -1,0 +1,100 @@
+# AGENTS.md
+
+Notes for coding agents working on quench. User-facing docs are in [README.md](README.md); design notes in [docs/](docs).
+
+quench deploys Foundry contracts with the browser wallet as the only signer. Two modes:
+
+- **Picker** (`quench`): choose a contract, fill a constructor form generated from the ABI, deploy, record, verify.
+- **Plans** (`quench deploy/x.ts`): a chain of named units (`plan().prompt().deploy().call()…`), simulated on an anvil fork, reviewed in the page, then executed with one signature per transaction.
+
+## Commands
+
+```sh
+bun install
+bun run check                                     # tsc --noEmit (strict)
+bun test                                          # all tests; needs forge and anvil on PATH
+bun test test/script.test.ts -t "live runs"       # one file / one test
+bun run try --anvil                               # run this checkout on test/example, throwaway anvil
+bun run try test/example/deploy/example.ts --anvil   # the example plan in the browser
+bun run try test/example/deploy/example.ts --anvil --dry
+```
+
+Run `bun run check` and `bun test` before calling work done. When trying the app by hand, set `QUENCH_CONFIG_DIR` to a temp folder so your settings and keys stay out of `~/.config/quench`, and pass `--no-open --port <n>`.
+
+## Layout
+
+```
+src/
+  cli.ts              arg parsing, commands (new, types, rpc, etherscan, upgrade, version), banner
+  app.ts              createContext: project + artifacts + chain + store (+ anvil detection)
+  project.ts          foundry.toml discovery, forge config/build, profiles, .env loading
+  artifacts.ts        out/ → Contract[] (stale-artifact dedupe)
+  chain.ts            --chain/--rpc resolution (flag → foundry.toml → QUENCH_RPC_<id> → public)
+  store.ts            deployments/<chainId>/<label>/v<N>.json; dot-folders are ignored
+  deploy.ts           prepare (encode, predict, simulate, gas) and finalize (receipt → record)
+  server.ts           Bun.serve: static UI, /api/*, token + Host checks, pending deploys, runs
+  pending.ts          deployments/<chainId>/.pending/ (sent, not yet recorded)
+  verify.ts           forge verify-contract
+  env.ts              .env parsing, global config dir, settings.json
+  config-commands.ts  quench rpc / quench etherscan
+  values.ts           user input → ABI values ("1.5 ether", "1e18", …)
+  ui-css.ts           Tailwind compiled server-side
+  script/
+    runtime.ts        what `import … from "quench"` resolves to (Bun virtual module, load.ts)
+    types.ts          unit/plan types (the runtime's public API)
+    engine.ts         simulate() on an anvil fork, execute() live; Runner, journal replay, divergence check
+    journal.ts        deployments/<chainId>/.runs/ (resume without re-sending)
+    plan.ts           --dry text table and --json
+    typegen.ts        .quench/quench.d.ts for editors
+    scaffold.ts       quench new
+ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup
+  App.tsx             boot, polling (pending, verify), tabs
+  components/         DeployView (picker), PlanView (plans), Deployments, AbiForm, Header, …
+  api.ts              fetch wrapper + JSON types mirroring the server
+  wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction
+test/
+  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter)
+  helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
+```
+
+## How it fits together
+
+- **No build step.** TypeScript runs directly on Bun. The UI is bundled with `Bun.build` when the server starts, so restart quench after editing `ui/`. CSS is compiled with `@tailwindcss/node` in `src/ui-css.ts` (the Bun Tailwind plugin skips files under `~/.bun`, i.e. global installs).
+- **The server is authoritative.** The page prepares through `/api/prepare` and signs; the server waits for receipts, checks them, and writes records, so the page can reload or navigate mid-deploy. In a plan run the server drives: the page polls `/api/run` and signs the `request` it finds.
+- **Anvil** (`--anvil`, or an `--rpc` that answers `anvil_nodeInfo`): built-in wallet over `/api/dev/rpc`, records in a temp store (`ephemeral`), verification off. On a fork, real records are shown read-only.
+- **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`.
+- **Plans run twice**: simulated, then live. A live run compares every transaction with the reviewed simulation before asking for a signature, and journals what it sent.
+
+## Rules the product keeps
+
+- Versions are positive integers, strictly increasing per label and chain; a recorded version is reused only if code and args match, otherwise it's an error that says what changed.
+- Mainnet is the default chain. Anything that sends on real mainnet is red in the UI.
+- `quench upgrade` only (no `update` alias; it's a "did you mean").
+- Never put private keys on the command line or in files; the browser wallet signs. Secrets (Etherscan key, RPC URLs) live in the global `.env`, written owner-only (`setGlobalEnv`).
+- Files quench writes are written atomically (temp file + rename).
+
+## Code conventions
+
+- Tabs, double quotes, semicolons. TypeScript strict with `noUncheckedIndexedAccess`; imports use `.ts`/`.tsx` extensions.
+- Use viem for ABI, addresses, units and RPC; don't add dependencies for things viem or Bun already do.
+- Errors meant for the user are `QuenchError` (printed without a stack). In plans, `ScriptError`.
+- JSON with bigints: `toJSON` (`src/json.ts`) on the server; the UI receives bigints as decimal strings.
+- Comments explain why, not what. Keep functions small and named for what they return.
+- When changing the server's JSON, update the mirrored types in `ui/api.ts`.
+
+## UI conventions
+
+- Build from the shadcn components in `ui/components/ui/` and the helpers in `components/common.tsx` and `Section.tsx`: `Section` (titled card), `Row` (right-aligned label column), `Hex` (address/hash with copy + explorer), `Ver` (versions, always in the version color), `CopyButton`, `Hint`.
+- Colors come from theme tokens (`text-success`, `text-warning`, `text-destructive`, `text-primary`, `text-version`, `text-mint`); light and dark both need to work.
+- Amounts: `fmtUnits` / `fmtNative` / `fmtUsd` / `fmtGwei` in `ui/lib/format.ts`.
+- Check UI changes in a browser at a desktop width (~1400px) and a narrow one before calling them done.
+
+## Tests
+
+- `bun test` spins up anvil instances on random ports and copies `test/example` to temp dirs; tests must not touch the real `~/.config/quench` (set `QUENCH_CONFIG_DIR`) or the repo's `test/example/deployments/`.
+- Prefer integration tests against anvil over mocks: real `forge build` output, real transactions.
+- CLI behavior is tested by spawning `src/cli.ts` (`test/cli.test.ts`); keep messages there in sync with the code.
+
+## Docs
+
+When behavior changes, update README.md (user-facing) and the matching note in docs/ (`plan.md` overall, `picker.md`, `script.md`). Write plainly: short sentences, concrete examples, no marketing.

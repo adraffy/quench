@@ -4,16 +4,17 @@
 
 # quench
 
-Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run one command in a forge repo, open the URL, connect a wallet, pick a contract, fill in its constructor, deploy.
+Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run one command in a forge repo, open the URL, connect a wallet, pick a contract, fill in its constructor, deploy. Or write a [deployment plan](#deployment-plans) in TypeScript, review its simulation in the browser, and execute it one signature at a time.
 
 - No private keys on the command line: your browser wallet signs.
 - Typed constructor forms generated from the ABI, with a live preview of the predicted address, gas and cost (optionally in USD).
+- Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
 - Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
 - Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`.
 - Optional verification on Etherscan / Sourcify via `forge verify-contract`.
 - `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
 
-Status: **picker mode** (choose a contract, deploy it) and **deployment plans** (simulate, review in the browser, execute with one signature per transaction, resume) work. See [docs/plan.md](docs/plan.md).
+Status: early, but both modes work end to end. See [docs/plan.md](docs/plan.md) for the design and what's next.
 
 ## Requirements
 
@@ -157,6 +158,8 @@ quench first simulates the plan on an anvil fork of the target chain, so nothing
 
 Without `--dry`, the page then shows the plan. Prompts are a form there; changing one, or connecting a wallet, simulates the plan again (as that wallet). **Execute** runs it for real: each transaction is sent to your wallet to sign, in order, and deployments are recorded as they confirm. Before signing anything, quench checks that the transaction is the one in the plan you reviewed, and stops if it isn't.
 
+If your wallet supports [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) (`wallet_sendCalls`; smart accounts like Ambire, and many wallets for EIP-7702 accounts), **Send as one batch** sends all the plan's transactions as one wallet request instead. Once the batch confirms, quench records it the same way; anything the batch didn't complete is asked for one transaction at a time. CREATE deploys can't be batched. The built-in anvil wallet supports batches too (it sends the calls one after another).
+
 If a run stops part-way (a rejected signature, a revert, **Stop**, or quench exits), what it sent is kept in `deployments/<chainId>/.runs/`. Simulating again shows those transactions as sent earlier, and **Resume** continues from there without sending them twice. A run that finishes starts fresh next time: its deploys are reused, and its `call` units send their transactions again.
 
 | Unit | |
@@ -190,7 +193,7 @@ Once you've signed, quench (not the page) waits for the transaction and writes t
 
 ## Verification
 
-Tick *Verify after deploy* (or use the buttons in the *Deployments* tab). quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
+Tick *Verify after deploy* (for a plan: *Verify deployments*), or use the buttons in the *Deployments* tab. quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
 
 - **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
 - **Sourcify** needs no key.
@@ -210,7 +213,7 @@ Any variable in those `.env` files is available to quench and forge, so the glob
 
 ## Costs in USD
 
-On chains whose gas token is ETH, the preview also shows the cost in USD. The ETH price comes from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. On testnets and a fresh anvil the USD figure is labelled "at mainnet ETH price". Turn it off in **Settings**; then quench makes no price requests.
+On chains whose gas token is ETH, previews and plans also show the cost in USD. The ETH price comes from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. Testnets and anvil use the mainnet ETH price too. Turn it off in **Settings**; then quench makes no price requests.
 
 ## Downloads
 
@@ -240,4 +243,4 @@ bun run check                    # typecheck
 
 `bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]) and a payable splitter (array of structs). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
 
-Design notes in [docs/](docs): [plan.md](docs/plan.md) (overall), [picker.md](docs/picker.md) (picker mode), [script.md](docs/script.md) (deployment plans).
+Design notes in [docs/](docs): [plan.md](docs/plan.md) (overall), [picker.md](docs/picker.md) (picker mode), [script.md](docs/script.md) (deployment plans). Notes for coding agents (layout, conventions, how to test) are in [AGENTS.md](AGENTS.md).

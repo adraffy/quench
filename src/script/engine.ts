@@ -50,10 +50,62 @@ export type Step = {
 	hash?: Hex;
 	/** sent by an earlier, unfinished run of this plan (not sent again) */
 	replayed?: boolean;
+	/** sent with the others in one wallet_sendCalls batch (gas is then the batch's) */
+	batched?: boolean;
 };
 
 /** A transaction about to be sent: a step without its outcome. */
-export type StepDraft = Omit<Step, "gas" | "hash" | "replayed">;
+export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched">;
+
+/** One transaction of a batch: a step of the reviewed plan that hasn't been sent yet. */
+export type BatchCall = {
+	unit: string;
+	n: number;
+	index: number;
+	step: StepDraft;
+	tx: { to: Address; data: Hex; value: string };
+};
+
+/**
+ * The reviewed plan's unsent transactions, in order, to send as one wallet_sendCalls batch;
+ * or why they can't be.
+ */
+export function batchCalls(plan: Plan): BatchCall[] | string {
+	if (plan.error) return "the plan has an error";
+	const calls: BatchCall[] = [];
+	for (const u of plan.units) {
+		for (const [index, s] of u.steps.entries()) {
+			if (s.replayed) continue;
+			if (!s.tx.to) return "a CREATE deployment can't be batched";
+			const { gas, hash, replayed, batched, ...step } = s;
+			calls.push({ unit: u.key, n: u.n, index, step, tx: { to: s.tx.to, data: s.tx.data, value: s.tx.value } });
+		}
+	}
+	if (calls.length < 2) return "fewer than two transactions to send";
+	return calls;
+}
+
+/**
+ * Record a confirmed batch in the plan's journal, so the live run that follows replays its
+ * transactions instead of asking for them again. `hashes[i]` is the transaction that carried
+ * `calls[i]` (one hash for all of them when the wallet sent the batch as one transaction);
+ * a missing hash ends what's recorded (that call and the rest are asked for one by one).
+ */
+export function journalBatch(target: Context, scriptPath: string, plan: Plan, batchId: string, calls: BatchCall[], hashes: (Hex | undefined)[]) {
+	const journal = Journal.openWritable(target.store.dir, scriptName(target, scriptPath), target.chain.chain.id, plan.sender);
+	let recorded = 0;
+	for (const [i, call] of calls.entries()) {
+		const hash = hashes[i];
+		if (!hash) break;
+		const u = plan.units[call.n - 1]!;
+		const deploy = call.step.kind === "deploy"
+			? { address: call.step.address, label: u.label, version: u.version, method: u.method, salt: u.method === "create2" ? (call.tx.data.slice(0, 66) as Hex) : undefined }
+			: {};
+		journal.set(call.unit, call.index, { kind: call.step.kind, tx: call.tx, hash, status: "sent", batch: batchId, ...deploy });
+		recorded++;
+	}
+	return recorded;
+}
 
 /** What the browser is asked to sign during a live run. */
 export type SignRequest = {
@@ -248,6 +300,8 @@ export type ExecuteOptions = {
 	values?: Record<string, unknown>;
 	/** ask the wallet to sign and send; resolves with the transaction hash */
 	submit(req: SignRequest): Promise<Hex>;
+	/** the wallet_sendCalls batch this run sent first (journaled with journalBatch) */
+	batch?: string;
 	/** a deployment was recorded */
 	onRecord?(record: StoredDeployment): void;
 	/** the plan's progress changed */
@@ -261,12 +315,7 @@ export type ExecuteOptions = {
  */
 export function execute(target: Context, scriptPath: string, opts: ExecuteOptions): { plan: Plan; done: Promise<void> } {
 	const { expected } = opts;
-	const plan: Plan = {
-		...emptyPlan(target, scriptPath, [], expected.sender, expected.senderSource),
-		id: expected.id,
-		units: expected.units.map((u) => ({ n: u.n, key: u.key, kind: u.kind, status: "not run", deps: [], steps: [], logs: [] })),
-		prompts: expected.prompts.map((p) => ({ ...p })),
-	};
+	const plan = liveShell(target, scriptPath, expected);
 	const done = (async () => {
 		const fail = (message: string) => {
 			plan.error = { unit: plan.units[0]?.key ?? "", n: 1, message };
@@ -283,7 +332,7 @@ export function execute(target: Context, scriptPath: string, opts: ExecuteOption
 		const journal = Journal.open(target.store.dir, plan.script, target.chain.chain.id, expected.sender, { writable: true });
 		if (journal.size) plan.resumed = { steps: journal.size, startedAt: journal.startedAt };
 		await new Runner(
-			{ ctx: target, sender: expected.sender, live: true, submit: (req) => opts.submit(req), journal, expected, onRecord: opts.onRecord, onChange: opts.onChange },
+			{ ctx: target, sender: expected.sender, live: true, submit: (req) => opts.submit(req), journal, expected, batch: opts.batch, onRecord: opts.onRecord, onChange: opts.onChange },
 			plan,
 			units,
 			opts.values ?? {},
@@ -298,6 +347,16 @@ export function execute(target: Context, scriptPath: string, opts: ExecuteOption
 	return { plan, done };
 }
 
+/** A live run's plan before it starts: the reviewed plan's units, none run yet. */
+export function liveShell(target: Context, scriptPath: string, expected: Plan): Plan {
+	return {
+		...emptyPlan(target, scriptPath, [], expected.sender, expected.senderSource),
+		id: expected.id,
+		units: expected.units.map((u) => ({ n: u.n, key: u.key, kind: u.kind, status: "not run", deps: [], steps: [], logs: [] })),
+		prompts: expected.prompts.map((p) => ({ ...p })),
+	};
+}
+
 type Backend = {
 	/** where transactions go and reads come from (the fork, or the real chain) */
 	ctx: Context;
@@ -307,6 +366,8 @@ type Backend = {
 	journal: Journal;
 	/** live: the reviewed plan */
 	expected?: Plan;
+	/** live: the batch this run sent; its journaled steps belong to this run */
+	batch?: string;
 	onRecord?(record: StoredDeployment): void;
 	onChange?(): void;
 };
@@ -507,8 +568,11 @@ class Runner {
 		let gasUsed: bigint;
 		let block: bigint;
 		let replayed = false;
+		let batched = false;
 		if (prior && prior.kind === draft.kind && sameTx(prior.tx, draft.tx)) {
-			replayed = true;
+			// sent by this run's batch, or by an earlier run
+			batched = this.inBatch(prior);
+			replayed = !batched;
 			hash = prior.hash;
 			if (prior.status === "confirmed" || !this.b.live) {
 				gasUsed = BigInt(prior.gasUsed ?? 0);
@@ -533,8 +597,13 @@ class Runner {
 			this.progress(up, "confirming", hash);
 			({ gasUsed, block } = await this.receipt(up, index, hash));
 		}
-		up.steps.push({ ...draft, gas: gasUsed.toString(), ...(this.b.live || replayed ? { hash } : {}), ...(replayed ? { replayed } : {}) });
+		up.steps.push({ ...draft, gas: gasUsed.toString(), ...(this.b.live || replayed ? { hash } : {}), ...(replayed ? { replayed } : {}), ...(batched ? { batched } : {}) });
 		return { hash, gasUsed, block, status: "success" as const } satisfies Receipt;
+	}
+
+	/** A journaled step this run's batch sent (as opposed to an earlier run). */
+	private inBatch(prior: JournalStep) {
+		return this.b.live && !!this.b.batch && prior.batch === this.b.batch;
 	}
 
 	/** Wait for a transaction's receipt; a revert drops it from the journal (so a rerun sends it again). */
@@ -587,7 +656,7 @@ class Runner {
 			if (prior?.kind === "deploy" && prior.address?.toLowerCase() === existing.address.toLowerCase()) {
 				// this plan deployed it, in a run that stopped later on
 				if (this.b.live && prior.status !== "confirmed") this.journal.set(up.key, up.steps.length, { ...prior, status: "confirmed", gasUsed: existing.receipt?.gasUsed });
-				up.steps.push({ ...base, address: existing.address, gas: prior.gasUsed ?? existing.receipt?.gasUsed ?? "0", tx: prior.tx, hash: prior.hash, replayed: true });
+				up.steps.push({ ...base, address: existing.address, gas: prior.gasUsed ?? existing.receipt?.gasUsed ?? "0", tx: prior.tx, hash: prior.hash, ...(this.inBatch(prior) ? { batched: true } : { replayed: true }) });
 				Object.assign(up, { status: "deployed", address: existing.address, method: existing.method, value: existing.address });
 			} else {
 				Object.assign(up, { status: "reused", address: existing.address, method: existing.method, value: existing.address });
@@ -625,7 +694,7 @@ class Runner {
 					this.journal.set(up.key, up.steps.length, { ...prior, status: "confirmed", gasUsed: gas });
 					this.b.onRecord?.(record);
 				}
-				up.steps.push({ ...base, address: prior.address, gas, tx: prior.tx, hash: prior.hash, replayed: true });
+				up.steps.push({ ...base, address: prior.address, gas, tx: prior.tx, hash: prior.hash, ...(this.inBatch(prior) ? { batched: true } : { replayed: true }) });
 				Object.assign(up, { status: "deployed", address: prior.address, method, value: prior.address });
 				return handle(prior.address);
 			}

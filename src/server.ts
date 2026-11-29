@@ -13,8 +13,8 @@ import { QuenchError } from "./errors.ts";
 import { ethUsd } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
 import { loadPending, removePending, savePending } from "./pending.ts";
-import type { Plan, SignRequest } from "./script/engine.ts";
-import { execute, ScriptError, simulate } from "./script/engine.ts";
+import type { BatchCall, Plan, SignRequest } from "./script/engine.ts";
+import { batchCalls, execute, journalBatch, liveShell, ScriptError, simulate } from "./script/engine.ts";
 import { writeTypes } from "./script/typegen.ts";
 import { forgeEnv, run } from "./project.ts";
 import { toJSON } from "./json.ts";
@@ -61,6 +61,12 @@ export type RunState = {
 	plan: Plan;
 	/** the transaction waiting for the wallet */
 	request?: SignRequest;
+	/**
+	 * wallet_sendCalls: the plan's transactions as one batch, sent before the run. awaiting →
+	 * the page should send `calls`; pending → the page follows `callsId` in the wallet; done →
+	 * `recorded` of them were journaled (the run replays them).
+	 */
+	batch?: { id: string; calls: BatchCall[]; status: "awaiting" | "pending" | "done" | "failed"; callsId?: string; recorded?: number };
 	verify: Verifier[];
 	startedAt: number;
 	finishedAt?: number;
@@ -548,6 +554,40 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		}
 	};
 
+	/** Run the plan live; the page signs each request (`submit`). */
+	const startRun = (state: RunState, expected: Plan, path: string, values: Record<string, unknown>) => {
+		const r = execute(ctx, path, {
+			expected,
+			values,
+			batch: state.batch?.status === "done" ? state.batch.id : undefined,
+			submit: (signReq) =>
+				new Promise<Hex>((resolve, reject) => {
+					if (stopping) return reject(new ScriptError("stopped before signing"));
+					state.request = signReq;
+					state.rev++;
+					waiter = { id: signReq.id, resolve, reject };
+				}).finally(() => {
+					state.request = undefined;
+					state.rev++;
+					waiter = undefined;
+				}),
+			onChange: () => void state.rev++,
+			onRecord(record) {
+				if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
+				if (/\bsolar\b/i.test(record.compiler?.version ?? "")) return;
+				for (const v of state.verify) startVerify(record.label, record.version, v);
+			},
+		});
+		state.plan = r.plan;
+		state.rev++;
+		void r.done.then(() => {
+			state.status = !r.plan.error ? "done" : stopping ? "stopped" : "failed";
+			state.finishedAt = Date.now();
+			state.rev++;
+			ctx.store.reload();
+		});
+	};
+
 	const planApi = async (req: Request, method: string, path: string): Promise<Response> => {
 		const s = script!;
 		if (method === "GET" && path === "/api/plan") return json(planView());
@@ -575,43 +615,89 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		}
 		if (method === "GET" && path === "/api/run") return json(liveRun ?? null);
 		if (method === "POST" && path === "/api/run") {
-			const body = await readBody<{ planId?: string; verify?: string[] }>(req);
+			const body = await readBody<{ planId?: string; verify?: string[]; batch?: boolean }>(req);
 			if (!body) return fail(400, "invalid JSON");
 			if (liveRun?.status === "running") return fail(409, "a run is already in progress");
 			const expected = s.plan;
 			if (!expected || expected.id !== body.planId) return fail(409, "the plan changed; review it again");
 			if (expected.error) return fail(400, "the plan has an error");
 			const verify = (body.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v) && !verifiers()[v as Verifier]);
+			let calls: BatchCall[] | undefined;
+			if (body.batch) {
+				const b = batchCalls(expected);
+				if (typeof b === "string") return fail(400, `can't batch: ${b}`);
+				calls = b;
+			}
 			stopping = false;
-			const r = execute(ctx, s.path, {
-				expected,
-				values: s.values,
-				submit: (signReq) =>
-					new Promise<Hex>((resolve, reject) => {
-						if (stopping) return reject(new ScriptError("stopped before signing"));
-						state.request = signReq;
-						state.rev++;
-						waiter = { id: signReq.id, resolve, reject };
-					}).finally(() => {
-						state.request = undefined;
-						state.rev++;
-						waiter = undefined;
-					}),
-				onChange: () => void state.rev++,
-				onRecord(record) {
-					if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
-					if (/\bsolar\b/i.test(record.compiler?.version ?? "")) return;
-					for (const v of verify) startVerify(record.label, record.version, v);
-				},
-			});
-			const state: RunState = { planId: expected.id, sender: expected.sender, status: "running", plan: r.plan, verify, startedAt: Date.now(), rev: 0 };
+			const state: RunState = {
+				planId: expected.id,
+				sender: expected.sender,
+				status: "running",
+				plan: liveShell(ctx, s.path, expected),
+				verify,
+				startedAt: Date.now(),
+				rev: 0,
+			};
 			liveRun = state;
-			void r.done.then(() => {
-				state.status = !r.plan.error ? "done" : stopping ? "stopped" : "failed";
+			if (calls) {
+				// first the batch: the page sends it with wallet_sendCalls and reports back
+				state.batch = { id: crypto.randomUUID(), calls, status: "awaiting" };
+				state.plan.current = { n: calls[0]!.n, key: calls[0]!.unit, phase: "signing" };
+			} else {
+				startRun(state, expected, s.path, s.values);
+			}
+			return json(state);
+		}
+		if (method === "POST" && path === "/api/run/batch") {
+			// the page reports on the batch: sent (wallet's id), rejected, or its final status
+			const body = await readBody<{ id?: string; callsId?: string; error?: string; result?: { status: number; atomic?: boolean; receipts?: { transactionHash?: string; status?: string }[] } }>(req);
+			if (!body) return fail(400, "invalid JSON");
+			const state = liveRun;
+			const batch = state?.batch;
+			if (!state || state.status !== "running" || !batch || batch.id !== body.id) return fail(409, "no batch is waiting");
+			const expected = s.plan;
+			const failRun = (message: string) => {
+				batch.status = "failed";
+				state.status = "failed";
+				state.plan.current = undefined;
+				state.plan.error = { unit: batch.calls[0]!.unit, n: batch.calls[0]!.n, message };
 				state.finishedAt = Date.now();
 				state.rev++;
-				ctx.store.reload();
+			};
+			if (body.error !== undefined) {
+				if (batch.status === "done") return fail(409, "the batch already finished");
+				failRun(String(body.error) || "the batch wasn't sent");
+				return json(state);
+			}
+			if (body.callsId !== undefined) {
+				if (batch.status !== "awaiting") return fail(409, "the batch was already sent");
+				Object.assign(batch, { status: "pending", callsId: String(body.callsId) });
+				state.plan.current = { n: batch.calls[0]!.n, key: batch.calls[0]!.unit, phase: "confirming" };
+				state.rev++;
+				return json(state);
+			}
+			const result = body.result;
+			if (!result || batch.status !== "pending") return fail(400, "expected callsId, error or result");
+			if (!expected || expected.id !== state.planId) return fail(409, "the plan changed");
+			// EIP-5792 status: 200 confirmed, 600 partly reverted; 4xx/5xx: nothing happened
+			if (result.status !== 200 && result.status !== 600) {
+				failRun(result.status === 500 ? "the batch reverted; nothing was changed" : `the wallet couldn't send the batch (status ${result.status}); nothing was changed`);
+				return json(state);
+			}
+			const receipts = result.receipts ?? [];
+			const ok = (r?: { status?: string }) => r?.status === "0x1" || r?.status === "success";
+			const hashOf = (r?: { transactionHash?: string }) => (r?.transactionHash && isHex(r.transactionHash) && r.transactionHash.length === 66 ? (r.transactionHash as Hex) : undefined);
+			// one receipt for the whole batch (sent as a single transaction), or one per call sent;
+			// wallets on the first draft of EIP-5792 don't say, so one receipt means one transaction
+			const single = result.atomic ?? (receipts.length === 1 && batch.calls.length > 1);
+			const hashes = batch.calls.map((_, i) => {
+				const r = single ? receipts[0] : receipts[i];
+				return ok(r) ? hashOf(r) : undefined;
 			});
+			const recorded = journalBatch(ctx, s.path, expected, batch.id, batch.calls, hashes);
+			Object.assign(batch, { status: "done", recorded });
+			// the live run replays what the batch sent and asks for anything it didn't
+			startRun(state, expected, s.path, s.values);
 			return json(state);
 		}
 		if (method === "POST" && path === "/api/run/signed") {
@@ -629,6 +715,14 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (method === "POST" && path === "/api/run/stop") {
 			if (liveRun?.status !== "running") return fail(409, "nothing is running");
 			stopping = true;
+			const b = liveRun.batch;
+			if (b?.status === "awaiting") {
+				Object.assign(b, { status: "failed" });
+				Object.assign(liveRun, { status: "stopped", finishedAt: Date.now() });
+				liveRun.plan.current = undefined;
+				liveRun.plan.error = { unit: b.calls[0]!.unit, n: b.calls[0]!.n, message: "stopped before signing" };
+				liveRun.rev++;
+			}
 			waiter?.reject(new ScriptError("stopped before signing"));
 			return json(liveRun);
 		}

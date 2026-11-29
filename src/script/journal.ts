@@ -18,6 +18,8 @@ export type JournalStep = {
 	tx: JournalTx;
 	hash: Hex;
 	status: "sent" | "confirmed";
+	/** sent in a wallet_sendCalls batch (its id): the receipt may cover the whole batch */
+	batch?: string;
 	gasUsed?: string;
 	block?: string;
 	// deploy
@@ -76,14 +78,21 @@ export class Journal {
 		return Object.values(this.data.units).reduce((n, s) => n + s.length, 0);
 	}
 
+	/** The journal's file can be written by this instance (a live run, or recording a batch). */
+	static openWritable(storeDir: string, script: string, chainId: number, sender: Address) {
+		return Journal.open(storeDir, script, chainId, sender, { writable: true });
+	}
+
 	get(unit: string, index: number): JournalStep | undefined {
 		return this.data.units[unit]?.[index];
 	}
 
 	set(unit: string, index: number, step: JournalStep) {
 		const list = (this.data.units[unit] ??= []);
+		const old = list[index];
 		list[index] = step;
-		list.length = index + 1; // anything after it is from a different run of this unit
+		// a different transaction here: what followed it came from a different run of this unit
+		if (!old || !sameTx(old.tx, step.tx)) list.length = index + 1;
 		this.save();
 	}
 

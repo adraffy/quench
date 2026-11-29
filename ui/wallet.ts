@@ -108,10 +108,40 @@ export async function connect(entry: WalletEntry, { silent = false } = {}) {
 export function addDevWallet(accounts: Address[], call: (method: string, params: unknown) => Promise<unknown>) {
 	let selected = accounts[0];
 	const listeners = new Map<string, Set<(...a: any[]) => void>>();
+	// EIP-5792, without atomicity: the calls are sent one after another
+	const batches = new Map<string, { hashes: Hex[]; failed: boolean }>();
 	const provider: Provider = {
 		async request({ method, params }) {
 			if (method === "eth_accounts" || method === "eth_requestAccounts") return selected ? [selected] : [];
 			if (method === "wallet_switchEthereumChain") return null;
+			if (method === "wallet_getCapabilities") {
+				const chainId = (await call("eth_chainId", [])) as string;
+				return { [chainId]: { atomic: { status: "unsupported" } } };
+			}
+			if (method === "wallet_sendCalls") {
+				const req = (params as [{ from?: Address; calls: { to: Address; data: Hex; value?: Hex }[] }])[0];
+				const batch = { hashes: [] as Hex[], failed: false };
+				for (const c of req.calls) {
+					try {
+						batch.hashes.push((await call("eth_sendTransaction", [{ from: req.from ?? selected, to: c.to, data: c.data, value: c.value }])) as Hex);
+					} catch (err) {
+						if (!batch.hashes.length) throw err; // nothing sent: like a rejected request
+						batch.failed = true;
+						break;
+					}
+				}
+				const id = crypto.randomUUID();
+				batches.set(id, batch);
+				return { id };
+			}
+			if (method === "wallet_getCallsStatus") {
+				const batch = batches.get((params as [string])[0]);
+				if (!batch) throw Object.assign(new Error("unknown batch"), { code: 5730 });
+				const receipts = (await Promise.all(batch.hashes.map((h) => call("eth_getTransactionReceipt", [h])))) as ({ transactionHash: Hex; status: string } | null)[];
+				if (receipts.some((r) => !r)) return { version: "2.0.0", status: 100, atomic: false };
+				const failed = batch.failed || receipts.some((r) => r!.status !== "0x1");
+				return { version: "2.0.0", status: failed ? 600 : 200, atomic: false, receipts: receipts.map((r) => ({ transactionHash: r!.transactionHash, status: r!.status })) };
+			}
 			return call(method, params ?? []);
 		},
 		on: (ev, fn) => void (listeners.get(ev) ?? listeners.set(ev, new Set()).get(ev)!).add(fn),
@@ -175,6 +205,55 @@ export async function sendTransaction(tx: { to: Address | null; data: Hex; value
 	if (tx.value) params.value = numberToHex(tx.value);
 	if (tx.gas) params.gas = numberToHex(tx.gas);
 	return p.request({ method: "eth_sendTransaction", params: [params] });
+}
+
+// EIP-5792: several calls in one wallet request
+
+/** `atomic`: the calls went out as one transaction (one receipt for all of them). */
+export type CallsResult = { status: number; atomic?: boolean; receipts: { transactionHash?: Hex; status?: string }[] };
+
+/** Whether the wallet takes wallet_sendCalls on this chain (atomically or not). */
+export async function canSendCalls(chainId: number): Promise<boolean> {
+	const p = wallet.current?.provider;
+	if (!p || !wallet.account) return false;
+	try {
+		const caps = (await p.request({ method: "wallet_getCapabilities", params: [wallet.account, [numberToHex(chainId)]] })) as Record<string, unknown> | null;
+		return !!caps && typeof caps === "object";
+	} catch {
+		return false;
+	}
+}
+
+/** Send calls as one request; resolves with the wallet's id for them. */
+export async function sendCalls(chainId: number, calls: { to: Address; data: Hex; value: string }[]): Promise<string> {
+	const p = wallet.current?.provider;
+	if (!p || !wallet.account) throw new Error("no wallet connected");
+	const base = {
+		from: wallet.account,
+		chainId: numberToHex(chainId),
+		calls: calls.map((c) => ({ to: c.to, data: c.data, value: numberToHex(BigInt(c.value)) })),
+	};
+	let res: unknown;
+	try {
+		res = await p.request({ method: "wallet_sendCalls", params: [{ version: "2.0.0", atomicRequired: false, ...base }] });
+	} catch (err) {
+		// wallets on the first draft of EIP-5792 only know version "1.0"
+		if (isUserRejection(err) || !/version/i.test((err as Error)?.message ?? "")) throw err;
+		res = await p.request({ method: "wallet_sendCalls", params: [{ version: "1.0", ...base }] });
+	}
+	const id = typeof res === "string" ? res : (res as { id?: string })?.id;
+	if (!id) throw new Error("the wallet didn't return an id for the batch");
+	return id;
+}
+
+/** The batch's status, or undefined while it's pending. Handles v2 (numeric) and v1 ("CONFIRMED") replies. */
+export async function callsStatus(id: string): Promise<CallsResult | undefined> {
+	const p = wallet.current?.provider;
+	if (!p) throw new Error("no wallet connected");
+	const r = (await p.request({ method: "wallet_getCallsStatus", params: [id] })) as { status?: number | string; atomic?: boolean; receipts?: CallsResult["receipts"] };
+	const status = r.status === "CONFIRMED" ? 200 : r.status === "PENDING" ? 100 : Number(r.status);
+	if (!status || status < 200) return undefined;
+	return { status, atomic: r.atomic, receipts: r.receipts ?? [] };
 }
 
 export function isUserRejection(err: unknown) {

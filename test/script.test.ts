@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Address, Hex } from "viem";
 import type { AppContext } from "../src/app.ts";
 import { createContext } from "../src/app.ts";
 import { finalize, prepare } from "../src/deploy.ts";
 import type { Plan, SignRequest, SimulateOptions } from "../src/script/engine.ts";
-import { execute, simulate } from "../src/script/engine.ts";
+import { batchCalls, execute, journalBatch, simulate } from "../src/script/engine.ts";
 import { Journal } from "../src/script/journal.ts";
 import { startServer } from "../src/server.ts";
 import { formatPlan, planJSON } from "../src/script/plan.ts";
@@ -304,6 +304,57 @@ describe("live runs", () => {
 		expect(activeJournal(file)).toBe(false);
 	}, 60_000);
 
+	/** what a wallet does with wallet_sendCalls (non-atomic): send each call, return the hashes */
+	const sendAll = async (calls: Exclude<ReturnType<typeof batchCalls>, string>) => {
+		const hashes: Hex[] = [];
+		for (const c of calls) {
+			hashes.push((await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from: alice, to: c.tx.to, data: c.tx.data }] } as never)) as Hex);
+		}
+		return hashes;
+	};
+
+	test("a batch: sent in one wallet request, then recorded without asking again", async () => {
+		const file = write("batch", PLAN.replaceAll("Live", "Bat"));
+		const expected = await simulate(ctx, file, { from: alice });
+		const calls = batchCalls(expected);
+		if (typeof calls === "string") throw new Error(calls);
+		expect(calls.map((c) => `${c.unit}#${c.index}`)).toEqual(["token#0", "vault#0", "fund#0", "fund#1"]);
+		const hashes = await sendAll(calls);
+		expect(journalBatch(ctx, file, expected, "b1", calls, hashes)).toBe(4);
+
+		const w = wallet();
+		const r = execute(ctx, file, { expected, submit: w.submit, batch: "b1" });
+		await r.done;
+		expect(r.plan.error).toBeUndefined();
+		expect(w.asked).toEqual([]);
+		expect(r.plan.units.flatMap((u) => u.steps).map((s) => [!!s.batched, !!s.replayed])).toEqual(Array(4).fill([true, false]));
+		expect(ctx.store.get("BatVault", 1)?.transactionHash).toBe(hashes[1]);
+		expect(r.plan.units[3]!.value).toBe("10000000000000000000");
+		expect(activeJournal(file)).toBe(false);
+	}, 60_000);
+
+	test("a batch that stopped part-way: the rest is asked for one by one", async () => {
+		const file = write("halfbatch", PLAN.replaceAll("Live", "Half"));
+		const expected = await simulate(ctx, file, { from: alice });
+		const calls = batchCalls(expected) as Exclude<ReturnType<typeof batchCalls>, string>;
+		const hashes = await sendAll(calls.slice(0, 2)); // the deploys went through, the calls didn't
+		expect(journalBatch(ctx, file, expected, "b2", calls, hashes)).toBe(2);
+		const w = wallet();
+		const r = execute(ctx, file, { expected, submit: w.submit, batch: "b2" });
+		await r.done;
+		expect(r.plan.error).toBeUndefined();
+		expect(w.asked.map((q) => `${q.unit}#${q.index}`)).toEqual(["fund#0", "fund#1"]);
+	}, 60_000);
+
+	test("CREATE deploys and single transactions aren't batched", async () => {
+		const one = await simulate(ctx, write("one", `.deploy("t", "Token", ({ wallet }) => ["O", "O", 18, 1n, wallet], { as: "OneToken" })`), { from: alice });
+		expect(batchCalls(one)).toBe("fewer than two transactions to send");
+		const create = await simulate(ctx, write("create", `
+			.deploy("a", "Token", ({ wallet }) => ["A", "A", 18, 1n, wallet], { as: "CrA", method: "create" })
+			.deploy("b", "Token", ({ wallet }) => ["B", "B", 18, 1n, wallet], { as: "CrB" })`), { from: alice });
+		expect(batchCalls(create)).toBe("a CREATE deployment can't be batched");
+	}, 60_000);
+
 	test("stops before sending anything the reviewed plan doesn't have", async () => {
 		const file = write("diverge", `
 			.prompt("sym", "string", { default: "A" })
@@ -371,6 +422,63 @@ export default plan()
 			expect(ctx.store.get("ServedToken", 1)?.args[1]).toBe("SRV");
 			// a stale reply for a request that's no longer waiting is refused
 			expect((await call("/api/run/signed", { id: signed[0], hash: `0x${"00".repeat(32)}` })).status).toBe(409);
+		} finally {
+			await server.stop();
+		}
+	}, 60_000);
+});
+
+describe("server: a batched run", () => {
+	test("the page sends the batch, reports its receipts, and the run records it", async () => {
+		const file = join(project.dir, "deploy", "served-batch.ts");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan()
+	.deploy("t", "Token", ({ wallet }) => ["SB", "SB", 18, 5n, wallet], { as: "SBToken" })
+	.call("give", ({ t }) => t.transfer("0x000000000000000000000000000000000000dEaD", 1n));
+`);
+		const server = startServer(ctx, { port: 0, script: { path: file } });
+		const call = async <T = any>(path: string, body?: unknown) => {
+			const res = await fetch(`http://127.0.0.1:${server.port}${path}`, {
+				method: body === undefined ? "GET" : "POST",
+				headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+				body: body === undefined ? undefined : JSON.stringify(body),
+			});
+			return { status: res.status, data: (await res.json()) as T };
+		};
+		try {
+			const sim = (await call("/api/plan/simulate", { from: alice })).data;
+			const started = (await call("/api/run", { planId: sim.plan.id, batch: true })).data;
+			expect(started.batch.status).toBe("awaiting");
+			expect(started.batch.calls).toHaveLength(2);
+			const { id } = started.batch;
+			const receipts = [];
+			for (const c of started.batch.calls) {
+				const hash = await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from: alice, to: c.tx.to, data: c.tx.data }] } as never);
+				receipts.push({ transactionHash: hash, status: "0x1" });
+			}
+			expect((await call("/api/run/batch", { id, callsId: "wallet-1" })).data.batch.status).toBe("pending");
+			expect((await call("/api/run/batch", { id, callsId: "again" })).status).toBe(409);
+			const done = (await call("/api/run/batch", { id, result: { status: 200, atomic: false, receipts } })).data;
+			expect(done.batch).toMatchObject({ status: "done", recorded: 2 });
+			let run;
+			for (let i = 0; i < 200; i++) {
+				run = (await call("/api/run")).data;
+				expect(run.request).toBeUndefined(); // nothing to sign one by one
+				if (run.status !== "running") break;
+				await Bun.sleep(20);
+			}
+			expect(run.status).toBe("done");
+			expect(ctx.store.get("SBToken", 1)?.transactionHash).toBe(receipts[0]!.transactionHash);
+
+			// a rejected batch fails the run; nothing is sent
+			const sim2 = (await call("/api/plan/simulate", { from: alice })).data;
+			expect(sim2.plan.units.map((u: { status: string }) => u.status)).toEqual(["reused", "done"]);
+			writeFileSync(file, readFileSync(file, "utf8").replace("SBToken", "SBToken2"));
+			const sim3 = (await call("/api/plan/simulate", { from: alice })).data;
+			const b = (await call("/api/run", { planId: sim3.plan.id, batch: true })).data.batch;
+			const rejected = (await call("/api/run/batch", { id: b.id, error: "rejected in the wallet" })).data;
+			expect(rejected.status).toBe("failed");
+			expect(rejected.plan.error.message).toBe("rejected in the wallet");
 		} finally {
 			await server.stop();
 		}
