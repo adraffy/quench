@@ -5,6 +5,7 @@ import { isAddress, isHex } from "viem";
 import { existsSync, readFileSync } from "node:fs";
 import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
+import { blockscoutExplorer } from "./blockscout.ts";
 import { CREATE2_FACTORY, redact } from "./chain.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { finalize, prepare } from "./deploy.ts";
@@ -340,9 +341,12 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	};
 	let port = 0;
 
+	// this chain's Blockscout explorer, looked up once (the session waits for it)
+	let blockscout: string | undefined;
+	const blockscoutReady = ctx.anvil ? Promise.resolve() : blockscoutExplorer(ctx.chain.chain.id).then((u) => void (blockscout = u));
 	const verifiers = () => {
 		if (ctx.anvil) return Object.fromEntries(VERIFIERS.map((v) => [v, "not available on a local anvil chain"])) as Record<Verifier, string>;
-		return verifierAvailability(ctx.project.config, ctx.project.envSources);
+		return verifierAvailability(ctx.project.config, ctx.project.envSources, process.env, { explorer: blockscout, chainId: ctx.chain.chain.id });
 	};
 
 	const startVerify = (label: string, version: number, verifier: Verifier): VerifyJob => {
@@ -352,7 +356,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		const r = ctx.store.get(label, version)!;
 		const job: VerifyJob = { label, version, verifier, status: "running", output: "", startedAt: Date.now() };
 		jobs.set(key, job);
-		void runVerify(ctx.project.root, verifyArgs(ctx.project.root, ctx.chain.chain.id, r, verifier), forgeEnv(ctx.project.profile))
+		void runVerify(ctx.project.root, verifyArgs(ctx.project.root, ctx.chain.chain.id, r, verifier, { blockscout }), forgeEnv(ctx.project.profile))
 			.then(({ ok, output }) => {
 				job.output = output.slice(-4000);
 				job.status = ok ? "verified" : "failed";
@@ -380,6 +384,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		}
 		if (method === "GET" && path === "/api/about") return json(await about(ctx));
 		if (method === "GET" && path === "/api/session") {
+			await blockscoutReady;
 			const { chain } = ctx.chain;
 			return json({
 				chain: {

@@ -36,7 +36,8 @@ src/
   anvil.ts            spawn anvil (--anvil, plan simulations)
   server.ts           Bun.serve: static UI, /api/*, token + Host checks, pending deploys, runs
   pending.ts          deployments/<chainId>/.pending/ (sent, not yet recorded)
-  verify.ts           forge verify-contract
+  verify.ts           forge verify-contract (Etherscan, Sourcify, Blockscout)
+  blockscout.ts       a chain's Blockscout explorer (registry, or QUENCH_BLOCKSCOUT_<chainId>)
   env.ts              .env parsing, global config dir, settings.json
   config-commands.ts  quench rpc / quench etherscan
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)

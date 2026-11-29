@@ -52,6 +52,15 @@ test("etherscanKeySource", () => {
 	expect(verifierAvailability(config(null), {}, {}).etherscan).toMatch(/no Etherscan API key/);
 });
 
+test("Blockscout: available when the chain has an explorer", async () => {
+	const { blockscoutExplorer } = await import("../src/blockscout.ts");
+	const config = { etherscan: null } as never;
+	expect(verifierAvailability(config, {}, {}, { explorer: "https://base.blockscout.com/", chainId: 8453 }).blockscout).toBeNull();
+	expect(verifierAvailability(config, {}, {}, { chainId: 59144 }).blockscout).toMatch(/QUENCH_BLOCKSCOUT_59144/);
+	// your own instance wins over the registry (no network needed)
+	expect(await blockscoutExplorer(31337, { QUENCH_BLOCKSCOUT_31337: "https://scout.example" })).toBe("https://scout.example/");
+});
+
 test("summarizeBuild", async () => {
 	const { summarizeBuild } = await import("../src/project.ts");
 	const s = summarizeBuild(`Compiling 3 files with Solc 0.8.38

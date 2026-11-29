@@ -222,6 +222,14 @@ describe("verification", () => {
 		expect(args).not.toContain("--constructor-args");
 		expect(args).not.toContain("--num-of-optimizations");
 	});
+
+	test("verifyArgs points Blockscout at the chain's explorer API", () => {
+		const r = { address: "0x0000000000000000000000000000000000000001", artifact: "src/X.sol:X", argsEncoded: "0x", compiler: { version: "0.8.30", optimizer: { enabled: false, runs: 200 }, viaIR: false } } as never;
+		const args = verifyArgs("/p", 8453, r, "blockscout", { blockscout: "https://base.blockscout.com/" }).join(" ");
+		expect(args).toContain("--verifier blockscout");
+		expect(args).toContain("--verifier-url https://base.blockscout.com/api/");
+		expect(verifyArgs("/p", 1, r, "sourcify", { blockscout: "https://x/" })).not.toContain("--verifier-url");
+	});
 });
 
 

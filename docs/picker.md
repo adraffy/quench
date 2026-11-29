@@ -183,10 +183,11 @@ forge verify-contract <address> <path:Name> \
   --constructor-args <hex> \
   --compiler-version <from artifact metadata> \
   --num-of-optimizations <runs if enabled> \
-  --verifier etherscan|sourcify --watch
+  --verifier etherscan|sourcify|blockscout --watch
+  [--verifier-url https://<explorer>/api/]   # blockscout
 ```
 
-Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's global `.env` via Settings or `quench etherscan`) or `foundry.toml` `[etherscan]`; if missing, the Etherscan checkbox is disabled with a hint. Sourcify needs no key. Success is written into the record. Solar builds can't be verified yet; quench says so.
+Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's global `.env` via Settings or `quench etherscan`) or `foundry.toml` `[etherscan]`; if missing, the Etherscan checkbox is disabled with a hint. Sourcify needs no key. Blockscout needs no key, only the chain's explorer (`src/blockscout.ts`: `QUENCH_BLOCKSCOUT_<chainId>`, else Blockscout's registry at chains.blockscout.com, looked up once when quench starts); without one its checkbox is disabled with a hint. Success is written into the record. Solar builds can't be verified yet; quench says so.
 
 ## Wallet (UI)
 

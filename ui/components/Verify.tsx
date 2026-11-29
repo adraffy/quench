@@ -5,7 +5,7 @@ import { isSolarVersion, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 
-export const VERIFIER_NAMES: Record<Verifier, string> = { etherscan: "Etherscan", sourcify: "Sourcify" };
+export const VERIFIER_NAMES: Record<Verifier, string> = { etherscan: "Etherscan", sourcify: "Sourcify", blockscout: "Blockscout" };
 
 /** Verification status per verifier, with buttons to start or retry. */
 export function VerifyStatus({ d }: { d: Deployment }) {
