@@ -1,0 +1,550 @@
+// Script mode: the plan (simulated), its prompts as a form, and a live run signed in the browser.
+
+import {
+	AlertTriangle, ArrowLeft, CheckCircle2, CircleDashed, CircleStop, FormInput, ListChecks, Loader2, Play, RefreshCw, Wallet, XCircle,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Address } from "viem";
+import type { Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
+import { api, ApiError } from "../api.ts";
+import { useApp } from "../context.ts";
+import { fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
+import { storage } from "../lib/storage.ts";
+import { cn } from "../lib/utils.ts";
+import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
+import type { FormCtx, Param } from "./AbiForm.tsx";
+import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
+import { CopyButton, Hex, Row, Ver } from "./common.tsx";
+import { WalletMenu } from "./Header.tsx";
+import { Section, SectionDivider } from "./Section.tsx";
+import { Badge } from "./ui/badge.tsx";
+import { Button } from "./ui/button.tsx";
+import { Checkbox } from "./ui/checkbox.tsx";
+import { VERIFIER_NAMES } from "./Verify.tsx";
+
+const SENDER_NOTE: Record<Plan["senderSource"], string> = {
+	flag: "--from",
+	records: "last deployer on record",
+	placeholder: "placeholder; connect a wallet",
+};
+
+const txCount = (p: Plan) => p.units.reduce((n, u) => n + u.steps.length, 0);
+const replayedCount = (p: Plan) => p.units.reduce((n, u) => n + u.steps.filter((s) => s.replayed).length, 0);
+
+function fmtGas(g: string | undefined) {
+	if (!g || g === "0") return "";
+	const n = Number(g);
+	return n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+}
+
+function fmtValue(v: unknown) {
+	if (v === undefined || v === null) return "";
+	return typeof v === "string" ? v : JSON.stringify(v);
+}
+
+export function PlanView() {
+	const app = useApp();
+	const { session } = app;
+	const w = useWallet();
+	const [state, setState] = useState<PlanState>();
+	const [run, setRunState] = useState<RunState | null>(null);
+	// polls and replies can arrive out of order: keep the newest state of a run
+	const setRun = (next: RunState | null) =>
+		setRunState((prev) => (next && prev && next.startedAt === prev.startedAt && next.rev < prev.rev ? prev : next));
+	/** the finished run stays on screen until dismissed */
+	const [showRun, setShowRun] = useState(false);
+	const [values, setValues] = useState<Record<string, unknown>>({});
+	const [simulating, setSimulating] = useState(false);
+	const [problem, setProblem] = useState<string>();
+	const [verify, setVerify] = useState<Verifier[]>(() => storage.get<Verifier[]>("verifyAfter") ?? []);
+	/** this page started the run: ask the wallet as soon as a transaction is ready */
+	const autoSign = useRef(false);
+	const handled = useRef(new Set<string>());
+	const [signing, setSigning] = useState<string>();
+	const seq = useRef(0);
+
+	const plan = state?.plan ?? null;
+	const running = run?.status === "running";
+	const prompts = plan?.prompts ?? [];
+	const params = useMemo(() => prompts.map((p) => ({ name: p.key, type: p.type }) as Param), [JSON.stringify(prompts.map((p) => [p.key, p.type]))]);
+
+	const initValues = (s: PlanState) => {
+		const p = s.plan;
+		if (!p) return;
+		setValues(Object.fromEntries(p.prompts.map((x) => [x.key, s.values[x.key] ?? x.value ?? x.default ?? defaultValue({ name: x.key, type: x.type } as Param)])));
+	};
+
+	// boot: the plan as simulated at startup, and a run in progress (e.g. after a reload)
+	useEffect(() => {
+		void (async () => {
+			try {
+				const [s, r] = await Promise.all([api<PlanState>("/api/plan"), api<RunState | null>("/api/run")]);
+				setState(s);
+				initValues(s);
+				setRun(r);
+				setShowRun(!!r);
+			} catch (err) {
+				setProblem((err as Error).message);
+			}
+		})();
+	}, []);
+
+	const simulate = useCallback(async (opts: { from?: Address; values?: Record<string, unknown> } = {}) => {
+		const id = ++seq.current;
+		setSimulating(true);
+		try {
+			const s = await api<PlanState>("/api/plan/simulate", opts);
+			if (id !== seq.current) return;
+			setState(s);
+			setProblem(undefined);
+		} catch (err) {
+			if (id === seq.current) setProblem((err as Error).message);
+		} finally {
+			if (id === seq.current) setSimulating(false);
+		}
+	}, []);
+
+	const fromFor = () => w.account ?? (plan?.senderSource === "flag" ? plan.sender : undefined);
+	// values left at the prompt's default aren't sent, so the plan says "default"
+	const promptValues = () =>
+		Object.fromEntries(
+			cleanValues(params, prompts.map((p) => values[p.key]))
+				.map((v, i) => [prompts[i]!.key, v, prompts[i]!.default] as const)
+				.filter(([, v, d]) => d === undefined || JSON.stringify(v) !== JSON.stringify(d))
+				.map(([k, v]) => [k, v]),
+		);
+
+	// simulate as the connected wallet
+	useEffect(() => {
+		if (!plan || running || showRun || !w.account || w.account === plan.sender) return;
+		void simulate({ from: w.account, values: promptValues() });
+	}, [w.account, plan?.sender, running, showRun]);
+
+	// prompt edits re-simulate
+	const localErrors = useMemo(() => collectErrors(params, prompts.map((p) => values[p.key])), [params, values]);
+	const edited = useRef(false);
+	useEffect(() => {
+		if (!edited.current || running || localErrors.length) return;
+		const t = setTimeout(() => void simulate({ from: fromFor(), values: promptValues() }), 500);
+		return () => clearTimeout(t);
+	}, [JSON.stringify(values)]);
+
+	// follow a run
+	useEffect(() => {
+		if (!running) return;
+		const t = setInterval(async () => {
+			const next = await api<RunState | null>("/api/run").catch(() => undefined);
+			if (next !== undefined) setRun(next);
+		}, 1000);
+		return () => clearInterval(t);
+	}, [running]);
+
+	// records appear as deployments confirm; a finished run may have started verifications
+	const recorded = run?.plan.units.filter((u) => u.status === "deployed").length ?? 0;
+	useEffect(() => {
+		if (recorded) void app.refreshDeployments();
+	}, [recorded]);
+	useEffect(() => {
+		if (run && !running) {
+			void app.refreshDeployments();
+			app.refreshJobs();
+		}
+	}, [run?.status]);
+
+	const sign = async (req: SignRequest) => {
+		if (handled.current.has(req.id)) return; // never ask the wallet twice for the same transaction
+		handled.current.add(req.id);
+		setSigning(req.id);
+		try {
+			let hash;
+			try {
+				hash = await sendTransaction({ to: req.tx.to, data: req.tx.data, value: BigInt(req.tx.value), gas: req.tx.gas ? BigInt(req.tx.gas) : undefined });
+			} catch (err) {
+				const error = isUserRejection(err) ? "rejected in the wallet" : ((err as Error).message ?? String(err)).split("\n")[0];
+				setRun(await api<RunState>("/api/run/signed", { id: req.id, error }));
+				return;
+			}
+			setRun(await api<RunState>("/api/run/signed", { id: req.id, hash }));
+		} catch (err) {
+			setProblem((err as Error).message);
+		} finally {
+			setSigning(undefined);
+		}
+	};
+
+	const req = run?.request;
+	const walletReady = !!w.account && w.account === run?.sender && w.chainId === session.chain.id;
+	useEffect(() => {
+		if (req && autoSign.current && walletReady && !handled.current.has(req.id)) void sign(req);
+	}, [req?.id, walletReady]);
+
+	const execute = async () => {
+		if (!plan) return;
+		autoSign.current = true;
+		try {
+			const r = await api<RunState>("/api/run", { planId: plan.id, verify: session.anvil ? [] : verify.filter((v) => !session.verifiers[v]) });
+			setRun(r);
+			setShowRun(true);
+			setProblem(undefined);
+		} catch (err) {
+			setProblem(err instanceof ApiError ? err.message : (err as Error).message);
+		}
+	};
+
+	const backToPlan = () => {
+		setShowRun(false);
+		autoSign.current = false;
+		void simulate({ from: fromFor(), values: promptValues() });
+	};
+
+	if (!state) {
+		return problem ? <p className="py-24 text-center text-destructive">{problem}</p> : <div className="flex justify-center py-24 text-muted-foreground"><Loader2 className="animate-spin" /></div>;
+	}
+
+	const live = showRun && run ? run : null;
+	const serverErrors = new Map<string, string>();
+	if (plan?.error && prompts.some((p) => p.key === plan.error!.unit)) serverErrors.set(plan.error.unit, plan.error.message);
+	const formCtx: FormCtx = { candidates: app.candidates, me: w.account, serverErrors, showAll: true, refreshKey: app.refreshKey };
+
+	return (
+		<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+			<div className="grid min-w-0 gap-4">
+				<div className="flex flex-wrap items-start gap-3">
+					<div className="grid gap-1">
+						<h1 className="flex items-center gap-2 text-xl font-semibold"><ListChecks className="size-5 text-muted-foreground" /> <span className="font-mono">{state.script}</span></h1>
+						<div className="text-xs text-muted-foreground">
+							{plan ? `${plan.units.length} unit${plan.units.length === 1 ? "" : "s"} · ` : ""}
+							{live ? `run started ${new Date(live.startedAt).toLocaleTimeString()}` : `simulated on a fork of ${session.chain.name}`}
+						</div>
+					</div>
+					{!live && (
+						<Button variant="outline" size="sm" className="ml-auto" disabled={simulating || running} onClick={() => void simulate({ from: fromFor(), values: promptValues() })} title="Load the plan file again and simulate it">
+							<RefreshCw className={cn(simulating && "animate-spin")} /> {simulating ? "Simulating…" : "Simulate again"}
+						</Button>
+					)}
+				</div>
+
+				{(state.loadError || problem) && (
+					<p className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive">
+						<AlertTriangle className="mt-0.5 size-4 shrink-0" /> {state.loadError ?? problem}
+					</p>
+				)}
+
+				{prompts.length > 0 && (
+					<Section title="Inputs" icon={<FormInput />}>
+						<div className={cn("grid gap-5", (live || running) && "pointer-events-none opacity-60")}>
+							{prompts.map((p, i) => (
+								<div key={p.key} className="grid gap-1.5">
+									{p.label !== p.key && <div className="text-sm font-medium">{p.label}</div>}
+									<AbiForm
+										params={[params[i]!]}
+										values={[values[p.key]]}
+										onChange={([v]) => {
+											edited.current = true;
+											setValues((x) => ({ ...x, [p.key]: v }));
+										}}
+										ctx={formCtx}
+									/>
+									{p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
+								</div>
+							))}
+						</div>
+					</Section>
+				)}
+
+				{plan && (
+					<Section title="Plan" icon={<ListChecks />}>
+						<div className={cn("-mx-5 grid transition-opacity", simulating && !live && "opacity-60")}>
+							{plan.units.map((u) => (
+								<UnitRow key={u.key} u={u} live={live?.plan.units[u.n - 1]} run={live} plan={plan} />
+							))}
+						</div>
+					</Section>
+				)}
+			</div>
+
+			<Section title={live ? "Run" : "Summary"} icon={live ? <Play /> : <ListChecks />} className="xl:sticky xl:top-20">
+				{plan ? (
+					<div className="grid gap-3">
+						<Summary plan={plan} run={live} />
+						{!live && plan.resumed && !plan.error && (
+							<p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
+								A run started {new Date(plan.resumed.startedAt).toLocaleString()} didn't finish. The {plan.resumed.steps} transaction{plan.resumed.steps === 1 ? " it" : "s it"} sent {plan.resumed.steps === 1 ? "isn't" : "aren't"} sent again.
+							</p>
+						)}
+						{!live && !session.anvil && txCount(plan) > 0 && (
+							<div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+								<span className="text-muted-foreground">Verify deployments:</span>
+								{(Object.keys(session.verifiers) as Verifier[]).map((v) => (
+									<label key={v} className={cn("flex items-center gap-2", session.verifiers[v] && "opacity-50")} title={session.verifiers[v] ?? ""}>
+										<Checkbox
+											disabled={!!session.verifiers[v]}
+											checked={verify.includes(v) && !session.verifiers[v]}
+											onCheckedChange={(c) => {
+												const next = c ? [...new Set([...verify, v])] : verify.filter((x) => x !== v);
+												setVerify(next);
+												storage.set("verifyAfter", next);
+											}}
+										/>
+										{VERIFIER_NAMES[v]}
+									</label>
+								))}
+							</div>
+						)}
+						<SectionDivider />
+						{live ? (
+							<RunAction run={live} walletReady={walletReady} signing={!!req && (signing === req.id || handled.current.has(req.id))} onSign={() => req && void sign(req)} onBack={backToPlan} />
+						) : (
+							<PlanAction plan={plan} simulating={simulating} running={running} onExecute={execute} onShowRun={() => setShowRun(true)} />
+						)}
+					</div>
+				) : (
+					<p className="text-sm text-muted-foreground">{simulating ? "Simulating…" : "Fix the plan file, then simulate again."}</p>
+				)}
+			</Section>
+		</div>
+	);
+}
+
+function Summary({ plan, run }: { plan: Plan; run: RunState | null }) {
+	const { session, price } = useApp();
+	const w = useWallet();
+	const sym = session.chain.nativeCurrency.symbol;
+	const usd = price && "usd" in price ? price.usd : undefined;
+	const txs = txCount(plan);
+	const earlier = replayedCount(plan);
+	const mine = w.account && w.account === plan.sender;
+	return (
+		<div className="grid gap-1.5">
+			<Row label="Sender">
+				<Hex value={plan.sender} short className="max-w-full" />
+				<span className="text-xs text-muted-foreground">{mine ? "your wallet" : SENDER_NOTE[plan.senderSource]}</span>
+			</Row>
+			<Row label="Sends">
+				{txs ? `${txs} transaction${txs === 1 ? "" : "s"}` : "nothing"}
+				{earlier > 0 && <span className="text-muted-foreground"> ({earlier} sent earlier)</span>}
+			</Row>
+			{!run && txs > 0 && (
+				<>
+					<Row label="Gas">{BigInt(plan.gas).toLocaleString("en-US")}</Row>
+					{plan.cost && <Row label="Ether"><span className="font-semibold text-mint">~{fmtUnits(BigInt(plan.cost), 18)}</span></Row>}
+					{plan.cost && usd !== undefined && <Row label="USD"><span className="font-semibold text-mint">~{fmtUsd(plan.cost, usd)}</span></Row>}
+					{plan.cost && sym !== "ETH" && <Row label="Cost">{fmtNative(plan.cost, sym)}</Row>}
+				</>
+			)}
+		</div>
+	);
+}
+
+function PlanAction({ plan, simulating, running, onExecute, onShowRun }: { plan: Plan; simulating: boolean; running: boolean; onExecute(): void; onShowRun(): void }) {
+	const { session } = useApp();
+	const w = useWallet();
+	const realMainnet = session.chain.id === 1 && !session.anvil;
+	const txs = txCount(plan) - replayedCount(plan);
+	if (running) return <Button size="lg" className="w-full" onClick={onShowRun}><Loader2 className="animate-spin" /> A run is in progress</Button>;
+	if (plan.error) {
+		return <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">The plan fails at <b>{plan.error.unit}</b> (#{plan.error.n}). Fix it, then simulate again.</p>;
+	}
+	if (!w.account) return <WalletMenu big />;
+	if (w.chainId !== session.chain.id) {
+		return <Button size="lg" className="w-full" onClick={() => switchChain(session.chain).catch((e) => alert(e.message))}>Switch wallet to {session.chain.name}</Button>;
+	}
+	if (plan.sender !== w.account || simulating) return <Button size="lg" className="w-full" disabled><Loader2 className="animate-spin" /> Simulating as your wallet…</Button>;
+	if (!txs && !plan.resumed) return <Button size="lg" className="w-full" disabled><CheckCircle2 /> Nothing to send</Button>;
+	return (
+		<Button size="lg" variant={realMainnet ? "destructive" : "default"} className="w-full" onClick={onExecute}>
+			<Play /> {plan.resumed ? "Resume" : "Execute"}{txs ? ` · ${txs} transaction${txs === 1 ? "" : "s"}` : ""}{realMainnet ? " on mainnet" : ""}
+		</Button>
+	);
+}
+
+function RunAction({ run, walletReady, signing, onSign, onBack }: { run: RunState; walletReady: boolean; signing: boolean; onSign(): void; onBack(): void }) {
+	const { session, explorer } = useApp();
+	const w = useWallet();
+	const cur = run.plan.current;
+	const sent = run.plan.units.reduce((n, u) => n + u.steps.filter((s) => !s.replayed).length, 0);
+
+	if (run.status === "running") {
+		let main: React.ReactNode;
+		if (run.request) {
+			const what = describeStep(run.request.step);
+			main = !walletReady ? (
+				<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
+					<Wallet className="mt-0.5 size-4 shrink-0" />
+					{w.account !== run.sender ? <span>Switch your wallet to <span className="font-mono">{shortAddr(run.sender)}</span>, the account this run was simulated with.</span> : <span>Switch your wallet to {session.chain.name}.</span>}
+				</p>
+			) : signing ? (
+				<Button size="lg" className="w-full" disabled><Loader2 className="animate-spin" /> Confirm in your wallet…</Button>
+			) : (
+				<Button size="lg" className="w-full" onClick={onSign}><Wallet /> Sign {what}</Button>
+			);
+			main = <div className="grid gap-2"><div className="text-sm"><span className="text-muted-foreground">#{run.request.n} {run.request.unit}:</span> {what}</div>{main}</div>;
+		} else if (cur?.phase === "confirming" && cur.hash) {
+			const href = explorer("tx", cur.hash);
+			main = (
+				<div className="grid justify-items-center gap-1 rounded-lg bg-primary/10 px-3 py-3 text-sm">
+					<span className="flex items-center gap-2 font-medium text-primary"><Loader2 className="size-4 animate-spin" /> Waiting for confirmation…</span>
+					<span className="grid h-6 w-full grid-cols-[1fr_auto_1fr] items-center gap-1 text-xs leading-none text-muted-foreground">
+						<span className="justify-self-end">tx</span>
+						{href ? <a className="font-mono underline-offset-2 hover:underline" href={href} target="_blank" rel="noreferrer">{shortAddr(cur.hash)}</a> : <span className="font-mono">{shortAddr(cur.hash)}</span>}
+						<CopyButton text={cur.hash} className="justify-self-start" />
+					</span>
+				</div>
+			);
+		} else {
+			main = <Button size="lg" className="w-full" disabled><Loader2 className="animate-spin" /> Running {cur ? cur.key : ""}…</Button>;
+		}
+		return (
+			<div className="grid gap-2">
+				{main}
+				<Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => void api("/api/run/stop", {}).catch(() => {})}>
+					<CircleStop /> Stop after this step
+				</Button>
+			</div>
+		);
+	}
+
+	const failed = run.plan.error;
+	return (
+		<div className="grid gap-2">
+			{failed ? (
+				<div className="grid gap-1 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+					<span className="font-medium">{run.status === "stopped" ? "Stopped" : "Failed"} at {failed.unit} (#{failed.n})</span>
+					<span className="whitespace-pre-wrap">{failed.message}</span>
+					{sent > 0 && <span className="text-xs">{sent} transaction{sent === 1 ? " was" : "s were"} sent; resuming won't send {sent === 1 ? "it" : "them"} again.</span>}
+				</div>
+			) : (
+				<p className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
+					<CheckCircle2 className="size-4" /> Done · {sent} transaction{sent === 1 ? "" : "s"} sent
+				</p>
+			)}
+			<Button size="lg" variant="outline" className="w-full" onClick={onBack}><ArrowLeft /> Back to the plan</Button>
+		</div>
+	);
+}
+
+function describeStep(s: Omit<PlanStep, "gas" | "hash" | "replayed">) {
+	return s.kind === "deploy" ? `deploy ${s.label}` : `${s.label ?? s.contract}.${s.fn?.split("(")[0]}`;
+}
+
+type Tone = "muted" | "primary" | "success" | "warning" | "destructive";
+const TONES: Record<Tone, string> = {
+	muted: "text-muted-foreground",
+	primary: "text-primary",
+	success: "text-success",
+	warning: "text-warning",
+	destructive: "text-destructive",
+};
+
+/** What a unit will do (simulation) or did (live run). */
+function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | null): { text: string; tone: Tone; icon?: React.ReactNode } {
+	if (run && live) {
+		const cur = run.plan.current;
+		if (live.status === "not run") {
+			if (cur?.n === u.n) {
+				if (cur.phase === "signing") return { text: "sign in wallet", tone: "warning", icon: <Wallet /> };
+				return { text: cur.phase === "confirming" ? "confirming" : "running", tone: "primary", icon: <Loader2 className="animate-spin" /> };
+			}
+			return run.status === "running" ? { text: "queued", tone: "muted", icon: <CircleDashed /> } : { text: "not run", tone: "muted" };
+		}
+		if (live.status === "failed") return { text: run.status === "stopped" ? "stopped" : "failed", tone: "destructive", icon: <XCircle /> };
+		if (live.status === "deployed") return { text: live.steps.every((s) => s.replayed) ? "deployed earlier" : "deployed", tone: "success", icon: <CheckCircle2 /> };
+		if (live.status === "reused") return { text: "reused", tone: "muted", icon: <CheckCircle2 /> };
+		if (live.status === "skipped") return { text: "skipped", tone: "muted" };
+		return { text: "done", tone: "success", icon: <CheckCircle2 /> };
+	}
+	switch (u.status) {
+		case "failed":
+			return { text: "fails", tone: "destructive", icon: <XCircle /> };
+		case "not run":
+			return { text: "not reached", tone: "muted" };
+		case "skipped":
+			return { text: "skipped", tone: "muted" };
+		case "reused":
+			return { text: "reuse", tone: "muted" };
+		case "deployed":
+			return u.steps.every((s) => s.replayed) ? { text: "sent earlier", tone: "muted" } : { text: `deploy · ${u.method?.toUpperCase()}`, tone: "primary" };
+	}
+	if (u.kind === "call") {
+		const n = u.steps.filter((s) => !s.replayed).length;
+		return n ? { text: `${n} transaction${n === 1 ? "" : "s"}`, tone: "primary" } : { text: u.steps.length ? "sent earlier" : "no transactions", tone: "muted" };
+	}
+	if (u.kind === "prompt") return { text: u.source === "set" ? "input" : "default", tone: "muted" };
+	return { text: u.kind, tone: "muted" };
+}
+
+function UnitRow({ u, live, run, plan }: { u: PlanUnit; live?: PlanUnit; run: RunState | null; plan: Plan }) {
+	const { session, price } = useApp();
+	const shown = run && live && live.status !== "not run" ? live : u;
+	const st = unitStatus(u, live, run);
+	const failed = (run ? run.plan.error : plan.error)?.n === u.n ? (run ? run.plan.error : plan.error) : undefined;
+	const price1 = plan.gasPrice ? BigInt(plan.gasPrice) : undefined;
+	const cost = (gas?: string) => (gas && gas !== "0" && price1 ? fmtNative(BigInt(gas) * price1, session.chain.nativeCurrency.symbol) : "");
+	const usd = price && "usd" in price ? price.usd : undefined;
+	const single = shown.kind === "deploy" && shown.steps.length === 1 ? shown.steps[0] : undefined;
+
+	let what: React.ReactNode = null;
+	if (shown.kind === "deploy" || shown.kind === "use") {
+		what = shown.label ? (
+			<span>
+				<span className="font-medium">{shown.label}</span> <Ver n={shown.version ?? "?"} />
+				{shown.contract && shown.contract !== shown.label && <span className="text-muted-foreground"> · {shown.contract}</span>}
+			</span>
+		) : null;
+	} else if (shown.kind === "at") {
+		what = <span className="font-medium">{shown.contract}</span>;
+	} else if (shown.kind === "prompt" || shown.kind === "compute") {
+		const v = fmtValue(shown.value);
+		what = v ? <span className="block truncate font-mono text-xs" title={v}>{v}</span> : null;
+	}
+
+	return (
+		<div className={cn("grid gap-1.5 border-t px-5 py-3 first:border-t-0", failed && "bg-destructive/5", run?.plan.current?.n === u.n && "bg-primary/5")}>
+			<div className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-baseline gap-x-2">
+				<span className="text-right font-mono text-xs text-muted-foreground">{u.n}</span>
+				<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+					<span className="font-mono text-sm font-semibold">{u.key}</span>
+					<Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal text-muted-foreground">{u.kind}</Badge>
+					<span className="min-w-0 text-sm">{what}</span>
+				</div>
+				<span className={cn("flex items-center gap-1 text-xs whitespace-nowrap [&_svg]:size-3.5", TONES[st.tone])}>{st.icon}{st.text}</span>
+			</div>
+			<div className="grid gap-1 pl-[2.25rem] text-xs">
+				{shown.address && (shown.kind === "deploy" || shown.kind === "use" || shown.kind === "at") && (
+					<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
+						<Hex value={shown.address} nowrap />
+						{single && !single.replayed && (
+							<span>
+								{fmtGas(single.gas)} gas{!run && cost(single.gas) && <> · ~{cost(single.gas)}{usd !== undefined && plan.gasPrice ? ` · ~${fmtUsd(BigInt(single.gas) * BigInt(plan.gasPrice), usd)}` : ""}</>}
+							</span>
+						)}
+						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
+					</div>
+				)}
+				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && (
+					<div className="truncate font-mono text-muted-foreground" title={JSON.stringify(shown.args, null, 1)}>
+						({shown.args.map((a) => (typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) ? shortAddr(a) : fmtValue(a))).join(", ")})
+					</div>
+				)}
+				{shown.kind === "call" && shown.steps.map((s, i) => (
+					<div key={i} className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
+						<span className="min-w-0 truncate font-mono text-foreground" title={JSON.stringify(s.args)}>
+							↳ {s.label ?? s.contract}.{s.fn?.split("(")[0]}({(s.args ?? []).map((a) => (typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) ? shortAddr(a) : fmtValue(a))).join(", ")})
+						</span>
+						{s.replayed ? <span>sent earlier</span> : <span>{fmtGas(s.gas)} gas{!run && cost(s.gas) ? ` · ~${cost(s.gas)}` : ""}</span>}
+						{s.value && s.value !== "0" && <span>value {fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span>}
+						{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
+					</div>
+				))}
+				{u.deps.length > 0 && <div className="text-muted-foreground">← {u.deps.join(", ")}</div>}
+				{shown.logs.map((l, i) => <div key={i} className="font-mono"><span className="text-version">›</span> {l}</div>)}
+				{failed && (
+					<div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive">
+						{failed.message}
+						{failed.at && <div className="mt-1 font-mono text-xs opacity-80">at {failed.at}</div>}
+					</div>
+				)}
+			</div>
+		</div>
+	);
+}

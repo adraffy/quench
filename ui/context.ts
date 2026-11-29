@@ -18,6 +18,8 @@ export type AppCtx = {
 	/** bumps whenever deployments change */
 	refreshKey: number;
 	refreshDeployments(): Promise<void>;
+	/** reload verification jobs (some are started by the server) */
+	refreshJobs(): void;
 	verify(d: { label: string; version: number }, v: Verifier): void;
 	candidates(internalType: string): Promise<Candidates>;
 	saveSettings(patch: { etherscanKey?: string | null; showPrices?: boolean }): Promise<void>;

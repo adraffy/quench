@@ -1,4 +1,4 @@
-import { ChevronDown, FlaskConical, Layers, Loader2, LogOut, Moon, Rocket, Settings, Sun, Unplug, Wallet } from "lucide-react";
+import { ChevronDown, FlaskConical, Layers, ListChecks, Loader2, LogOut, Moon, Rocket, Settings, Sun, Unplug, Wallet } from "lucide-react";
 import type { Address } from "viem";
 import { isUserRejection } from "../wallet.ts";
 import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
@@ -14,7 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 
-export type Tab = "deploy" | "deployments";
+export type Tab = "plan" | "deploy" | "deployments";
 
 export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 	const { session, deployments, pending, openSettings } = useApp();
@@ -48,7 +48,11 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 					</TooltipContent>
 				</Tooltip>
 				<nav className="flex gap-1">
-					<Button variant={tab === "deploy" ? "secondary" : "ghost"} size="sm" onClick={() => onTab("deploy")}><Rocket /> Deploy</Button>
+					{session.script ? (
+						<Button variant={tab === "plan" ? "secondary" : "ghost"} size="sm" onClick={() => onTab("plan")}><ListChecks /> Plan</Button>
+					) : (
+						<Button variant={tab === "deploy" ? "secondary" : "ghost"} size="sm" onClick={() => onTab("deploy")}><Rocket /> Deploy</Button>
+					)}
 					<Button variant={tab === "deployments" ? "secondary" : "ghost"} size="sm" onClick={() => onTab("deployments")}>
 						{confirming ? <Loader2 className="animate-spin" /> : <Layers />} Deployments {deployments.length > 0 && <span className="text-muted-foreground">{deployments.length}</span>}
 					</Button>

@@ -24,10 +24,10 @@ test("a .ts argument is a script; a missing one is a clear error", () => {
 	expect(r.err).toContain("no such script: deploy/nope.ts");
 });
 
-test("script options without a script are an error", () => {
+test("plan options without a plan are an error", () => {
 	const r = quench("--dry");
 	expect(r.code).toBe(1);
-	expect(r.err).toContain("--dry, --json, --from and --set are for scripts");
+	expect(r.err).toContain("--dry, --json, --from and --set are for plans");
 });
 
 test("unknown options point at --help", () => {

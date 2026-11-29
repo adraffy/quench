@@ -4,6 +4,7 @@ import type { Candidates, ContractInfo, Deployment, PendingDeploy, Price, Sessio
 import { api, hasToken } from "./api.ts";
 import { DeployView } from "./components/DeployView.tsx";
 import { Deployments } from "./components/Deployments.tsx";
+import { PlanView } from "./components/PlanView.tsx";
 import type { Tab } from "./components/Header.tsx";
 import { Header } from "./components/Header.tsx";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
@@ -57,7 +58,8 @@ export function App() {
 				setJobs(j);
 				setSettings(st);
 				setSession(s);
-				document.title = `quench · ${s.chain.name}`;
+				if (s.script) setTab("plan");
+				document.title = s.script ? `quench · ${s.script.path.split("/").at(-1)} · ${s.chain.name}` : `quench · ${s.chain.name}`;
 				setCodeCheck(async (a) => (await api<{ contract: boolean }>(`/api/code?address=${a}`)).contract);
 				discover({ reconnect: !s.anvil });
 				if (s.anvil) {
@@ -147,6 +149,9 @@ export function App() {
 			settings,
 			refreshKey,
 			refreshDeployments,
+			refreshJobs() {
+				void api<VerifyJob[]>("/api/verify").then(setJobs, () => {});
+			},
 			verify(d, v: Verifier) {
 				api<VerifyJob>("/api/verify", { label: d.label, version: d.version, verifier: v })
 					.catch((err) => ({ label: d.label, version: d.version, verifier: v, status: "failed" as const, output: (err as Error).message, startedAt: Date.now() }))
@@ -179,7 +184,11 @@ export function App() {
 	return (
 		<AppContext.Provider value={ctx}>
 			<Header tab={tab} onTab={setTab} />
-			{tab === "deploy" ? (
+			{tab === "plan" ? (
+				<main className="min-w-0 p-4 sm:p-6">
+					<PlanView />
+				</main>
+			) : tab === "deploy" ? (
 				<div className="grid md:grid-cols-[17rem_1fr]">
 					<ContractList
 						selected={contract?.id}

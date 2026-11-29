@@ -63,6 +63,8 @@ export type Session = {
 	/** null = available, otherwise why not. */
 	verifiers: Record<Verifier, string | null>;
 	anvil: { fork: string | null; forkBlock: number | null; spawned: boolean; accounts: Address[] } | null;
+	/** script mode: the plan being run */
+	script: { path: string } | null;
 };
 
 export type Verifier = "etherscan" | "sourcify";
@@ -154,4 +156,82 @@ export type PrepareResult = {
 	cost?: { max: string; likely: string };
 	warnings: string[];
 	errors: { path?: string; message: string }[];
+};
+
+// script mode: same shapes as src/script/engine.ts (JSON)
+
+export type PlanStep = {
+	kind: "deploy" | "call";
+	contract?: string;
+	label?: string;
+	address: Address;
+	fn?: string;
+	args?: unknown[];
+	value?: string;
+	gas: string;
+	tx: { to: Address | null; data: Hex; value: string };
+	hash?: Hex;
+	replayed?: boolean;
+};
+
+export type UnitStatus = "deployed" | "reused" | "done" | "skipped" | "failed" | "not run";
+
+export type PlanUnit = {
+	n: number;
+	key: string;
+	kind: "prompt" | "deploy" | "use" | "at" | "call" | "compute";
+	status: UnitStatus;
+	deps: string[];
+	contract?: string;
+	label?: string;
+	version?: number;
+	address?: Address;
+	method?: "create2" | "create";
+	args?: unknown[];
+	value?: unknown;
+	source?: "set" | "default";
+	steps: PlanStep[];
+	logs: string[];
+	gas?: string;
+};
+
+export type PromptInfo = { key: string; type: string; label: string; description?: string; default?: unknown; value?: unknown; source?: "set" | "default" };
+
+export type Plan = {
+	id: string;
+	script: string;
+	chain: { id: number; name: string };
+	sender: Address;
+	senderSource: "flag" | "records" | "placeholder";
+	units: PlanUnit[];
+	prompts: PromptInfo[];
+	error?: { unit: string; n: number; message: string; at?: string };
+	gas: string;
+	gasPrice?: string;
+	cost?: string;
+	resumed?: { steps: number; startedAt: string };
+	current?: { n: number; key: string; phase: "running" | "signing" | "confirming"; hash?: Hex };
+};
+
+export type PlanState = { script: string; plan: Plan | null; values: Record<string, unknown>; simulating: boolean; loadError: string | null };
+
+export type SignRequest = {
+	id: string;
+	unit: string;
+	n: number;
+	index: number;
+	step: Omit<PlanStep, "gas" | "hash" | "replayed">;
+	tx: { to: Address | null; data: Hex; value: string; gas?: string };
+};
+
+export type RunState = {
+	planId: string;
+	sender: Address;
+	status: "running" | "done" | "failed" | "stopped";
+	plan: Plan;
+	request?: SignRequest;
+	verify: Verifier[];
+	startedAt: number;
+	finishedAt?: number;
+	rev: number;
 };

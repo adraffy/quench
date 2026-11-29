@@ -77,8 +77,12 @@ One script function, run against a **backend**:
 
 ## Server + UI
 
-- `GET /api/plan` → steps, errors, logs, totals, simulation sender; `POST /api/plan/simulate` re-simulates with the connected wallet.
-- `POST /api/run` starts the live run; `GET /api/run` (polled ~1s) returns progress and the **step waiting for a signature** (`{to, data, value}`); the page sends it through the wallet and `POST /api/run/signed` with the hash.
+- `GET /api/plan` → the latest simulation (units, errors, logs, totals, sender) and prompt values; `POST /api/plan/simulate {from, values}` re-simulates (as the connected wallet, with the form's values). Each simulation has an `id`.
+- `POST /api/run {planId, verify}` starts the live run of that simulation (409 if the plan changed since); `GET /api/run` (polled ~1s) returns the live plan, where it is (`current`: running / signing / confirming), and the **transaction waiting for a signature** (`request: {id, tx}`); the page sends it through the wallet and `POST /api/run/signed {id, hash}` (or `{id, error}` when the wallet rejects it). `POST /api/run/stop` stops before the next signature. A `rev` counter lets the page ignore replies that arrive out of order, and each request is signed at most once.
+
+### Journal (resume)
+
+A live run writes each transaction to `deployments/<chainId>/.runs/<plan>@<sender>.json` when it's sent and again when it confirms (dot-folders are ignored by the store). A step is identified by its unit, its position in the unit and its exact `{to, data, value}`. On the next simulation or run by the same sender, a matching step is **replayed**: not sent again; if it was sent but not confirmed, the run waits for its receipt (a deployment is then recorded from it). A reverted step is dropped so it's sent again. When a run completes, the file is renamed with a timestamp (kept as history) and the next run starts fresh.
 - **Script view** replaces the contract picker: plan table (step, action, address, gas, cost), rows expand to decoded args and dependencies; version errors inline with the fix; logs; "Execute" (red on mainnet); live progress per step (waiting for signature / pending / confirmed / reused); verify checkboxes as in picker mode.
 - `--anvil` works the same (built-in wallet signs each step).
 
@@ -86,7 +90,7 @@ One script function, run against a **backend**:
 
 1. ✅ **Engine + `--dry`.** Script loading (Bun plugin), `quench` runtime module, ctx API, simulation backend (anvil fork + impersonation), version resolution, dependencies, plan table / JSON, precheck errors. Testable headless against the example project.
 2. ✅ **Typegen + `quench new`.** `.quench/quench.d.ts`, tsconfig mapping, a starter script for the example project; typecheck test.
-3. **Live run + plan UI.** Run API, signing loop, divergence check, records, script view in the page, verification.
+3. ✅ **Live run + plan UI.** Run API, signing loop, divergence check, records, plan view in the page, verification, resume.
 
 Each phase ends usable: phase 1 already gives `--dry` plans in CI.
 

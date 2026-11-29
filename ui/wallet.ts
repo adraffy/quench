@@ -167,12 +167,13 @@ export async function switchChain(chain: { id: number; name: string; nativeCurre
 	emit();
 }
 
-export async function sendTransaction(tx: { to: Address | null; data: Hex; value: bigint }): Promise<Hex> {
+export async function sendTransaction(tx: { to: Address | null; data: Hex; value: bigint; gas?: bigint }): Promise<Hex> {
 	const p = wallet.current?.provider;
 	if (!p || !wallet.account) throw new Error("no wallet connected");
 	const params: Record<string, string> = { from: wallet.account, data: tx.data };
 	if (tx.to) params.to = tx.to;
 	if (tx.value) params.value = numberToHex(tx.value);
+	if (tx.gas) params.gas = numberToHex(tx.gas);
 	return p.request({ method: "eth_sendTransaction", params: [params] });
 }
 

@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Address, Hex } from "viem";
 import type { AppContext } from "../src/app.ts";
 import { createContext } from "../src/app.ts";
 import { finalize, prepare } from "../src/deploy.ts";
-import type { SimulateOptions } from "../src/script/engine.ts";
-import { simulate } from "../src/script/engine.ts";
+import type { Plan, SignRequest, SimulateOptions } from "../src/script/engine.ts";
+import { execute, simulate } from "../src/script/engine.ts";
+import { Journal } from "../src/script/journal.ts";
+import { startServer } from "../src/server.ts";
 import { formatPlan, planJSON } from "../src/script/plan.ts";
 import { EXAMPLE, startAnvil, tempProject } from "./helpers.ts";
 
@@ -219,6 +221,160 @@ describe("errors", () => {
 		await expect(run("dupkey", `.compute("a", () => 1).compute("a", () => 2)`)).rejects.toThrow('two units named "a"');
 		await expect(run("reserved", `.compute("wallet", () => 1)`)).rejects.toThrow('"wallet" is reserved');
 	}, 30_000);
+});
+
+describe("live runs", () => {
+	const write = (name: string, chain: string) => {
+		const file = join(project.dir, "deploy", `${name}.ts`);
+		writeFileSync(file, `import { parseEther, plan } from "quench";\nexport default plan()${chain};\n`);
+		return file;
+	};
+	/** a wallet: alice signs with anvil's unlocked account; `failAt` rejects the nth request */
+	const wallet = (failAt?: number) => {
+		const asked: SignRequest[] = [];
+		const submit = async (req: SignRequest) => {
+			asked.push(req);
+			if (asked.length === failAt) throw new Error("rejected in the wallet");
+			return (await ctx.chain.client.request({
+				method: "eth_sendTransaction",
+				params: [{ from: alice, ...(req.tx.to ? { to: req.tx.to } : {}), data: req.tx.data }],
+			} as never)) as Hex;
+		};
+		return { asked, submit };
+	};
+	const runLive = async (file: string, expected: Plan, w: ReturnType<typeof wallet>, values?: Record<string, unknown>) => {
+		const r = execute(ctx, file, { expected, submit: w.submit, values });
+		await r.done;
+		return r.plan;
+	};
+	const activeJournal = (file: string) => existsSync(Journal.path(ctx.store.dir, `deploy/${file.split("/").at(-1)}`, alice));
+
+	const PLAN = `
+		.deploy("token", "Token", ({ wallet }) => ["Live", "LIVE", 18, parseEther("1000"), wallet], { as: "LiveToken" })
+		.deploy("vault", "Vault", ({ token, wallet }) => [token, wallet, parseEther("1000")], { as: "LiveVault" })
+		.call("fund", async ({ token, vault }) => {
+			await token.approve(vault, parseEther("10"));
+			await vault.deposit(parseEther("10"));
+		})
+		.compute("held", ({ vault }) => vault.totalDeposits())`;
+
+	test("executes the reviewed plan: each transaction signed, deployments recorded", async () => {
+		const file = write("live", PLAN);
+		const expected = await simulate(ctx, file, { from: alice });
+		expect(expected.error).toBeUndefined();
+		const w = wallet();
+		const plan = await runLive(file, expected, w);
+		expect(plan.error).toBeUndefined();
+		expect(w.asked.map((r) => `${r.unit}#${r.index}`)).toEqual(["token#0", "vault#0", "fund#0", "fund#1"]);
+		expect(plan.units.map((u) => `${u.key}:${u.status}`)).toEqual(["token:deployed", "vault:deployed", "fund:done", "held:done"]);
+		expect(plan.units[3]!.value).toBe("10000000000000000000");
+		expect(plan.units.flatMap((u) => u.steps).every((s) => s.hash)).toBe(true);
+		const vault = ctx.store.get("LiveVault", 1)!;
+		expect(vault.address).toBe(expected.units[1]!.address!);
+		expect(vault.deployer).toBe(alice);
+		// the run finished: its journal is kept as history, and the next run starts fresh
+		expect(activeJournal(file)).toBe(false);
+		expect(readdirSync(join(ctx.store.dir, ".runs")).some((f) => f.startsWith("deploy_live.ts@"))).toBe(true);
+		const again = await simulate(ctx, file, { from: alice });
+		expect(again.units.map((u) => u.status)).toEqual(["reused", "reused", "done", "done"]);
+		expect(again.resumed).toBeUndefined();
+	}, 60_000);
+
+	test("a run that fails part-way resumes without sending anything twice", async () => {
+		const file = write("resume", PLAN.replaceAll("Live", "Res"));
+		const expected = await simulate(ctx, file, { from: alice });
+		const w1 = wallet(4); // the wallet rejects the deposit
+		const first = await runLive(file, expected, w1);
+		expect(first.error).toMatchObject({ unit: "fund", message: expect.stringContaining("rejected in the wallet") });
+		expect(first.units.map((u) => u.status)).toEqual(["deployed", "deployed", "failed", "not run"]);
+		expect(activeJournal(file)).toBe(true);
+
+		// simulating again shows what was sent; the approve isn't sent again
+		const plan = await simulate(ctx, file, { from: alice });
+		expect(plan.error).toBeUndefined();
+		expect(plan.resumed?.steps).toBe(3);
+		expect(plan.units.map((u) => u.status)).toEqual(["deployed", "deployed", "done", "done"]);
+		expect(plan.units[2]!.steps.map((s) => !!s.replayed)).toEqual([true, false]);
+
+		const w2 = wallet();
+		const second = await runLive(file, plan, w2);
+		expect(second.error).toBeUndefined();
+		expect(w2.asked.map((r) => `${r.unit}#${r.index}`)).toEqual(["fund#1"]);
+		expect(second.units[3]!.value).toBe("10000000000000000000"); // deposited once
+		expect(activeJournal(file)).toBe(false);
+	}, 60_000);
+
+	test("stops before sending anything the reviewed plan doesn't have", async () => {
+		const file = write("diverge", `
+			.prompt("sym", "string", { default: "A" })
+			.deploy("t", "Token", ({ sym, wallet }) => ["D", sym, 18, 1n, wallet], { as: "DivToken" })`);
+		const expected = await simulate(ctx, file, { from: alice });
+		const w = wallet();
+		const plan = await runLive(file, expected, w, { sym: "B" });
+		expect(plan.error?.message).toContain("differs from the plan you reviewed");
+		expect(w.asked).toEqual([]);
+		expect(ctx.store.get("DivToken", 1)).toBeUndefined();
+	}, 60_000);
+
+	test("a plan file that changed shape since the simulation", async () => {
+		const file = write("shape", `.compute("a", () => 1)`);
+		const expected = await simulate(ctx, file, { from: alice });
+		write("shape", `.compute("b", () => 1)`);
+		const plan = await runLive(file, expected, wallet());
+		expect(plan.error?.message).toContain("changed since it was simulated");
+	}, 60_000);
+});
+
+describe("server: the page drives a run", () => {
+	test("simulate as the wallet, execute, sign each request, done", async () => {
+		const file = join(project.dir, "deploy", "served.ts");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan()
+	.prompt("sym", "string", { default: "S" })
+	.deploy("t", "Token", ({ sym, wallet }) => ["Served", sym, 18, 5n, wallet], { as: "ServedToken" })
+	.call("give", ({ t }) => t.transfer("0x000000000000000000000000000000000000dEaD", 1n));
+`);
+		const server = startServer(ctx, { port: 0, script: { path: file } });
+		const call = async <T = any>(path: string, body?: unknown) => {
+			const res = await fetch(`http://127.0.0.1:${server.port}${path}`, {
+				method: body === undefined ? "GET" : "POST",
+				headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+				body: body === undefined ? undefined : JSON.stringify(body),
+			});
+			return { status: res.status, data: (await res.json()) as T };
+		};
+		try {
+			expect((await call("/api/session")).data.script).toEqual({ path: "deploy/served.ts" });
+			const sim = (await call("/api/plan/simulate", { from: alice, values: { sym: "SRV" } })).data;
+			expect(sim.plan.sender).toBe(alice);
+			expect(sim.plan.units[1].args[1]).toBe("SRV");
+			expect((await call("/api/run", { planId: "stale" })).status).toBe(409);
+
+			expect((await call("/api/run", { planId: sim.plan.id })).data.status).toBe("running");
+			let run;
+			const signed: string[] = [];
+			for (let i = 0; i < 200; i++) {
+				run = (await call("/api/run")).data;
+				if (run.status !== "running") break;
+				if (run.request && !signed.includes(run.request.id)) {
+					signed.push(run.request.id);
+					const hash = await ctx.chain.client.request({
+						method: "eth_sendTransaction",
+						params: [{ from: alice, to: run.request.tx.to, data: run.request.tx.data }],
+					} as never);
+					expect((await call("/api/run/signed", { id: run.request.id, hash })).status).toBe(200);
+				}
+				await Bun.sleep(20);
+			}
+			expect(run.status).toBe("done");
+			expect(signed).toHaveLength(2);
+			expect(ctx.store.get("ServedToken", 1)?.args[1]).toBe("SRV");
+			// a stale reply for a request that's no longer waiting is refused
+			expect((await call("/api/run/signed", { id: signed[0], hash: `0x${"00".repeat(32)}` })).status).toBe(409);
+		} finally {
+			await server.stop();
+		}
+	}, 60_000);
 });
 
 describe("cli", () => {

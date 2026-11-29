@@ -1,10 +1,12 @@
-// Runs a deployment plan (named units) against a simulation: an anvil fork of the target chain.
+// Runs a deployment plan (named units): simulated on an anvil fork of the target chain, or live,
+// with each transaction signed in the browser.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import type { Abi, AbiFunction, AbiParameter, Address, Hex } from "viem";
 import {
+	concat,
 	decodeAbiParameters,
 	decodeFunctionResult,
 	encodeDeployData,
@@ -14,17 +16,19 @@ import {
 	numberToHex,
 	toFunctionSignature,
 } from "viem";
-import type { AppContext } from "../app.ts";
 import type { Contract } from "../artifacts.ts";
 import { findContracts } from "../artifacts.ts";
 import { spawnAnvil } from "../anvil.ts";
 import { resolveChain } from "../chain.ts";
 import { codeHash } from "../codehash.ts";
-import type { Context, Method } from "../deploy.ts";
-import { describeRevert, finalize, prepare } from "../deploy.ts";
+import type { Context, Method, Prepared } from "../deploy.ts";
+import { defaultSalt, describeRevert, finalize, prepare } from "../deploy.ts";
 import { QuenchError } from "../errors.ts";
+import type { StoredDeployment } from "../store.ts";
 import { Store } from "../store.ts";
 import { coerceArgs, coerceValue, parseInteger, ValueError } from "../values.ts";
+import type { JournalStep } from "./journal.ts";
+import { Journal, sameTx } from "./journal.ts";
 import { loadScript } from "./load.ts";
 import type { AnyHandle, Builtins, DeployOpts, Receipt, TxOpts, UnitDef, UnitKind } from "./types.ts";
 
@@ -42,6 +46,24 @@ export type Step = {
 	gas: string;
 	/** what was sent, for comparing with the live run */
 	tx: { to: Address | null; data: Hex; value: string };
+	/** live: the transaction hash */
+	hash?: Hex;
+	/** sent by an earlier, unfinished run of this plan (not sent again) */
+	replayed?: boolean;
+};
+
+/** A transaction about to be sent: a step without its outcome. */
+export type StepDraft = Omit<Step, "gas" | "hash" | "replayed">;
+
+/** What the browser is asked to sign during a live run. */
+export type SignRequest = {
+	id: string;
+	unit: string;
+	n: number;
+	/** the transaction's position within its unit */
+	index: number;
+	step: StepDraft;
+	tx: { to: Address | null; data: Hex; value: string; gas?: string };
 };
 
 export type UnitStatus = "deployed" | "reused" | "done" | "skipped" | "failed" | "not run";
@@ -74,6 +96,8 @@ export type PromptInfo = { key: string; type: string; label: string; description
 export type PlanError = { unit: string; n: number; message: string; at?: string };
 
 export type Plan = {
+	/** identifies this simulation, so a live run executes the plan that was reviewed */
+	id: string;
 	script: string;
 	chain: { id: number; name: string };
 	sender: Address;
@@ -84,6 +108,10 @@ export type Plan = {
 	gas: string;
 	gasPrice?: string;
 	cost?: string;
+	/** an earlier run of this plan by this sender didn't finish: its transactions are reused */
+	resumed?: { steps: number; startedAt: string };
+	/** live: where the run is */
+	current?: { n: number; key: string; phase: "running" | "signing" | "confirming"; hash?: Hex };
 };
 
 /** An error in how the plan uses quench (shown without a stack trace). */
@@ -122,8 +150,26 @@ export type SimulateOptions = {
 	values?: Record<string, unknown>;
 };
 
+/** The plan's file relative to the project, which also names its journal. */
+const scriptName = (target: Context, scriptPath: string) => relative(target.project.root, scriptPath) || scriptPath;
+
+function emptyPlan(target: Context, scriptPath: string, units: UnitDef[], sender: Address, senderSource: Plan["senderSource"]): Plan {
+	return {
+		id: crypto.randomUUID(),
+		script: scriptName(target, scriptPath),
+		chain: { id: target.chain.chain.id, name: target.chain.chain.name },
+		sender,
+		senderSource,
+		units: units.map((u, i) => ({ n: i + 1, key: u.key, kind: u.kind, status: "not run", deps: [], steps: [], logs: [] })),
+		prompts: units
+			.filter((u) => u.kind === "prompt")
+			.map((u) => ({ key: u.key, type: u.type!, label: u.prompt?.label ?? u.key, description: u.prompt?.description, default: jsonSafe(u.prompt?.default) })),
+		gas: "0",
+	};
+}
+
 /** Run the plan in `scriptPath` against a fork of `target`'s chain. */
-export async function simulate(target: AppContext, scriptPath: string, opts: SimulateOptions = {}): Promise<Plan> {
+export async function simulate(target: Context, scriptPath: string, opts: SimulateOptions = {}): Promise<Plan> {
 	const { units } = await loadScript(scriptPath);
 	const fork = await spawnAnvil({ forkUrl: target.chain.rpcUrl });
 	const tmp = mkdtempSync(join(tmpdir(), "quench-sim-"));
@@ -157,18 +203,27 @@ export async function simulate(target: AppContext, scriptPath: string, opts: Sim
 		}
 		await client.request({ method: "anvil_impersonateAccount", params: [sender] } as never);
 
-		const plan: Plan = {
-			script: relative(target.project.root, scriptPath) || scriptPath,
-			chain: { id, name: target.chain.chain.name },
-			sender,
-			senderSource,
-			units: units.map((u, i) => ({ n: i + 1, key: u.key, kind: u.kind, status: "not run", deps: [], steps: [], logs: [] })),
-			prompts: units
-				.filter((u) => u.kind === "prompt")
-				.map((u) => ({ key: u.key, type: u.type!, label: u.prompt?.label ?? u.key, description: u.prompt?.description, default: jsonSafe(u.prompt?.default) })),
-			gas: "0",
+		const plan = emptyPlan(target, scriptPath, units, sender, senderSource);
+		// an unfinished live run of this plan: what it sent is replayed, not simulated again
+		const journal = Journal.open(target.store.dir, plan.script, id, sender);
+		if (journal.size) plan.resumed = { steps: journal.size, startedAt: journal.startedAt };
+		const submit = async (req: SignRequest, abi?: Abi) => {
+			try {
+				return (await client.request({
+					method: "eth_sendTransaction",
+					params: [{
+						from: sender,
+						...(req.tx.to ? { to: req.tx.to } : {}),
+						data: req.tx.data,
+						...(BigInt(req.tx.value) ? { value: numberToHex(BigInt(req.tx.value)) } : {}),
+						...(req.tx.gas ? { gas: numberToHex(BigInt(req.tx.gas)) } : {}),
+					}],
+				} as never)) as Hex;
+			} catch (err) {
+				throw new ScriptError(describeRevert(err, abi ? ({ abi } as Contract) : undefined));
+			}
 		};
-		await new Runner(sim, sender, plan, units, opts.values ?? {}, scriptPath).run();
+		await new Runner({ ctx: sim, sender, live: false, submit, journal }, plan, units, opts.values ?? {}, scriptPath).run();
 
 		const gas = plan.units.reduce((sum, u) => sum + BigInt(u.gas ?? 0), 0n);
 		plan.gas = gas.toString();
@@ -186,6 +241,76 @@ export async function simulate(target: AppContext, scriptPath: string, opts: Sim
 	}
 }
 
+export type ExecuteOptions = {
+	/** the simulated plan the user reviewed; the run stops if it would send anything else */
+	expected: Plan;
+	/** prompt values (as simulated) */
+	values?: Record<string, unknown>;
+	/** ask the wallet to sign and send; resolves with the transaction hash */
+	submit(req: SignRequest): Promise<Hex>;
+	/** a deployment was recorded */
+	onRecord?(record: StoredDeployment): void;
+	/** the plan's progress changed */
+	onChange?(): void;
+};
+
+/**
+ * Run the plan for real on `target`'s chain, as `expected.sender`. Each transaction is signed by
+ * `submit` (the browser); deployments are recorded as they confirm. Returns the live plan,
+ * updated as the run progresses, and a promise for its end (it never rejects: see `plan.error`).
+ */
+export function execute(target: Context, scriptPath: string, opts: ExecuteOptions): { plan: Plan; done: Promise<void> } {
+	const { expected } = opts;
+	const plan: Plan = {
+		...emptyPlan(target, scriptPath, [], expected.sender, expected.senderSource),
+		id: expected.id,
+		units: expected.units.map((u) => ({ n: u.n, key: u.key, kind: u.kind, status: "not run", deps: [], steps: [], logs: [] })),
+		prompts: expected.prompts.map((p) => ({ ...p })),
+	};
+	const done = (async () => {
+		const fail = (message: string) => {
+			plan.error = { unit: plan.units[0]?.key ?? "", n: 1, message };
+		};
+		if (expected.error) return fail("the plan has an error; fix it and simulate again");
+		let units: UnitDef[];
+		try {
+			({ units } = await loadScript(scriptPath));
+		} catch (err) {
+			return fail((err as Error).message);
+		}
+		const shape = (us: { key: string; kind: string }[]) => us.map((u) => `${u.key}:${u.kind}`).join(",");
+		if (shape(units) !== shape(expected.units)) return fail(`${plan.script} changed since it was simulated; simulate again and review the plan`);
+		const journal = Journal.open(target.store.dir, plan.script, target.chain.chain.id, expected.sender, { writable: true });
+		if (journal.size) plan.resumed = { steps: journal.size, startedAt: journal.startedAt };
+		await new Runner(
+			{ ctx: target, sender: expected.sender, live: true, submit: (req) => opts.submit(req), journal, expected, onRecord: opts.onRecord, onChange: opts.onChange },
+			plan,
+			units,
+			opts.values ?? {},
+			scriptPath,
+		).run();
+		plan.gas = plan.units.reduce((sum, u) => sum + BigInt(u.gas ?? 0), 0n).toString();
+		if (!plan.error) journal.finish();
+	})().finally(() => {
+		plan.current = undefined;
+		opts.onChange?.();
+	});
+	return { plan, done };
+}
+
+type Backend = {
+	/** where transactions go and reads come from (the fork, or the real chain) */
+	ctx: Context;
+	sender: Address;
+	live: boolean;
+	submit(req: SignRequest, abi?: Abi): Promise<Hex>;
+	journal: Journal;
+	/** live: the reviewed plan */
+	expected?: Plan;
+	onRecord?(record: StoredDeployment): void;
+	onChange?(): void;
+};
+
 type HandleInfo = { address: Address; abi: Abi; name: string; label?: string; version?: number };
 
 class Runner {
@@ -196,22 +321,37 @@ class Runner {
 	private deployedHere = new Map<string, string>();
 
 	constructor(
-		private sim: Context,
-		private sender: Address,
+		private b: Backend,
 		private plan: Plan,
 		private defs: UnitDef[],
 		private supplied: Record<string, unknown>,
 		private scriptPath: string,
 	) {}
 
+	private get sim() {
+		return this.b.ctx;
+	}
+	private get sender() {
+		return this.b.sender;
+	}
 	private get client() {
-		return this.sim.chain.client;
+		return this.b.ctx.chain.client;
+	}
+	private get journal() {
+		return this.b.journal;
+	}
+
+	private progress(up: UnitPlan, phase: NonNullable<Plan["current"]>["phase"], hash?: Hex) {
+		if (!this.b.live) return;
+		this.plan.current = { n: up.n, key: up.key, phase, hash };
+		this.b.onChange?.();
 	}
 
 	async run() {
 		for (const [i, def] of this.defs.entries()) {
 			const up = this.plan.units[i]!;
 			this.current = up;
+			this.progress(up, "running");
 			try {
 				this.values.set(def.key, await this.evaluate(def, up, this.env(up, i)));
 				if (up.status === "not run") up.status = "done";
@@ -343,25 +483,75 @@ class Runner {
 		}
 	}
 
-	private async sendTx(tx: { to?: Address | null; data: Hex; value?: bigint; gas?: bigint }, abi?: Abi) {
+	/** Live: stop before sending anything the reviewed plan doesn't have. */
+	private checkExpected(up: UnitPlan, index: number, draft: StepDraft) {
+		const plan = this.b.expected;
+		if (!plan) return;
+		const s = plan.units[up.n - 1]?.steps[index];
+		if (s && sameTx(s.tx, draft.tx)) return;
+		const what = draft.kind === "deploy" ? `deploy ${draft.label}` : `${draft.label ?? draft.contract}.${draft.fn}`;
+		throw new ScriptError(
+			`${s ? `transaction ${index + 1} (${what}) differs from` : `${what} isn't in`} the plan you reviewed, so it wasn't sent. ` +
+				"Something the plan reads changed since the simulation; simulate again and review it.",
+		);
+	}
+
+	/**
+	 * Send a unit's next transaction, or reuse it if an earlier run of this plan already sent it.
+	 * Records it in the journal (live), waits for the receipt, and adds the step to the unit.
+	 */
+	private async sendStep(up: UnitPlan, draft: StepDraft, opts: { gas?: bigint; abi?: Abi; deploy?: Pick<JournalStep, "address" | "label" | "version" | "method" | "salt"> } = {}) {
+		const index = up.steps.length;
+		const prior = this.journal.get(up.key, index);
 		let hash: Hex;
-		try {
-			hash = (await this.client.request({
-				method: "eth_sendTransaction",
-				params: [{
-					from: this.sender,
-					...(tx.to ? { to: tx.to } : {}),
-					data: tx.data,
-					...(tx.value ? { value: numberToHex(tx.value) } : {}),
-					...(tx.gas ? { gas: numberToHex(tx.gas) } : {}),
-				}],
-			} as never)) as Hex;
-		} catch (err) {
-			throw new ScriptError(describeRevert(err, abi ? ({ abi } as Contract) : undefined));
+		let gasUsed: bigint;
+		let block: bigint;
+		let replayed = false;
+		if (prior && prior.kind === draft.kind && sameTx(prior.tx, draft.tx)) {
+			replayed = true;
+			hash = prior.hash;
+			if (prior.status === "confirmed" || !this.b.live) {
+				gasUsed = BigInt(prior.gasUsed ?? 0);
+				block = BigInt(prior.block ?? 0);
+			} else {
+				this.progress(up, "confirming", hash);
+				({ gasUsed, block } = await this.receipt(up, index, hash));
+			}
+		} else {
+			this.checkExpected(up, index, draft);
+			this.progress(up, "signing");
+			const req: SignRequest = {
+				id: crypto.randomUUID(),
+				unit: up.key,
+				n: up.n,
+				index,
+				step: draft,
+				tx: { ...draft.tx, ...(opts.gas !== undefined ? { gas: opts.gas.toString() } : {}) },
+			};
+			hash = await this.b.submit(req, opts.abi);
+			this.journal.set(up.key, index, { kind: draft.kind, tx: draft.tx, hash, status: "sent", ...opts.deploy });
+			this.progress(up, "confirming", hash);
+			({ gasUsed, block } = await this.receipt(up, index, hash));
 		}
-		const r = await this.client.waitForTransactionReceipt({ hash });
-		if (r.status !== "success") throw new ScriptError(`transaction reverted (${hash})`);
-		return { hash, gasUsed: r.gasUsed, status: r.status, block: r.blockNumber } satisfies Receipt;
+		up.steps.push({ ...draft, gas: gasUsed.toString(), ...(this.b.live || replayed ? { hash } : {}), ...(replayed ? { replayed } : {}) });
+		return { hash, gasUsed, block, status: "success" as const } satisfies Receipt;
+	}
+
+	/** Wait for a transaction's receipt; a revert drops it from the journal (so a rerun sends it again). */
+	private async receipt(up: UnitPlan, index: number, hash: Hex) {
+		let r;
+		try {
+			r = await this.client.waitForTransactionReceipt({ hash, timeout: this.b.live ? 60 * 60_000 : undefined });
+		} catch (err) {
+			throw new ScriptError(`no receipt for ${hash}: ${(err as Error).message.split("\n")[0]}`);
+		}
+		if (r.status !== "success") {
+			this.journal.drop(up.key, index);
+			throw new ScriptError(`transaction reverted (${hash})`);
+		}
+		const prior = this.journal.get(up.key, index);
+		if (prior) this.journal.set(up.key, index, { ...prior, status: "confirmed", gasUsed: r.gasUsed.toString(), block: r.blockNumber.toString() });
+		return { gasUsed: r.gasUsed, block: r.blockNumber };
 	}
 
 	private async deploy(name: string, args: unknown[], opts: DeployOpts, up: UnitPlan): Promise<AnyHandle> {
@@ -380,6 +570,13 @@ class Runner {
 		const hash = codeHash(c.bytecode, c.deployedBytecode);
 		Object.assign(up, { contract: c.name, label, version, args: jsonSafe(values) });
 
+		const value = opts.value !== undefined ? parseInteger(opts.value as string) : 0n;
+		const method: Method = opts.method ?? "create2";
+		const base = { kind: "deploy" as const, contract: c.name, label, args: jsonSafe(values) as unknown[], value: value ? value.toString() : undefined };
+		const handle = (address: Address) => this.handle({ address, abi: c.abi, name: c.name, label, version });
+		// sent by an earlier, unfinished run of this plan?
+		const prior = this.journal.get(up.key, up.steps.length);
+
 		const existing = store.get(label, version);
 		if (existing) {
 			const sameCode = existing.codeHash?.toLowerCase() === hash.toLowerCase();
@@ -387,13 +584,53 @@ class Runner {
 			if (!sameCode || !sameArgs) throw new ScriptError(this.versionDiff(c, label, version, existing, sameCode, argsEncoded));
 			const code = await this.client.getCode({ address: existing.address });
 			if (!code || code === "0x") throw new ScriptError(`${label} v${version} is recorded at ${existing.address} (${existing.file}), but there's no code there`);
-			Object.assign(up, { status: "reused", address: existing.address, method: existing.method, value: existing.address });
-			return this.handle({ address: existing.address, abi: c.abi, name: c.name, label, version });
+			if (prior?.kind === "deploy" && prior.address?.toLowerCase() === existing.address.toLowerCase()) {
+				// this plan deployed it, in a run that stopped later on
+				if (this.b.live && prior.status !== "confirmed") this.journal.set(up.key, up.steps.length, { ...prior, status: "confirmed", gasUsed: existing.receipt?.gasUsed });
+				up.steps.push({ ...base, address: existing.address, gas: prior.gasUsed ?? existing.receipt?.gasUsed ?? "0", tx: prior.tx, hash: prior.hash, replayed: true });
+				Object.assign(up, { status: "deployed", address: existing.address, method: existing.method, value: existing.address });
+			} else {
+				Object.assign(up, { status: "reused", address: existing.address, method: existing.method, value: existing.address });
+			}
+			return handle(existing.address);
 		}
 
 		const bad = store.checkNewVersion(label, version);
 		if (bad) throw new ScriptError(bad);
-		const value = opts.value !== undefined ? parseInteger(opts.value as string) : 0n;
+
+		if (prior?.kind === "deploy" && prior.address && prior.label === label && prior.version === version && prior.method === method) {
+			const data = method === "create2" ? concat([prior.salt ?? defaultSalt(label, version), initcode]) : initcode;
+			if (prior.tx.data.toLowerCase() === data.toLowerCase()) {
+				// sent, but not recorded: quench stopped while it was confirming
+				let gas = prior.gasUsed ?? "0";
+				if (this.b.live) {
+					this.progress(up, "confirming", prior.hash);
+					const p: Prepared = {
+						id: crypto.randomUUID(),
+						contract: c,
+						args: values,
+						argsEncoded,
+						initcode,
+						label,
+						version,
+						method,
+						salt: prior.salt,
+						from: this.sender,
+						tx: { to: prior.tx.to, data: prior.tx.data, value: BigInt(prior.tx.value) },
+						predicted: prior.address,
+						createdAt: Date.now(),
+					};
+					const record = await finalize(this.sim, p, prior.hash);
+					gas = record.receipt?.gasUsed ?? gas;
+					this.journal.set(up.key, up.steps.length, { ...prior, status: "confirmed", gasUsed: gas });
+					this.b.onRecord?.(record);
+				}
+				up.steps.push({ ...base, address: prior.address, gas, tx: prior.tx, hash: prior.hash, replayed: true });
+				Object.assign(up, { status: "deployed", address: prior.address, method, value: prior.address });
+				return handle(prior.address);
+			}
+		}
+
 		const { result, prepared } = await prepare(this.sim, {
 			contract: c.id,
 			args: values,
@@ -408,20 +645,15 @@ class Runner {
 			const why = result.errors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; ");
 			throw new ScriptError(`${label} v${version}: ${why}`);
 		}
-		const r = await this.sendTx({ to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value }, c.abi);
-		const record = await finalize(this.sim, prepared, r.hash);
-		up.steps.push({
-			kind: "deploy",
-			contract: c.name,
-			label,
-			address: record.address,
-			args: jsonSafe(values) as unknown[],
-			value: value ? value.toString() : undefined,
-			gas: r.gasUsed.toString(),
-			tx: { to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value.toString() },
+		const tx = { to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value.toString() };
+		const r = await this.sendStep(up, { ...base, address: prepared.predicted, tx }, {
+			abi: c.abi,
+			deploy: { address: prepared.predicted, label, version, method: prepared.method, salt: prepared.salt },
 		});
+		const record = await finalize(this.sim, prepared, r.hash);
+		if (this.b.live) this.b.onRecord?.(record);
 		Object.assign(up, { status: "deployed", address: record.address, method: prepared.method, value: record.address });
-		return this.handle({ address: record.address, abi: c.abi, name: c.name, label, version });
+		return handle(record.address);
 	}
 
 	private handle(info: HandleInfo, txOpts: TxOpts = {}): AnyHandle {
@@ -487,13 +719,7 @@ class Runner {
 		}
 		const value = txOpts.value !== undefined ? parseInteger(txOpts.value as string) : 0n;
 		const gas = txOpts.gas !== undefined ? parseInteger(txOpts.gas as string) : undefined;
-		let r;
-		try {
-			r = await this.sendTx({ to: info.address, data, value, gas }, info.abi);
-		} catch (err) {
-			throw new ScriptError(`${who}.${sig}: ${(err as Error).message}`);
-		}
-		up.steps.push({
+		const draft: StepDraft = {
 			kind: "call",
 			contract: info.name,
 			label: info.label,
@@ -501,10 +727,13 @@ class Runner {
 			fn: sig,
 			args: jsonSafe(values) as unknown[],
 			value: value ? value.toString() : undefined,
-			gas: r.gasUsed.toString(),
 			tx: { to: info.address, data, value: value.toString() },
-		});
-		return r;
+		};
+		try {
+			return await this.sendStep(up, draft, { gas, abi: info.abi });
+		} catch (err) {
+			throw new ScriptError(`${who}.${sig}: ${(err as Error).message}`);
+		}
 	}
 
 	/** "Token v1 is already deployed … but differs: args[1] symbol_ "EX" → "EXX"" */

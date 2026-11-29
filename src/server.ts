@@ -1,5 +1,5 @@
 import { homedir, networkInterfaces, hostname as osHostname } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { Address, Hex } from "viem";
 import { isAddress, isHex } from "viem";
 import { existsSync, readFileSync } from "node:fs";
@@ -13,6 +13,8 @@ import { QuenchError } from "./errors.ts";
 import { ethUsd } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
 import { loadPending, removePending, savePending } from "./pending.ts";
+import type { Plan, SignRequest } from "./script/engine.ts";
+import { execute, ScriptError, simulate } from "./script/engine.ts";
 import { writeTypes } from "./script/typegen.ts";
 import { forgeEnv, run } from "./project.ts";
 import { toJSON } from "./json.ts";
@@ -46,6 +48,24 @@ export type ServerOptions = {
 	port?: number;
 	hostname?: string;
 	token?: string;
+	/** script mode: the plan file, and its first simulation (from the precheck) */
+	script?: { path: string; plan?: Plan; values?: Record<string, unknown> };
+};
+
+/** A live run of the plan, driven by the page: the server asks, the browser signs. */
+export type RunState = {
+	planId: string;
+	sender: Address;
+	status: "running" | "done" | "failed" | "stopped";
+	/** the live plan, updated as the run progresses */
+	plan: Plan;
+	/** the transaction waiting for the wallet */
+	request?: SignRequest;
+	verify: Verifier[];
+	startedAt: number;
+	finishedAt?: number;
+	/** bumped on every change, so the page can ignore responses that arrive out of order */
+	rev: number;
 };
 
 export type QuenchServer = {
@@ -235,6 +255,24 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	}
 	const jobs = new Map<string, VerifyJob>();
 	const started = Date.now();
+
+	// script mode
+	const script = opts.script
+		? {
+			path: opts.script.path,
+			/** as shown: relative to the project */
+			name: relative(ctx.project.root, opts.script.path) || opts.script.path,
+			plan: opts.script.plan,
+			values: opts.script.values ?? {},
+			loadError: undefined as string | undefined,
+		}
+		: undefined;
+	let simulating: Promise<unknown> = Promise.resolve();
+	let simulations = 0;
+	let liveRun: RunState | undefined;
+	let stopping = false;
+	let waiter: { id: string; resolve(hash: Hex): void; reject(err: Error): void } | undefined;
+	const planView = () => ({ script: script!.name, plan: script!.plan ?? null, values: script!.values, simulating: simulations > 0, loadError: script!.loadError ?? null });
 	const standardJson = new Map<string, string>();
 
 	const settingsView = () => {
@@ -310,6 +348,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				factory: CREATE2_FACTORY,
 				verifiers: verifiers(),
 				anvil: ctx.anvil ? { fork: ctx.anvil.fork, forkBlock: ctx.anvil.forkBlock, spawned: ctx.anvil.spawned, accounts: ctx.anvil.accounts } : null,
+				script: script ? { path: script.name } : null,
 			});
 		}
 		if (method === "GET" && path === "/api/contracts") {
@@ -455,6 +494,10 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (p) prepared.set(p.id, p);
 			return json(result);
 		}
+		if (path === "/api/plan" || path.startsWith("/api/plan/") || path === "/api/run" || path.startsWith("/api/run/")) {
+			if (!script) return fail(404, "not running a script");
+			return planApi(req, method, path);
+		}
 		if (method === "GET" && path === "/api/pending") {
 			const cutoff = Date.now() - PENDING_TTL;
 			for (const [k, e] of pending) if (e.status !== "pending" && e.updatedAt < cutoff) pending.delete(k);
@@ -493,6 +536,101 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (body.background) return json({ pending: entry });
 			await done;
 			return entry.status === "confirmed" ? json({ record: entry.record }) : fail(409, entry.error ?? "deployment failed");
+		}
+		return fail(404, "not found");
+	};
+
+	const readBody = async <T>(req: Request): Promise<T | undefined> => {
+		try {
+			return (await req.json()) as T;
+		} catch {
+			return undefined;
+		}
+	};
+
+	const planApi = async (req: Request, method: string, path: string): Promise<Response> => {
+		const s = script!;
+		if (method === "GET" && path === "/api/plan") return json(planView());
+		if (method === "POST" && path === "/api/plan/simulate") {
+			const body = await readBody<{ from?: string; values?: Record<string, unknown> }>(req);
+			if (!body) return fail(400, "invalid JSON");
+			if (body.from !== undefined && !isAddress(body.from)) return fail(400, "invalid from");
+			if (liveRun?.status === "running") return fail(409, "a run is in progress");
+			if (body.values && typeof body.values === "object") s.values = body.values;
+			// one simulation at a time; the latest request wins
+			simulations++;
+			const next = simulating.then(async () => {
+				ctx.store.reload();
+				try {
+					s.plan = await simulate(ctx, s.path, { from: body.from as Address | undefined, values: s.values });
+					s.loadError = undefined;
+				} catch (err) {
+					s.loadError = (err as Error).message;
+					if (!(err instanceof QuenchError)) console.error(err);
+				}
+			});
+			simulating = next.finally(() => simulations--);
+			await simulating;
+			return json(planView());
+		}
+		if (method === "GET" && path === "/api/run") return json(liveRun ?? null);
+		if (method === "POST" && path === "/api/run") {
+			const body = await readBody<{ planId?: string; verify?: string[] }>(req);
+			if (!body) return fail(400, "invalid JSON");
+			if (liveRun?.status === "running") return fail(409, "a run is already in progress");
+			const expected = s.plan;
+			if (!expected || expected.id !== body.planId) return fail(409, "the plan changed; review it again");
+			if (expected.error) return fail(400, "the plan has an error");
+			const verify = (body.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v) && !verifiers()[v as Verifier]);
+			stopping = false;
+			const r = execute(ctx, s.path, {
+				expected,
+				values: s.values,
+				submit: (signReq) =>
+					new Promise<Hex>((resolve, reject) => {
+						if (stopping) return reject(new ScriptError("stopped before signing"));
+						state.request = signReq;
+						state.rev++;
+						waiter = { id: signReq.id, resolve, reject };
+					}).finally(() => {
+						state.request = undefined;
+						state.rev++;
+						waiter = undefined;
+					}),
+				onChange: () => void state.rev++,
+				onRecord(record) {
+					if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
+					if (/\bsolar\b/i.test(record.compiler?.version ?? "")) return;
+					for (const v of verify) startVerify(record.label, record.version, v);
+				},
+			});
+			const state: RunState = { planId: expected.id, sender: expected.sender, status: "running", plan: r.plan, verify, startedAt: Date.now(), rev: 0 };
+			liveRun = state;
+			void r.done.then(() => {
+				state.status = !r.plan.error ? "done" : stopping ? "stopped" : "failed";
+				state.finishedAt = Date.now();
+				state.rev++;
+				ctx.store.reload();
+			});
+			return json(state);
+		}
+		if (method === "POST" && path === "/api/run/signed") {
+			const body = await readBody<{ id?: string; hash?: string; error?: string }>(req);
+			if (!body) return fail(400, "invalid JSON");
+			if (!waiter || waiter.id !== body.id) return fail(409, "that transaction isn't waiting for a signature");
+			if (body.error !== undefined) {
+				waiter.reject(new ScriptError(String(body.error) || "not signed"));
+			} else {
+				if (!body.hash || !isHex(body.hash) || body.hash.length !== 66) return fail(400, "invalid hash");
+				waiter.resolve(body.hash as Hex);
+			}
+			return json(liveRun);
+		}
+		if (method === "POST" && path === "/api/run/stop") {
+			if (liveRun?.status !== "running") return fail(409, "nothing is running");
+			stopping = true;
+			waiter?.reject(new ScriptError("stopped before signing"));
+			return json(liveRun);
 		}
 		return fail(404, "not found");
 	};

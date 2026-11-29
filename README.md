@@ -13,7 +13,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - Optional verification on Etherscan / Sourcify via `forge verify-contract`.
 - `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
 
-Status: **picker mode** (choose a contract, deploy it) works. **Deployment plans** simulate with `--dry`; executing them from the browser is next. See [docs/plan.md](docs/plan.md).
+Status: **picker mode** (choose a contract, deploy it) and **deployment plans** (simulate, review in the browser, execute with one signature per transaction, resume) work. See [docs/plan.md](docs/plan.md).
 
 ## Requirements
 
@@ -113,7 +113,7 @@ quench listens on `127.0.0.1` by default. To use it from another computer, eithe
   `ssh -N -L 4321:127.0.0.1:4321 <server>`, then open the printed URL on your machine.
 - **`--lan`** to listen on the network and print the LAN URL. Anyone who can reach the port *and* has the URL (it contains the token) can use it. Over plain `http://` on a LAN address the page isn't a "secure context", so some wallets or browser features (like copy to clipboard) may be limited; the SSH tunnel avoids that.
 
-## Deployment plans (preview)
+## Deployment plans
 
 A plan is a list of named **units** that run in order. Each unit's function gets the values of the units before it (plus `wallet`, `chain`, `env`, `log`), so outputs of one step feed into the next, and quench knows exactly which units depend on which:
 
@@ -134,17 +134,22 @@ export default plan()
 
 ```sh
 quench new deploy/example.ts                    # start a plan (+ editor types)
-quench deploy/example.ts --dry                  # simulate and print the plan
+quench deploy/example.ts                        # simulate, then review and execute it in the browser
+quench deploy/example.ts --dry                  # simulate and print the plan, then exit
 quench deploy/example.ts --dry --set symbol=EXX # a value for a prompt
 quench deploy/example.ts --json                 # the plan as JSON (CI)
 quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender
 ```
 
-The plan runs against an anvil fork of the target chain, so nothing is sent. The output lists every unit with what it did (deploy, reuse, transactions, values), its address, gas and cost, and the units it used (`← token, wallet`). Errors (a version mismatch, a revert, a bad argument, an exception, a unit that uses a later one) stop with the unit and line; the units after it show as "not run". Executing a plan from the browser is next; see [docs/script.md](docs/script.md).
+quench first simulates the plan on an anvil fork of the target chain, so nothing is sent. The output lists every unit with what it did (deploy, reuse, transactions, values), its address, gas and cost, and the units it used (`← token, wallet`). Errors (a version mismatch, a revert, a bad argument, an exception, a unit that uses a later one) stop with the unit and line; the units after it show as "not run", and quench exits without opening the browser.
+
+Without `--dry`, the page then shows the plan. Prompts are a form there; changing one, or connecting a wallet, simulates the plan again (as that wallet). **Execute** runs it for real: each transaction is sent to your wallet to sign, in order, and deployments are recorded as they confirm. Before signing anything, quench checks that the transaction is the one in the plan you reviewed, and stops if it isn't.
+
+If a run stops part-way (a rejected signature, a revert, **Stop**, or quench exits), what it sent is kept in `deployments/<chainId>/.runs/`. Simulating again shows those transactions as sent earlier, and **Resume** continues from there without sending them twice. A run that finishes starts fresh next time: its deploys are reused, and its `call` units send their transactions again.
 
 | Unit | |
 |---|---|
-| `.prompt(key, type, { label, default })` | A value given with `--set key=…` (later: a form in the browser). `type` is an ABI type (`uint256`, `address`, `string`, …). |
+| `.prompt(key, type, { label, default })` | A value from the form in the browser, or `--set key=…`. `type` is an ABI type (`uint256`, `address`, `string`, …). |
 | `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if it's already deployed with the same code and arguments. If it differs, the plan stops and says what changed. `args` returning `null` skips it. |
 | `.use(key, label, { version })` | An existing deployment from the records. |
 | `.at(key, artifact, address)` | Any contract, by its ABI and address. |
@@ -156,6 +161,8 @@ The plan runs against an anvil fork of the target chain, so nothing is sent. The
 **Editor types.** quench writes `.quench/quench.d.ts` from your build output (regenerated on every run, or with `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` adds this when there's no tsconfig), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
 
 The plan runs once to simulate and again to execute, so side effects in its functions (requests, files) happen each time.
+
+Try it with `bun run try test/example/deploy/example.ts --anvil` from a checkout of quench.
 
 ## Deployments
 
@@ -221,7 +228,8 @@ Saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): s
 bun install
 bun run try --anvil              # run your checkout on the example project, on a throwaway anvil
 bun run try --chain sepolia      # …or on a real chain, with your browser wallet
-bun run try test/example/deploy/example.ts --anvil --dry   # simulate the example plan
+bun run try test/example/deploy/example.ts --anvil         # the example plan, executed from the browser
+bun run try test/example/deploy/example.ts --anvil --dry   # …or just simulated
 bun test                         # unit + anvil integration tests (needs forge and anvil)
 bun run check                    # typecheck
 ```
