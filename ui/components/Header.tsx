@@ -3,7 +3,6 @@ import type { Address } from "viem";
 import { isUserRejection } from "../wallet.ts";
 import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
 import { useApp } from "../context.ts";
-import { useHeartbeat } from "../hooks/useHeartbeat.ts";
 import { QuenchIcon } from "./QuenchIcon.tsx";
 import { AboutButton } from "./AboutDialog.tsx";
 import { shortAddr } from "../lib/format.ts";
@@ -72,7 +71,7 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 }
 
 function HeartbeatBanner() {
-	const beat = useHeartbeat();
+	const { beat } = useApp();
 	if (beat === "ok") return null;
 	return (
 		<div role="alert" className="flex flex-wrap items-center gap-2 border-t bg-destructive/10 px-4 py-2 text-sm text-destructive sm:px-6">

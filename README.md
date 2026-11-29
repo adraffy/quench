@@ -19,46 +19,23 @@ Status: early, but both modes work end to end. See [docs/plan.md](docs/plan.md) 
 
 ## Requirements
 
-- [Bun](https://bun.sh) 1.2 or newer: `curl -fsSL https://bun.sh/install | bash`
-- [Foundry](https://getfoundry.sh) (`forge`, `anvil`): `curl -L https://foundry.paradigm.xyz | bash && foundryup`
+- [Bun](https://bun.sh) 1.2 or newer
+- [Foundry](https://getfoundry.sh) (`forge`, `anvil`)
 
 ## Install
 
-```sh
-bun add -g @adraffy/quench      # install
-quench upgrade                  # update to the latest version
-quench version                  # show which version you're running
-bun remove -g @adraffy/quench   # uninstall
-```
-
-`quench upgrade` reinstalls the latest version the same way quench was installed (npm or GitHub); run from a git checkout, it tells you to `git pull` instead. If `quench` isn't found afterwards, add Bun's global bin folder to your `PATH`: `export PATH="$HOME/.bun/bin:$PATH"`.
-
-quench runs its TypeScript directly with Bun, so there is no build step: the web UI (React, Tailwind, shadcn/ui) is bundled by Bun when quench starts. `npm i -g` only works if Bun is installed too.
-
-### During development (before the npm release)
-
-Install straight from GitHub instead:
+quench isn't on npm yet; install it from GitHub:
 
 ```sh
-bun add -g github:adraffy/quench   # latest commit on main
+bun add -g github:adraffy/quench   # install
 quench upgrade                     # update to the latest commit on main
-bun remove -g @adraffy/quench      # uninstall (same package name)
+quench version                     # show which version (and commit) you're running
+bun remove -g @adraffy/quench      # uninstall
 ```
 
-A GitHub install and an npm install share the package name, so installing one replaces the other.
+Use `quench upgrade` to update: running `bun add -g github:adraffy/quench` again keeps the commit you already have. If `quench` isn't found after installing, add Bun's global bin folder to your `PATH`: `export PATH="$HOME/.bun/bin:$PATH"`.
 
-Running `bun add -g github:adraffy/quench` again does **not** update an existing install (Bun keeps the commit in its lockfile); use `quench upgrade`, which installs the latest commit by its hash. `quench version` shows which commit you're on. On an install too old for `quench upgrade` to work, remove it and add it again:
-
-```sh
-bun remove -g @adraffy/quench && bun add -g github:adraffy/quench
-```
-
-Or run it from a clone without installing:
-
-```sh
-git clone https://github.com/adraffy/quench && cd quench && bun install
-cd ~/my-foundry-project && bun ~/path/to/quench/src/cli.ts --anvil
-```
+quench runs its TypeScript directly with Bun, so there's no build step: the web UI is bundled when quench starts.
 
 ## Usage
 
@@ -129,11 +106,11 @@ quench listens on `127.0.0.1` by default. To use it from another computer, eithe
 
 ## Deployment plans
 
-A plan is a list of named **units** that run in order. Each unit's function gets the values of the units before it (plus `wallet`, `chain`, `env`, `log`), so outputs of one step feed into the next, and quench knows exactly which units depend on which:
+A plan is a TypeScript file of named **units** that run in order. Each unit's function gets the values of the units before it, so one step's output feeds the next:
 
 ```ts
 // deploy/example.ts
-import { namehash, parseEther, plan } from "quench";
+import { parseEther, plan } from "quench";
 
 export default plan()
 	.prompt("symbol", "string", { default: "EX" })
@@ -153,30 +130,16 @@ quench deploy/example.ts --dry                  # simulate and print the plan, t
 quench deploy/example.ts --dry --set symbol=EXX # a value for a prompt
 quench deploy/example.ts --json                 # the plan as JSON (CI)
 quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender
+quench types                                    # regenerate editor types
 ```
 
-quench first simulates the plan on an anvil fork of the target chain, so nothing is sent. The output lists every unit with what it did (deploy, reuse, transactions, values), its address, gas and cost, and the units it used (`uses token, wallet`). Errors (a version mismatch, a revert, a bad argument, an exception, a unit that uses a later one) stop with the unit and line; the units after it show as "not run", and quench exits without opening the browser.
+- **Simulate.** quench first runs the plan on an anvil fork of the target chain, so nothing is sent. Errors (a version mismatch, a revert, a bad argument) stop with the unit and line, and quench exits without opening the browser.
+- **Review.** The page shows each unit, what it deploys or sends, gas and cost, and a graph of which units feed which. Prompts are a form; changing one, or connecting a wallet, simulates again.
+- **Execute.** Each transaction goes to your wallet in order, and is checked against the plan you reviewed before you're asked to sign. Deployments are recorded as they confirm. A wallet that supports [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) can take the whole plan as one batch.
+- **Resume.** If a run stops part-way, the next run doesn't send what was already sent.
+- **Versions.** A `deploy` is reused when the recorded version has the same code and arguments; if they differ, the plan stops and says what changed. Bump `version` to deploy a new one.
 
-Without `--dry`, the page then shows the plan, with a graph of which units feed which (hover a unit to see its inputs and the units that use it; click it to jump to its row). Prompts are a form there; changing one, or connecting a wallet, simulates the plan again (as that wallet). **Execute** runs it for real: each transaction is sent to your wallet to sign, in order, and deployments are recorded as they confirm. Before signing anything, quench checks that the transaction is the one in the plan you reviewed, and stops if it isn't.
-
-If your wallet supports [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) (`wallet_sendCalls`; smart accounts like Ambire, and many wallets for EIP-7702 accounts), **Send as one batch** sends all the plan's transactions as one wallet request instead. Once the batch confirms, quench records it the same way; anything the batch didn't complete is asked for one transaction at a time. CREATE deploys can't be batched. A wallet that sends the batch as a single transaction (most EIP-7702 and smart accounts) needs it to fit in one transaction's gas: quench adds up the plan's simulated gas, plus 10%, and if that's over the limit (2²⁴ ≈ 16.8M gas, the per-transaction cap on Ethereum since Fusaka, or the block gas limit if lower) it doesn't offer the batch and sends the transactions one by one. The built-in anvil wallet supports batches too (it sends the calls one after another).
-
-If a run stops part-way (a rejected signature, a revert, **Stop**, or quench exits), what it sent is kept in `deployments/<chainId>/.runs/`. Simulating again shows those transactions as sent earlier, and **Resume** continues from there without sending them twice. A run that finishes starts fresh next time: its deploys are reused, and its `call` units send their transactions again.
-
-| Unit | |
-|---|---|
-| `.prompt(key, type, { label, default })` | A value from the form in the browser, or `--set key=…`. `type` is an ABI type (`uint256`, `address`, `string`, …). |
-| `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if it's already deployed with the same code and arguments. If it differs, the plan stops and says what changed. `args` returning `null` skips it. |
-| `.use(key, label, { version })` | An existing deployment from the records. |
-| `.at(key, artifact, address)` | Any contract, by its ABI and address. |
-| `.call(key, fn)` | Transactions: each contract method call that changes state is a transaction. |
-| `.compute(key, fn)` | A computed value: reads, fetches, math (no transactions). |
-
-`args`, `opts` and `address` can be values or functions of the earlier units. An address can also be an ENS name (`"nick.eth"`, `--set owner=vitalik.eth`); see [ENS names](#ens-names). Contract values are handles: pass them anywhere an address goes, read with `await vault.totalDeposits()`, send with `await token.approve(…)` (in a `call`), `.with({ value })` for payable calls, `handle["f(uint256)"](…)` for overloads. `quench` also exports `parseEther`, `parseUnits`, `namehash`, `keccak256`, `zeroAddress` and a few more viem helpers.
-
-**Editor types.** quench writes `.quench/quench.d.ts` from your build output (regenerated on every run, or with `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` adds this when there's no tsconfig), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
-
-The plan runs once to simulate and again to execute, so side effects in its functions (requests, files) happen each time.
+[docs/script.md](docs/script.md) covers writing plans: every unit, contract handles, editor types, batches and resuming.
 
 Try it with `bun run try test/example/deploy/example.ts --anvil` from a checkout of quench.
 
@@ -224,6 +187,8 @@ Any variable in those `.env` files is available to quench and forge, so the glob
 
 On chains whose gas token is ETH, previews and plans also show the cost in USD. The ETH price comes from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. Testnets and anvil use the mainnet ETH price too. Turn it off in **Settings**; then quench makes no price requests.
 
+Costs are gas × the current fee. On rollups (Base, OP, Arbitrum, …) they leave out the L1 data fee, so they're lower than what you'll pay.
+
 ## Source and ABI
 
 **Source** (next to the contract's name) lists every file compiled for the contract, from the compiler metadata: its own file, the project files it imports, and libraries. Click one to read it. A file edited since the last build is flagged, since the deployed code won't match it until you rebuild.
@@ -234,7 +199,7 @@ On chains whose gas token is ETH, previews and plans also show the cost in USD. 
 
 quench loads your contracts from `out/` when it starts. If something else rebuilds them while it runs (`forge build`, `forge test` or `forge clean` in another terminal), the page keeps deploying the build quench loaded, which no longer matches your sources. quench checks `out/` every couple of seconds; when a contract in `src/` has different bytecode, the page and the terminal say which ones. Click **Rebuild** to run `forge build` with quench's profile and use the new artifacts (with `--no-build`, **Reload out/** just reads `out/` again). A plan is simulated again after a rebuild, and a plan simulated before it can't be run.
 
-The page also says when it can't reach quench (it stopped, or the connection dropped).
+The page also says when quench stops responding, or was restarted (open the new URL it prints).
 
 ## Downloads
 
@@ -249,9 +214,9 @@ The preview's **Download** menu saves:
 
 ## Settings
 
-The **(i)** button in the header shows the quench and Foundry versions in use (linked to their sites), the compiler, the project, RPC and folders.
+The **Settings** dialog (gear icon) sets the Etherscan key and turns USD prices on or off. Settings are saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): secrets in `.env` (owner-only permissions), preferences in `settings.json`.
 
-Settings are saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): secrets in `.env` (owner-only permissions), preferences in `settings.json`.
+The **(i)** button shows the quench and Foundry versions in use, the compiler, and where the project, RPC, records and settings are.
 
 ## Development
 

@@ -1,6 +1,6 @@
-// Under the header: out/ was rebuilt outside quench (offer to rebuild), or quench stopped answering.
+// Under the header: out/ was rebuilt outside quench; offer to rebuild.
 
-import { AlertTriangle, Hammer, Loader2, Unplug } from "lucide-react";
+import { AlertTriangle, Hammer, Loader2 } from "lucide-react";
 import { useApp } from "../context.ts";
 import { Button } from "./ui/button.tsx";
 
@@ -9,16 +9,9 @@ const list = (names: string[]) => {
 	return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : (shown[0] ?? "");
 };
 
-export function OutBanner({ offline }: { offline: boolean }) {
-	const { out, rebuild, session } = useApp();
-	if (offline) {
-		return (
-			<div className="flex items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-sm text-destructive sm:px-6">
-				<Unplug className="size-4 shrink-0" /> Can't reach quench. Is it still running?
-			</div>
-		);
-	}
-	if (!out || (!out.changed.length && !out.error && !out.rebuilding)) return null;
+export function OutBanner() {
+	const { out, rebuild, session, beat } = useApp();
+	if (beat !== "ok" || !out || (!out.changed.length && !out.error && !out.rebuilding)) return null;
 	const verb = out.canBuild ? "Rebuild" : "Reload out/";
 	return (
 		<div className="grid gap-2 border-b bg-warning/10 px-4 py-2 text-sm sm:px-6">

@@ -32,6 +32,8 @@ src/
   chain.ts            --chain/--rpc resolution (flag → foundry.toml → QUENCH_RPC_<id> → public)
   store.ts            deployments/<chainId>/<label>/v<N>.json; dot-folders are ignored
   deploy.ts           prepare (encode, predict, simulate, gas) and finalize (receipt → record)
+  codehash.ts         creation code hash without the CBOR metadata (what "same code" means)
+  anvil.ts            spawn anvil (--anvil, plan simulations)
   server.ts           Bun.serve: static UI, /api/*, token + Host checks, pending deploys, runs
   pending.ts          deployments/<chainId>/.pending/ (sent, not yet recorded)
   verify.ts           forge verify-contract
@@ -41,9 +43,14 @@ src/
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
   ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)
   outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
+  about.ts            the (i) dialog's data: versions, folders, RPC
+  price.ts            ETH/USD (Coinbase, CoinGecko fallback), cached a minute
+  upgrade.ts          quench upgrade / version (GitHub or npm installs)
+  errors.ts, json.ts, color.ts, open.ts   QuenchError, bigint-safe JSON, terminal colors, opening the browser
   ui-css.ts           Tailwind compiled server-side
   script/
-    runtime.ts        what `import … from "quench"` resolves to (Bun virtual module, load.ts)
+    runtime.ts        what `import … from "quench"` resolves to
+    load.ts           loads a plan file with "quench" as a Bun virtual module
     types.ts          unit/plan types (the runtime's public API)
     engine.ts         simulate() on an anvil fork, execute() live; Runner, journal replay, divergence check
     journal.ts        deployments/<chainId>/.runs/ (resume without re-sending)
@@ -53,10 +60,11 @@ src/
     scaffold.ts       quench new
 ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup
   App.tsx             boot, polling (pending, verify), tabs
+  hooks/useHeartbeat.ts   /api/ping every 3s: quench stopped or restarted, and out/ status
   components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI), Deployments, AbiForm, Header, …
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   api.ts              fetch wrapper + JSON types mirroring the server
-  wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction
+  wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/
   example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
@@ -103,4 +111,4 @@ test/
 
 ## Docs
 
-When behavior changes, update README.md (user-facing) and the matching note in docs/ (`plan.md` overall, `picker.md`, `script.md`). Write plainly: short sentences, concrete examples, no marketing.
+When behavior changes, update README.md (user-facing) and the matching note in docs/ (`plan.md` overall and what's next, `picker.md`, `script.md`, which also holds the plan-writing reference). Write plainly: short sentences, concrete examples, no marketing.

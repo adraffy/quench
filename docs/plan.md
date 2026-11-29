@@ -38,8 +38,9 @@ quench upgrade | quench version
 - `--anvil` starts a throwaway anvil: fresh, or a fork of `--chain`/`--rpc` when given. An `--rpc` that points at an anvil is detected via `anvil_nodeInfo` and treated the same way. On anvil: the page gets a built-in wallet backed by anvil's unlocked test accounts (no browser wallet needed), records go to a temp folder that's deleted on exit (on a fork, the real chain's records are shown read-only), and verification is off.
 - `--from <address>` is just an address, never a key: the sender impersonated on the simulation fork (`anvil_impersonateAccount`), so access-controlled calls simulate correctly. Without it: the last deployer on record, else a funded placeholder (the plan says so). In the browser, the plan is re-simulated as the connected wallet.
 - **Remote machines:** quench prints the URL and runs until Ctrl-C. It opens a browser only when running locally (not over SSH; `--open`/`--no-open` override). Over SSH it prints an `ssh -N -L <port>:127.0.0.1:<port> <host>` hint, so the page is still served from localhost (a secure context, and the Host check stays on). `--lan` (or `--host 0.0.0.0`) listens on all interfaces instead; then only the URL token protects the API.
-- **Modal:** `forge build` runs once at startup. No watch mode. The UI shows the target chain prominently and asks the wallet to switch to it before anything can be signed.
-- Install once globally (`bun add -g @adraffy/quench`). TypeScript runs directly on Bun; the UI is bundled at startup.
+- **Builds:** `forge build` runs at startup. quench doesn't watch sources, but it notices when something else rebuilds `out/` and the page offers to rebuild with quench's profile.
+- **Chain:** the UI shows the target chain prominently and asks the wallet to switch to it before anything can be signed.
+- Installed globally from GitHub (`bun add -g github:adraffy/quench`; not on npm yet). TypeScript runs directly on Bun; the UI is bundled at startup.
 
 ## Architecture
 
@@ -188,17 +189,11 @@ Details in [script.md](script.md).
 - UI: React 19, Tailwind v4, shadcn/ui, lucide icons; bundled by Bun when quench starts (no build step, no Vite).
 - No database: state is the deployment store (records, pending, run journals) plus in-memory server state.
 
-## Milestones
+## What's next
 
-1. ✅ **Scaffold** — CLI, Foundry project detection, `forge build`, `forge config --json`, artifact index, RPC resolution.
-2. ✅ **Deployment store** — label/version layout, records, metadata-stripped code hash, on-chain existence check.
-3. ✅ **Server + UI shell** — server, token + Host checks, EIP-6963 connect, chain switching.
-4. ✅ **Picker mode** — contract picker, ABI form for every Solidity type, address suggestions, label/version, CREATE2/CREATE, records, pending deploys that survive restarts.
-5. ✅ **Verification** — checkboxes, `forge verify-contract`, status.
-6. ✅ **Plan mode engine** — units, typed handles, typegen + `quench new`, version resolution, anvil-fork simulation with `--from`, dependencies, `--dry` text/JSON.
-7. ✅ **Plan UI + live runs** — plan view, prompts form, execute with per-transaction signing, divergence check, journal + resume, EIP-5792 batches.
-8. **Polish** — ✅ ENS names in address fields; ✅ warn when `out/` is rebuilt by something other than quench (rebuild from the page); ✅ dependency graph in the plan view; export-as-plan from the picker, `export --hardhat-deploy`, `--compile` single binary, L2 data fees in cost estimates.
-
-## Open questions
-
-- Adopting existing contracts with no record (CREATE2 collision, or contracts deployed by other tools): later, design TBD. For now it's an error.
+- **L2 data fees** in cost estimates (OP-stack `GasPriceOracle`, Arbitrum `NodeInterface`, Linea `linea_estimateGas`); today L2 costs leave out the L1 data fee.
+- **Adopt existing contracts** with no record (a CREATE2 collision, or contracts deployed by other tools): check the code matches, then write a record. Today it's an error.
+- **Show what a `call` changed** in the plan (decoded events from the simulation).
+- **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
+- **`quench export --hardhat-deploy`**: the latest version per label in hardhat-deploy's layout.
+- **`--compile` single binary**: needs the UI bundle and CSS built ahead of time.

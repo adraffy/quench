@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Address } from "viem";
+import type { Heartbeat } from "./hooks/useHeartbeat.ts";
 import type { Candidates, ContractInfo, Deployment, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 
 export type AppCtx = {
@@ -19,6 +20,8 @@ export type AppCtx = {
 	refreshKey: number;
 	/** out/ vs the build quench loaded, from the heartbeat */
 	out?: OutStatus;
+	/** whether quench answers the heartbeat */
+	beat: Heartbeat;
 	rebuild(): Promise<void>;
 	refreshDeployments(): Promise<void>;
 	/** reload verification jobs (some are started by the server) */

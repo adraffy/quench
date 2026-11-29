@@ -1,6 +1,6 @@
-# Script mode — implementation sketch
+# Deployment plans
 
-Milestones 6 + 7 of [plan.md](plan.md): `quench deploy/foo.ts` simulates a TypeScript deployment plan, shows it in the browser, and executes it with browser-signed transactions. It reuses picker mode's pieces (artifacts, store, prepare/finalize, verification, wallet, profiles, anvil). The code is in `src/script/` and `ui/components/PlanView.tsx`.
+`quench deploy/foo.ts` simulates a TypeScript deployment plan, shows it in the browser, and executes it with browser-signed transactions. The first half of this note is how to write a plan; the rest is how it works. Plans reuse picker mode's pieces (artifacts, store, prepare/finalize, verification, wallet, profiles, anvil); the code is in `src/script/`, `ui/components/PlanView.tsx` and `PlanGraph.tsx`.
 
 ## User journey
 
@@ -17,7 +17,32 @@ quench deploy/ens.ts              # simulate, open the browser: review the plan,
 5. **Verify** what was ticked.
 6. **Resume** if the run stopped part-way: what it sent isn't sent again.
 
-## The plan
+## Writing a plan
+
+| Unit | |
+|---|---|
+| `.prompt(key, type, { label, default, description })` | A value from the form in the browser, or `--set key=…`. `type` is an ABI type (`uint256`, `address`, `string`, …). |
+| `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if that version is already recorded with the same code and arguments. If it differs, the plan stops and says what changed. `opts.salt` and `opts.method` (`"create2"` or `"create"`) override the defaults. `args` returning `null` skips the unit. |
+| `.use(key, label, { version })` | A recorded deployment (default: the latest version), as-is. |
+| `.at(key, contract, address)` | Any contract, by its ABI and address. |
+| `.call(key, fn)` | Transactions: each state-changing method call in `fn` is one. |
+| `.compute(key, fn)` | A value: reads, fetches, math. No transactions. |
+
+Each unit's function gets the earlier units' values by key, plus `wallet` (the sender's address), `chain` (`{ id, name }`), `env` (environment variables) and `log` (shown under the unit).
+
+- `args`, `opts` and `address` can be values or functions of the earlier units.
+- **Addresses** can be ENS names (`"nick.eth"`, or `--set owner=vitalik.eth`), resolved as in the picker (see the README).
+- **Contract values are handles:** pass one anywhere an address goes, read with `await vault.totalDeposits()`, send with `await token.approve(…)` (in a `call`), `.with({ value })` for payable calls, `handle["f(uint256)"](…)` for overloads.
+- `quench` also exports `parseEther`, `parseUnits`, `namehash`, `keccak256`, `zeroAddress` and a few more viem helpers.
+- The plan runs once to simulate and again to execute, so side effects in its functions (requests, files) happen each time.
+
+**Editor types.** quench writes `.quench/quench.d.ts` from your build output on every run (or `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` adds this when there's no tsconfig), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
+
+**Batches.** If your wallet supports EIP-5792 (`wallet_sendCalls`), **Send as one batch** sends all the plan's transactions as one wallet request. CREATE deploys can't be batched. A wallet that sends the batch as a single transaction (most EIP-7702 and smart accounts) needs it to fit in one transaction's gas, so quench doesn't offer a batch that wouldn't (details below).
+
+**Resuming.** If a run stops part-way (a rejected signature, a revert, **Stop**, or quench exits), what it sent is kept in `deployments/<chainId>/.runs/`. Simulating again shows those transactions as sent earlier, and **Resume** continues without sending them twice. A run that finishes starts fresh next time: its deploys are reused, and its `call` units send their transactions again.
+
+## Why units
 
 ```ts
 // deploy/ens.ts
@@ -31,9 +56,7 @@ export default plan()
 	.compute("name", ({ resolver }) => resolver.name(namehash("x.eth")));
 ```
 
-A plan is a chain of named **units**, run in order: `prompt`, `deploy`, `use`, `at`, `call` (transactions), `compute` (values). Each unit's function receives the earlier units' values by key plus `wallet`, `chain`, `env`, `log`.
-
-Why units instead of a free-form `async` script:
+Why a chain of units instead of a free-form `async` script:
 
 - **The structure is known before running**: names, kinds, contracts. The page can show every unit immediately; units after a failure show as "not run".
 - **Exact dependencies**: each function gets a tracked object; whatever it reads becomes an edge (shown as `uses token, wallet`). Using a later or unknown unit is an error.
@@ -102,18 +125,6 @@ The batch is exactly the reviewed simulation's transactions. The live run recomp
 ### Journal (resume)
 
 A live run writes each transaction to `deployments/<chainId>/.runs/<plan>@<sender>.json` when it's sent and again when it confirms (dot-folders are ignored by the store). A step is identified by its unit, its position in the unit and its exact `{to, data, value}`. On the next simulation or run by the same sender, a matching step is **replayed**: not sent again; if it was sent but not confirmed, the run waits for its receipt (a deployment is then recorded from it). A reverted step is dropped so it's sent again. When a run completes, the file is renamed with a timestamp (kept as history) and the next run starts fresh.
-
-## Phases
-
-1. ✅ **Engine + `--dry`.** Script loading (Bun plugin), `quench` runtime module, ctx API, simulation backend (anvil fork + impersonation), version resolution, dependencies, plan table / JSON, precheck errors. Testable headless against the example project.
-2. ✅ **Typegen + `quench new`.** `.quench/quench.d.ts`, tsconfig mapping, a starter plan; typecheck test.
-3. ✅ **Live run + plan UI.** Run API, signing loop, divergence check, records, plan view in the page, verification, resume.
-
-Each phase ended usable: phase 1 already gave `--dry` plans in CI.
-
-## Later
-
-- Show what a `call` changed (events, balances) in the plan.
 
 ## Decisions
 

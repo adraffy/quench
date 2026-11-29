@@ -1,6 +1,6 @@
-# Picker mode — implementation sketch
+# Picker mode
 
-Milestones 1–5 of [plan.md](plan.md): `quench` with no plan, pick a contract, fill the constructor, deploy, record, verify. Written as the implementation sketch and updated to match what was built.
+How `quench` with no plan works: pick a contract, fill the constructor, deploy, record, verify. Overall design in [plan.md](plan.md).
 
 The artifact details below were checked against forge 1.10.1 output.
 
@@ -31,11 +31,16 @@ src/
   deploy.ts       prepare (CREATE2/CREATE, salt, prediction, simulation, gas) and finalize
   pending.ts      sent-but-unrecorded deploys, saved to disk
   verify.ts       `forge verify-contract`
+  sources.ts      a contract's source files and NatSpec, from its metadata
+  ens.ts          ENS names in address fields
+  outwatch.ts     notices out/ rebuilt under quench
+  price.ts        ETH/USD
   server.ts       Bun.serve: UI, /api/*, auth
 ui/               React + Tailwind + shadcn/ui, bundled by Bun at startup
-  App.tsx         contract list, tabs, polling
-  wallet.ts       EIP-6963 discovery, built-in anvil wallet, chain switch
-  components/     DeployView (form, record, preview), AbiForm (fields per ABI type), Deployments, LabelHistory
+  App.tsx         contract list, tabs, polling, heartbeat
+  wallet.ts       EIP-6963 discovery, built-in anvil wallet, chain switch, EIP-5792
+  components/     DeployView (form, record, preview), AbiForm (fields per ABI type), ContractDialog (source, ABI),
+                  Deployments, LabelHistory, AboutDialog, SettingsDialog, OutBanner
 test/
   example/        small forge project (interfaces, structs, arrays, enum, payable)
 ```
@@ -50,6 +55,7 @@ test/
 6. **Store.** Load `deployments/<chainId>/**`.
 7. **Pending.** Finish recording deploys sent before quench last stopped (`.pending/`).
 8. **Serve.** `Bun.serve` on `127.0.0.1`, port 4321 (next free if taken). Print the URL.
+9. **Watch `out/`.** Every 2s, compare `out/build-info/` with the build quench loaded; when `src` contracts' bytecode changed, warn in the terminal and the page (`/api/ping`), which offers `/api/rebuild`.
 
 ## Artifact index
 
@@ -57,21 +63,27 @@ From `out/<File>.sol/<Name>.json` (skip `build-info/`). Each artifact has `abi`,
 
 ```ts
 type Contract = {
-  id: string;            // "src/A.sol:B" — from metadata.settings.compilationTarget
+  id: string;            // usually the fqn; "src/A.sol:B@0.8.39" when one source is built with several compilers
+  fqn: string;           // "src/A.sol:B" — from metadata.settings.compilationTarget
   name: string;          // "B"
   path: string;          // "src/A.sol"
   category: "src" | "lib" | "test" | "script" | "other";  // by path prefix, using forge config dirs
   deployable: boolean;   // bytecode.object !== "0x" (abstract contracts & interfaces are "0x")
   blocked?: string;      // e.g. "needs library linking" when linkReferences is non-empty
-  constructor?: AbiConstructor;
-  selectors: Set<string>;        // from methodIdentifiers — used for interface matching
-  compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion: string; viaIR: boolean };
+  abi: Abi;
+  ctor?: AbiConstructor;
+  bytecode: Hex;
+  deployedBytecode: Hex;
+  selectors: Hex[];      // from methodIdentifiers — used for interface matching
+  compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };
+  rawMetadata: string;   // sources (with keccak256) and NatSpec
   artifactFile: string;
+  mtime: number;
 };
 ```
 
 - Same name in two files → both listed; the id disambiguates.
-- Multiple solc versions produce `Name.<version>.json`; include the version in the id when that happens.
+- Artifacts left over from an older build (e.g. after switching between Solar and solc, both `out/Foo.sol/Foo.json` and `out/src/Foo.sol/Foo.json` exist) are ignored; the banner says how many.
 
 ## Server API
 
@@ -184,7 +196,7 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 
 ## UI screens
 
-- **Header:** chain badge (red on mainnet, dashed on anvil), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet; banners for a wrong chain and for quench stopping.
+- **Header:** chain badge (red on mainnet, dashed on anvil), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet; banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
 - **Left:** contract list with search and `src` / `lib` / `test` / `script` filters. Badges: deployment count, "needs libraries". Abstract contracts and interfaces hidden.
 - **Main:** contract name, path and compiler, *Source* and *ABI* buttons → *Constructor* → *Record* (label, version, recorded versions + history, verify-after-deploy; below a divider: method, and the salt for CREATE2) → *Preview* (sticky: predicted address, salt, record, gas, fee, cost, downloads, Deploy).
 - **Deployments tab:** confirming deploys first, then records on this chain: label + version, address, contract, date, method, verification (hidden on anvil).
@@ -201,11 +213,11 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 - **Smart-account wallets:** `eth_sendTransaction` from Ambire may return a hash only after bundling, and `from` on chain may differ from what the server expects (relayer vs account). The `/api/submitted` check needs to accept that. Test with Ambire early.
 - **`eth_simulateV1`** isn't available on every RPC, so the ownership warning is best-effort.
 - **CREATE2 factory missing** on some chains — CREATE2 is disabled there (the banner says so).
-- **L2 costs:** OP-stack/Arbitrum L1 data fees aren't in `gas × fee`; the shown cost is an underestimate on L2s until handled per chain.
+- **L2 costs:** OP-stack/Arbitrum L1 data fees aren't in `gas × fee`; the shown cost is an underestimate on L2s until handled per chain (next in [plan.md](plan.md#whats-next)).
 - **Enum member names** need the AST; v1 shows numbers.
 
 ## Decisions made
 
-- npm package: `@adraffy/quench` (`quench` is taken on npm); the binary is `quench`.
+- Package name: `@adraffy/quench` (`quench` is taken on npm); installed from GitHub until it's published; the binary is `quench`.
 - UI: React + Tailwind + shadcn/ui, bundled by Bun at startup.
 - Default port 4321, or the next free one.
