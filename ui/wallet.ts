@@ -133,7 +133,8 @@ export function addDevWallet(accounts: Address[], call: (method: string, params:
 						break;
 					}
 				}
-				const id = crypto.randomUUID();
+				// not crypto.randomUUID: it's missing outside a secure context (plain http on a LAN address)
+				const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 				batches.set(id, batch);
 				return { id };
 			}

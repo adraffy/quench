@@ -71,7 +71,7 @@ const middle = (s: string, max = 48) => (s.length > max ? `${s.slice(0, max - 16
 
 /** A call's or constructor's arguments: name, type, value (shortened; full on hover and copy). */
 /** Deployments by address (lowercase): this plan's units, then the chain's records. */
-type Known = Map<string, { label: string; version?: number }>;
+type Known = Map<string, { label: string; version?: number; /** the plan unit that deploys or names it */ unit?: string }>;
 
 function knownAddresses(plan: Plan, records: readonly Deployment[]): Known {
 	const known: Known = new Map();
@@ -79,8 +79,8 @@ function knownAddresses(plan: Plan, records: readonly Deployment[]): Known {
 	for (const u of plan.units) {
 		if (!u.address) continue;
 		// a deploy or use() is its record; an at() is known by the unit's name
-		if ((u.kind === "deploy" || u.kind === "use") && u.label) known.set(u.address.toLowerCase(), { label: u.label, version: u.version });
-		else if (u.kind === "at") known.set(u.address.toLowerCase(), { label: u.key });
+		if ((u.kind === "deploy" || u.kind === "use") && u.label) known.set(u.address.toLowerCase(), { label: u.label, version: u.version, unit: u.key });
+		else if (u.kind === "at") known.set(u.address.toLowerCase(), { label: u.key, unit: u.key });
 	}
 	return known;
 }
@@ -105,20 +105,32 @@ const copyText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v))
 /** How many items of a list to show, one per line; the rest are in the copy and the tooltip. */
 const LIST_SHOWN = 8;
 
+/** The deployment an address is: a chip that goes to its unit in this plan, else to the explorer. */
+function KnownChip({ address, record, onPick }: { address: string; record: { label: string; version?: number; unit?: string }; onPick?(key: string): void }) {
+	const { explorer } = useApp();
+	const name = (
+		<>
+			{record.label}
+			{record.version !== undefined && <Ver n={record.version} />}
+		</>
+	);
+	const cls = "ml-1.5 inline-flex items-center gap-1 rounded-md border bg-card px-1.5 align-[1px] font-sans text-[11px] leading-[18px] text-foreground";
+	if (record.unit && onPick) {
+		return <button type="button" className={cn(cls, "hover:bg-muted")} title={`go to ${record.unit}`} onClick={() => onPick(record.unit!)}>{name}</button>;
+	}
+	const href = explorer("address", address);
+	if (href) return <a href={href} target="_blank" rel="noreferrer" className={cn(cls, "hover:bg-muted")} title="open in the explorer">{name}</a>;
+	return <span className={cls}>{name}</span>;
+}
+
 /** One value in full where it fits: an address whole (with its deployment's name), a struct as `field: value`, long hex shortened. */
-function ArgValue({ value, param, known }: { value: unknown; param?: ArgParam; known?: Known }) {
+function ArgValue({ value, param, known, onPick }: { value: unknown; param?: ArgParam; known?: Known; onPick?(key: string): void }) {
 	if (isAddr(value)) {
 		const record = known?.get(value.toLowerCase());
 		return (
 			<>
 				<span className="text-value">{value}</span>
-				{record && (
-					<span className="font-sans text-foreground" title="a known deployment">
-						{" "}
-						{record.label}
-						{record.version !== undefined && <> <Ver n={record.version} /></>}
-					</span>
-				)}
+				{record && <KnownChip address={value} record={record} onPick={onPick} />}
 			</>
 		);
 	}
@@ -130,7 +142,7 @@ function ArgValue({ value, param, known }: { value: unknown; param?: ArgParam; k
 				{fields.map((f, i) => (
 					<Fragment key={i}>
 						{i > 0 && ", "}
-						{f.name || i}: <ArgValue value={at(i, f)} param={f} known={known} />
+						{f.name || i}: <ArgValue value={at(i, f)} param={f} known={known} onPick={onPick} />
 					</Fragment>
 				))}
 			</span>
@@ -141,7 +153,7 @@ function ArgValue({ value, param, known }: { value: unknown; param?: ArgParam; k
 }
 
 /** A call's or constructor's arguments: name, type, value; a list gets a line per item. Full values on hover and copy. */
-function ArgsTable({ params, args, known }: { params?: ArgParam[]; args: readonly unknown[]; known?: Known }) {
+function ArgsTable({ params, args, known, onPick }: { params?: ArgParam[]; args: readonly unknown[]; known?: Known; onPick?(key: string): void }) {
 	if (!args.length) return null;
 	if (!params || params.length !== args.length) return <span className="min-w-0 truncate font-mono"><Args args={args} /></span>;
 	return (
@@ -157,7 +169,7 @@ function ArgsTable({ params, args, known }: { params?: ArgParam[]; args: readonl
 							{item ? (
 								<span className="text-muted-foreground">{(v as unknown[]).length} item{(v as unknown[]).length === 1 ? "" : "s"}</span>
 							) : (
-								<span className="min-w-0 break-all" title={typeof v === "string" ? undefined : JSON.stringify(v, null, 1)}><ArgValue value={v} param={p} known={known} /></span>
+								<span className="min-w-0 break-all" title={typeof v === "string" ? undefined : JSON.stringify(v, null, 1)}><ArgValue value={v} param={p} known={known} onPick={onPick} /></span>
 							)}
 							<CopyButton text={copyText(v)} className="shrink-0" />
 						</span>
@@ -166,7 +178,7 @@ function ArgsTable({ params, args, known }: { params?: ArgParam[]; args: readonl
 								<Fragment key={j}>
 									<span className="text-right text-muted-foreground">[{j}]</span>
 									<span className="col-span-2 flex min-w-0 items-center gap-1">
-										<span className="min-w-0 break-all"><ArgValue value={x} param={item} known={known} /></span>
+										<span className="min-w-0 break-all"><ArgValue value={x} param={item} known={known} onPick={onPick} /></span>
 										<CopyButton text={copyText(x)} className="shrink-0" />
 									</span>
 								</Fragment>
@@ -212,6 +224,12 @@ export function PlanView() {
 	/** the unit picked in the graph, briefly highlighted in the list */
 	const [picked, setPicked] = useState<string>();
 	const [showGraph, setShowGraph] = useState(() => storage.get<boolean>("planGraph") ?? true);
+	/** go to a unit: scroll to its row and briefly highlight it (from the graph, or a deployment chip) */
+	const pick = (key: string) => {
+		document.getElementById(`unit-${key}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+		setPicked(key);
+		setTimeout(() => setPicked((k) => (k === key ? undefined : k)), 1500);
+	};
 
 	const plan = state?.plan ?? null;
 	const known = useMemo(() => (plan ? knownAddresses(plan, app.deployments) : undefined), [plan, app.deployments]);
@@ -485,17 +503,13 @@ export function PlanView() {
 								</div>
 							)}
 							{showGraph && plan.units.length > 1 && (
-								<div className={cn("-mx-5 mb-3 border-b px-5 pb-4 transition-opacity", simulating && !live && "opacity-60")}>
+								<div className={cn("-mx-5 border-b px-5 pb-4 transition-opacity", simulating && !live && "opacity-60")}>
 									<PlanGraph
 										units={plan.units}
 										info={(u) => nodeInfo(u, live?.plan.units[u.n - 1], live, plan)}
 										hovered={hovered}
 										onHover={setHovered}
-										onSelect={(key) => {
-											document.getElementById(`unit-${key}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-											setPicked(key);
-											setTimeout(() => setPicked((k) => (k === key ? undefined : k)), 1500);
-										}}
+										onSelect={pick}
 									/>
 								</div>
 							)}
@@ -511,6 +525,7 @@ export function PlanView() {
 										onHover={showGraph ? setHovered : undefined}
 										onVersion={live || running || simulating ? undefined : setVersion}
 										known={known}
+										onPick={pick}
 									/>
 								))}
 							</div>
@@ -798,7 +813,7 @@ function nodeInfo(u: PlanUnit, live: PlanUnit | undefined, run: RunState | null,
 	};
 }
 
-function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known }: {
+function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onPick }: {
 	u: PlanUnit;
 	live?: PlanUnit;
 	run: RunState | null;
@@ -809,6 +824,8 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known }: {
 	onVersion?(key: string, version: number | undefined): void;
 	/** deployments by address, to name addresses in arguments */
 	known?: Known;
+	/** go to a unit (scroll to its row and flash it) */
+	onPick?(key: string): void;
 }) {
 	const { session, price } = useApp();
 	const shown = run && live && live.status !== "not run" ? live : u;
@@ -871,7 +888,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known }: {
 			onMouseEnter={onHover && (() => onHover(u.key))}
 			onMouseLeave={onHover && (() => onHover(undefined))}
 		>
-			<div className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-baseline gap-x-2">
+			<div className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-baseline gap-x-2">
 				<span className="text-right font-mono text-xs text-muted-foreground">{u.n}</span>
 				<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
 					<span className="font-mono text-sm font-semibold text-unit">{u.key}</span>
@@ -896,18 +913,19 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known }: {
 					)}
 				</span>
 			</div>
-			<div className="grid min-w-0 grid-cols-1 gap-1 pl-[2.25rem] text-xs">
+			<div className="grid min-w-0 grid-cols-1 gap-1 pl-6 text-xs">
 				{shown.address && (shown.kind === "deploy" || shown.kind === "use" || shown.kind === "at") && (
 					<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
-						<Hex value={shown.address} short className="sm:hidden" />
-						<Hex value={shown.address} nowrap className="hidden sm:inline-flex" />
+						{/* the deployment's address: the same colour as the picker's predicted address */}
+						<Hex value={shown.address} short className="text-warning sm:hidden" />
+						<Hex value={shown.address} nowrap className="hidden text-warning sm:inline-flex" />
 						{shown.method && (shown.kind === "deploy" || shown.kind === "use") && <span>{shown.method.toUpperCase()}</span>}
 						{single?.batched && <span>in the batch</span>}
 						{single && !single.replayed && !single.batched && spend(single)}
 						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
 					</div>
 				)}
-				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} known={known} />}
+				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} known={known} onPick={onPick} />}
 				{onVersion && !run && u.status === "reused" && u.nextVersion && (
 					<div className="text-muted-foreground">
 						Recorded with the same code and arguments, so it's reused.{" "}
@@ -922,7 +940,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known }: {
 							{s.value && s.value !== "0" && <span>value <span className="text-mint">{fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span></span>}
 							{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
 						</div>
-						{s.args && s.args.length > 0 && <div className="pl-4"><ArgsTable params={s.params} args={s.args} known={known} /></div>}
+						{s.args && s.args.length > 0 && <div className="pl-4"><ArgsTable params={s.params} args={s.args} known={known} onPick={onPick} /></div>}
 					</div>
 				))}
 				{shown.logs.map((l, i) => <div key={i} className="font-mono"><span className="text-version">›</span> {l}</div>)}
