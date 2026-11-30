@@ -15,7 +15,7 @@ export const VERIFIER_NAMES: Record<Verifier, string> = { etherscan: "Etherscan"
 export function VerifyChoices({ title, value, onChange }: { title: string; value: Verifier[]; onChange(v: Verifier[]): void }) {
 	const { session, openSettings } = useApp();
 	return (
-		<div className="grid gap-3 text-sm">
+		<div className="grid gap-2 text-sm">
 			<SectionDivider title={title} />
 			<div className="grid gap-1.5">
 				{(Object.keys(session.verifiers) as Verifier[]).map((v) => {

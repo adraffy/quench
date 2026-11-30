@@ -70,7 +70,7 @@ export type Session = {
 	project: { name: string };
 };
 
-export type Verifier = "etherscan" | "sourcify" | "blockscout";
+export type Verifier = "sourcify" | "etherscan" | "blockscout";
 
 export type VerifyJob = {
 	label: string;

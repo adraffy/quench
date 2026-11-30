@@ -8,7 +8,7 @@ import type { ContractInfo } from "../api.ts";
 import { api, apiBlob } from "../api.ts";
 import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
-import { CopyButton } from "./common.tsx";
+import { CopyButton, copyText } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
@@ -310,11 +310,9 @@ function CopyText({ text, title, children }: { text: string; title?: string; chi
 			size="xs"
 			title={title}
 			onClick={async () => {
-				try {
-					await navigator.clipboard.writeText(text);
-					setDone(true);
-					setTimeout(() => setDone(false), 1200);
-				} catch {}
+				if (!(await copyText(text))) return;
+				setDone(true);
+				setTimeout(() => setDone(false), 1200);
 			}}
 		>
 			{done ? <Check className="text-success" /> : <Copy />} {children}

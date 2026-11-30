@@ -8,7 +8,6 @@ import type { Address } from "viem";
 import type { Param as ArgParam, Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
 import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
-import { usePrimaryName } from "../lib/ens.ts";
 import { fmtFee, fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
@@ -71,20 +70,35 @@ const Count = ({ n }: { n: number }) => <span className="font-normal text-muted-
 const middle = (s: string, max = 48) => (s.length > max ? `${s.slice(0, max - 16)}…${s.slice(-12)}` : s);
 
 /** A call's or constructor's arguments: name, type, value (shortened; full on hover and copy). */
+/** One value, short: addresses and long hex keep their ends, long text is cut, lists show a few items. */
+function shortValue(v: unknown): string {
+	if (isAddr(v)) return shortAddr(v);
+	if (typeof v === "string") return /^0x[0-9a-fA-F]{20,}$/.test(v) ? `${v.slice(0, 10)}…${v.slice(-6)}` : v.length > 32 ? `${v.slice(0, 28)}…` : v;
+	if (Array.isArray(v)) return `[${v.slice(0, 3).map(shortValue).join(", ")}${v.length > 3 ? `, …` : ""}]`;
+	if (v && typeof v === "object") return `{${Object.entries(v).map(([k, x]) => `${k}: ${shortValue(x)}`).join(", ")}}`;
+	return fmtValue(v);
+}
+
+/** What the copy button copies: the value as written (text, address, number), or JSON for lists and structs. */
+const copyText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+
+/** A call's or constructor's arguments: name, type, value (shortened; full on hover and copy). */
 function ArgsTable({ params, args }: { params?: ArgParam[]; args: readonly unknown[] }) {
 	if (!args.length) return null;
 	if (!params || params.length !== args.length) return <span className="min-w-0 truncate font-mono"><Args args={args} /></span>;
 	return (
 		<div className="grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 font-mono">
 			{params.map((p, i) => {
-				const full = fmtValue(args[i]);
+				const v = args[i];
+				const list = Array.isArray(v);
 				return (
 					<Fragment key={i}>
 						<span className="text-foreground/80">{p.name || `arg${i}`}</span>
 						<span className="text-muted-foreground">{p.type}</span>
-						<span className="flex min-w-0 items-center gap-0.5">
-							<span className="min-w-0 truncate text-value" title={full}>{middle(full)}</span>
-							<CopyButton text={typeof args[i] === "string" ? (args[i] as string) : JSON.stringify(args[i])} />
+						<span className="flex min-w-0 items-center gap-1">
+							{list && <span className="shrink-0 text-muted-foreground" title={`${v.length} item${v.length === 1 ? "" : "s"}`}>({v.length})</span>}
+							<span className="min-w-0 truncate text-value" title={JSON.stringify(v, null, 1)}>{list ? shortValue(v) : middle(fmtValue(v))}</span>
+							<CopyButton text={copyText(v)} className="shrink-0" />
 						</span>
 					</Fragment>
 				);
@@ -407,7 +421,7 @@ export function PlanView() {
 									/>
 								</div>
 							)}
-							<div className={cn("-mx-5 grid grid-cols-1 transition-opacity", simulating && !live && "opacity-60")}>
+							<div className={cn("-mx-5 -mb-5 grid grid-cols-1 transition-opacity", simulating && !live && "opacity-60")}>
 								{plan.units.map((u) => (
 									<UnitRow
 										key={u.key}
@@ -470,17 +484,20 @@ export function PlanView() {
 								<VerifyChoices title="Verification" value={verify} onChange={setVerify} />
 							)}
 							<SectionDivider />
-							{live ? (
-								<RunAction
-									run={live}
-									walletReady={walletReady}
-									signing={(!!req && (signing === req.id || handled.current.has(req.id))) || (!!batch && (signing === batch.id || handled.current.has(batch.id)))}
-									onSign={() => (live.batch?.status === "awaiting" ? void sendBatch() : req && void sign(req))}
-									onBack={backToPlan}
-								/>
-							) : (
-								<PlanAction plan={plan} simulating={simulating} running={running} onExecute={execute} onShowRun={() => setShowRun(true)} />
-							)}
+							{/* mt-2: with the grid's gap, as much room above the button as the card's padding below it */}
+							<div className="mt-2">
+								{live ? (
+									<RunAction
+										run={live}
+										walletReady={walletReady}
+										signing={(!!req && (signing === req.id || handled.current.has(req.id))) || (!!batch && (signing === batch.id || handled.current.has(batch.id)))}
+										onSign={() => (live.batch?.status === "awaiting" ? void sendBatch() : req && void sign(req))}
+										onBack={backToPlan}
+									/>
+								) : (
+									<PlanAction plan={plan} simulating={simulating} running={running} onExecute={execute} onShowRun={() => setShowRun(true)} />
+								)}
+							</div>
 						</div>
 					) : (
 						<p className="text-sm text-muted-foreground">{simulating ? "Simulating…" : "Fix the plan file, then simulate again."}</p>
@@ -499,13 +516,11 @@ function Summary({ plan, run }: { plan: Plan; run: RunState | null }) {
 	const txs = txCount(plan);
 	const earlier = replayedCount(plan);
 	const mine = w.account && w.account === plan.sender;
-	const name = usePrimaryName(plan.sender);
 	return (
 		<div className="grid gap-1.5">
 			<Row label="Sender">
-				{name && <span className="mr-1.5 font-medium">{name}</span>}
 				<Hex value={plan.sender} short className="max-w-full" />
-				<span className="text-xs text-muted-foreground">{mine ? "your wallet" : SENDER_NOTE[plan.senderSource]}</span>
+				{!mine && <span className="text-xs text-muted-foreground">{SENDER_NOTE[plan.senderSource]}</span>}
 			</Row>
 			<Row label="Sends">
 				{txs ? `${txs} transaction${txs === 1 ? "" : "s"}` : "nothing"}
@@ -766,7 +781,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 		<div
 			id={`unit-${u.key}`}
 			className={cn(
-				"grid min-w-0 scroll-mt-24 grid-cols-1 gap-1.5 border-t px-5 py-3 transition-colors first:border-t-0",
+				"grid min-w-0 scroll-mt-24 grid-cols-1 gap-1.5 border-t px-5 py-3 transition-colors first:border-t-0 last:rounded-b-xl",
 				failed && "bg-destructive/5",
 				run?.plan.current?.n === u.n && "bg-primary/5",
 				highlight === "hovered" && "bg-muted/60",

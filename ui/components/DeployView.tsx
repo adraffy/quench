@@ -271,6 +271,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						phase={phase}
 						price={price}
 					/>
+					<SectionDivider />
 					<Action
 						phase={phase}
 						ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account}
@@ -512,7 +513,7 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 		);
 	}
 	return (
-		<div className="grid gap-2 pt-1">
+		<div className="mt-2 grid gap-2">
 			{main}
 			{phase.kind === "error" && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{phase.message}</p>}
 		</div>

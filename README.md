@@ -12,7 +12,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
 - Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
 - Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`.
-- Optional verification on Etherscan, Sourcify or Blockscout via `forge verify-contract`.
+- Optional verification on Sourcify, Etherscan or Blockscout via `forge verify-contract`.
 - `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
 
 Status: early, but both modes work end to end. See [docs/plan.md](docs/plan.md) for the design and what's next.
@@ -182,8 +182,8 @@ Once you've signed, quench (not the page) waits for the transaction and writes t
 
 Tick *Verify after deploy* (for a plan: *Verification* in the summary), or use the buttons in the *Deployments* tab. quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
 
-- **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
 - **Sourcify** needs no key.
+- **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
 - **Blockscout** needs no key. quench finds the chain's explorer in [Blockscout's chain list](https://chains.blockscout.com) (including self-hosted ones, like OP's); set `QUENCH_BLOCKSCOUT_<chainId>` (in quench's global `.env`, say) to use your own instance. Some hosted explorers sit behind a Cloudflare check that can block forge's request; quench says so when it happens.
 - None of them can verify contracts built with **Solar** yet; quench says so instead of offering to verify. Deploy a solc build with a [profile](#foundry-profiles).
 

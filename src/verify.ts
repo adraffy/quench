@@ -3,7 +3,8 @@ import { globalEnvFile } from "./env.ts";
 import type { ForgeConfig } from "./project.ts";
 import type { StoredDeployment } from "./store.ts";
 
-export const VERIFIERS = ["etherscan", "sourcify", "blockscout"] as const;
+// in the order they're offered: Sourcify first (no key, no account)
+export const VERIFIERS = ["sourcify", "etherscan", "blockscout"] as const;
 export type Verifier = (typeof VERIFIERS)[number];
 
 export type VerifyStatus = "running" | "verified" | "failed";
@@ -42,10 +43,10 @@ export function verifierAvailability(
 	blockscout?: { explorer?: string; chainId: number },
 ): Record<Verifier, string | null> {
 	return {
+		sourcify: null,
 		etherscan: etherscanKeySource(config, envSources, env)
 			? null
 			: `no Etherscan API key: set ETHERSCAN_API_KEY (shell, the project's .env, or ${globalEnvFile()}) or add [etherscan] to foundry.toml`,
-		sourcify: null,
 		blockscout: blockscout?.explorer
 			? null
 			: `no Blockscout explorer known for this chain; set ${blockscout ? blockscoutVar(blockscout.chainId) : "QUENCH_BLOCKSCOUT_<chainId>"} to one's URL`,

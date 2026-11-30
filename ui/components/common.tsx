@@ -1,4 +1,4 @@
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink, X } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "../context.ts";
 import { shortAddr } from "../lib/format.ts";
@@ -6,24 +6,45 @@ import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 
+/**
+ * Copy text. The Clipboard API is missing over plain http on a LAN address (not a secure context)
+ * and can be refused (Safari, an unfocused page), so fall back to a selected textarea + execCommand.
+ */
+export async function copyText(text: string): Promise<boolean> {
+	try {
+		await navigator.clipboard.writeText(text);
+		return true;
+	} catch {}
+	const ta = document.createElement("textarea");
+	ta.value = text;
+	ta.setAttribute("readonly", "");
+	ta.style.position = "fixed";
+	ta.style.opacity = "0";
+	document.body.append(ta);
+	ta.select();
+	let ok = false;
+	try {
+		ok = document.execCommand("copy");
+	} catch {}
+	ta.remove();
+	return ok;
+}
+
 export function CopyButton({ text, className }: { text: string; className?: string }) {
-	const [done, setDone] = useState(false);
+	const [state, setState] = useState<"idle" | "done" | "failed">("idle");
 	return (
 		<Button
 			type="button"
 			variant="ghost"
 			size="icon-xs"
 			className={cn("text-muted-foreground", className)}
-			title="copy"
+			title={state === "failed" ? "couldn't copy; select the text instead" : "copy"}
 			onClick={async () => {
-				try {
-					await navigator.clipboard.writeText(text);
-					setDone(true);
-					setTimeout(() => setDone(false), 1200);
-				} catch {}
+				setState((await copyText(text)) ? "done" : "failed");
+				setTimeout(() => setState("idle"), 1500);
 			}}
 		>
-			{done ? <Check className="text-success" /> : <Copy />}
+			{state === "done" ? <Check className="text-success" /> : state === "failed" ? <X className="text-destructive" /> : <Copy />}
 		</Button>
 	);
 }
