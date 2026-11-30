@@ -199,10 +199,10 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 
 ## UI screens
 
-- **Header:** the project's folder name (with the quench icon), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet; banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
+- **Header:** the project's folder name (with the quench icon), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet (its primary ENS name when it has one); banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
 - **Left:** contract list with search and `src` / `lib` / `test` / `script` filters. Badges: deployment count, "needs libraries". Abstract contracts and interfaces hidden.
-- **Main:** contract name, path and compiler, *Source* and *ABI* buttons → *Constructor* → *Record* (label, version, recorded versions + history, verify-after-deploy; under a "Creation Method" divider: CREATE or CREATE2, and the salt for CREATE2) → *Preview* (sticky: predicted address, salt, record, gas, fee, cost, downloads, Deploy).
-- **Deployments tab:** confirming deploys first, then records on this chain: label + version, address, contract, date, method, verification (hidden on anvil).
+- **Main:** contract name, path and compiler, *Source* and *ABI* buttons → *Constructor* → *Record* (label, version, recorded versions + history; under a "Verify after deploy" divider, one checkbox per verifier; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata and downloads, warnings such as the CREATE2 ownership check, then Deploy below a divider).
+- **Deployments tab:** confirming deploys first, then records on this chain: label + version, contract, full address, date, method, verification (hidden on anvil); an **Export** menu (JSON, JSON with ABIs, TypeScript, Markdown) for this chain.
 
 ## Testing
 

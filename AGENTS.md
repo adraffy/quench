@@ -65,8 +65,10 @@ src/
 ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup
   App.tsx             boot, polling (pending, verify), tabs
   hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
-  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI), Deployments, AbiForm, Header, …
+  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI), Deployments (+ Export),
+                      AbiForm, Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners), OutBanner, AboutDialog, SettingsDialog, …
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
+  lib/format.ts       amounts (fmtUnits, fmtNative, fmtFee, fmtUsd, fmtGwei); lib/ens.ts primary names; lib/storage.ts per-browser preferences
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/

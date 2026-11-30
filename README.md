@@ -13,7 +13,8 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - ENS names wherever an address goes (`vitalik.eth`), in the form, in prompts and in plan arguments.
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
 - Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
-- Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`.
+- Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`, and can be exported as JSON, TypeScript or Markdown for frontends and docs.
+- Checks before you sign: costs including rollup L1 fees, and a warning when CREATE2 would make the factory a contract's owner.
 - Optional verification on Sourcify, Etherscan or Blockscout via `forge verify-contract`.
 - `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
 
@@ -104,7 +105,7 @@ quench listens on `127.0.0.1` by default. To use it from another computer, eithe
 
 - **SSH tunnel** (recommended). quench prints the command when it detects SSH:
   `ssh -N -L 4321:127.0.0.1:4321 <server>`, then open the printed URL on your machine.
-- **`--lan`** to listen on the network and print the LAN URL. Anyone who can reach the port *and* has the URL (it contains the token) can use it. Over plain `http://` on a LAN address the page isn't a "secure context", so some wallets or browser features (like copy to clipboard) may be limited; the SSH tunnel avoids that.
+- **`--lan`** to listen on the network and print the LAN URL. Anyone who can reach the port *and* has the URL (it contains the token) can use it. Over plain `http://` on a LAN address the page isn't a "secure context", so some wallets may refuse to connect; the SSH tunnel avoids that.
 
 ## Deployment plans
 
@@ -147,7 +148,7 @@ Try it with `bun run try test/example/deploy/example.ts --anvil` from a checkout
 
 ## ENS names
 
-Type an ENS name where an address goes, and quench shows the address it resolves to under the field. Names are resolved by quench when it prepares the transaction, and records keep the address, not the name. The other way round, the connected wallet shows its primary name (in the header and as a plan's sender) when it has one.
+Type an ENS name where an address goes, and quench shows the address it resolves to under the field. Names are resolved by quench when it prepares the transaction, and records keep the address, not the name. The other way round, the connected wallet shows its primary name in the header when it has one.
 
 - Names are looked up on Ethereum (on Sepolia when you deploy to Sepolia), using the RPC quench would use for that chain (`foundry.toml`, `quench rpc`, or the public one).
 - On Ethereum, Sepolia and anvil, a name means its ETH address, and a primary name is the one set for Ethereum. On another chain, quench asks for the name's address on that chain ([ENSIP-11](https://docs.ens.domains/ensip/11)) and falls back to its default EVM address ([ENSIP-19](https://docs.ens.domains/ensip/19)).
@@ -164,6 +165,8 @@ Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The recor
 
 Commit the `deployments/` folder to keep the records.
 
+Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
+
 ### Exporting addresses
 
 For a frontend or your docs, export the addresses: each label's latest version, every chain under `deployments/`:
@@ -177,8 +180,6 @@ quench export json --all --chain base         # every version, one chain
 ```
 
 The *Deployments* tab's **Export** menu downloads the same files for the chain you're on.
-
-Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
 
 ## Verification
 
@@ -247,6 +248,8 @@ bun run try test/example/deploy/example.ts --anvil --dry   # …or just simulate
 bun test                         # unit + anvil integration tests (needs forge and anvil)
 bun run check                    # typecheck
 ```
+
+CI runs `bun run check` and `bun test` on every push to `main` and on pull requests; the tests use local anvil only, no public RPCs.
 
 `bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]), a payable splitter (array of structs), a counter and its factory in one file, another `Counter` in `src/legacy/` (same name, so it's picked by its full name), and a treasury that sets `owner = msg.sender` (quench warns that CREATE2 would make the factory its owner). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
 

@@ -192,9 +192,20 @@ Details in [script.md](script.md).
 
 ## What's next
 
+Fixes and gaps:
 - **Linea gas price** from `linea_estimateGas`, which prices in its data cost; today it's the generic fee estimate.
 - **Adopt existing contracts** with no record (a CREATE2 collision, or contracts deployed by other tools): check the code matches, then write a record. Today it's an error.
+- **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
+
+Features:
+- **`quench check`**: confirm every record still matches the code on chain (missing, different, or the source has moved on since), for CI and as a status column in the *Deployments* tab.
+- **Safe (multisig) deploys**: export a reviewed plan as a Safe Transaction Builder batch; quench records the deployments once they're on chain (with adoption, above).
 - **Show what a `call` changed** in the plan (decoded events from the simulation).
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
 - **A hardhat-deploy format for `quench export`**: the latest version per label in hardhat-deploy's layout (`deployments/<network>/<Name>.json`), for tools that read it.
+
+Infrastructure:
+- **Browser end-to-end tests** (Playwright with the built-in anvil wallet), so layout and flow regressions are caught without checking by hand.
 - **`--compile` single binary**: needs the UI bundle and CSS built ahead of time.
+
+Revisit (non-goals today): a `deployProxy` unit for ERC-1967 proxies with `initialize`; library linking; running one plan on several chains.
