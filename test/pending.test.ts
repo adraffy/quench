@@ -104,7 +104,7 @@ test("already recorded before stopping: the leftover file is just cleaned up", a
 	const { prepared } = await prepare(ctx, { contract: "A", label: "Other", from: alice }); // any prepared shape
 	savePending(ctx.store.dir, {
 		prepared: { ...prepared!, label: "Resumed", version: 1, predicted: rec.address },
-		txHash: rec.transactionHash,
+		txHash: rec.transactionHash!,
 		verify: [],
 		submittedAt: Date.now(),
 	});

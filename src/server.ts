@@ -8,7 +8,7 @@ import { findContracts } from "./artifacts.ts";
 import { blockscoutExplorer } from "./blockscout.ts";
 import { CREATE2_FACTORY, redact } from "./chain.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
-import { finalize, prepare } from "./deploy.ts";
+import { adopt, finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
 import type { ExportFormat } from "./export.ts";
@@ -118,6 +118,7 @@ function summarize(r: StoredDeployment) {
 		block: r.block,
 		timestamp: r.timestamp,
 		transactionHash: r.transactionHash,
+		adopted: r.adopted,
 		verified: r.verified,
 		compiler: r.compiler?.version,
 		file: r.file,
@@ -590,6 +591,24 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const { result, prepared: p } = await prepare(ctx, body);
 			if (p) prepared.set(p.id, p);
 			return json(result);
+		}
+		if (method === "POST" && path === "/api/adopt") {
+			// record a CREATE2 deployment that's already on chain (prepare said onChain)
+			const body = await readBody<{ prepareId?: string; verify?: string[] }>(req);
+			const p = body?.prepareId ? prepared.get(body.prepareId) : undefined;
+			if (!p) return fail(404, "unknown or expired prepareId; prepare again");
+			try {
+				const record = await adopt(ctx, p);
+				prepared.delete(p.id);
+				const available = verifiers();
+				for (const v of (body?.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v))) {
+					if (!available[v] && !/\bsolar\b/i.test(record.compiler?.version ?? "")) startVerify(record.label, record.version, v);
+				}
+				return json({ record: summarize(record) });
+			} catch (err) {
+				if (err instanceof QuenchError) return fail(409, err.message);
+				throw err;
+			}
 		}
 		if (path === "/api/plan" || path.startsWith("/api/plan/") || path === "/api/run" || path.startsWith("/api/run/")) {
 			if (!script) return fail(404, "not running a script");

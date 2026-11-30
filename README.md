@@ -161,6 +161,7 @@ Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The recor
 - **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
 - Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available too (under *Creation Method* in the *Record* section), for EOA wallets.
 - With CREATE2, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
+- If the contract is already at its CREATE2 address but there's no record (records not committed, or someone else deployed the same version), quench recognizes it: the address proves it's the same code and arguments. The picker offers **Record** instead of **Deploy**, and plans record it without sending anything.
 - Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
 
 Commit the `deployments/` folder to keep the records.

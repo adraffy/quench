@@ -55,6 +55,7 @@ export function Deployments() {
 									<td className="px-4 py-2.5 whitespace-nowrap">
 										<span className="font-medium">{d.label}</span> <Ver n={d.version} />
 										{d.readonly && <Badge variant="outline" className="ml-2" title="from the real chain's records">real</Badge>}
+										{d.adopted && <Badge variant="outline" className="ml-2" title="recorded from code already at its CREATE2 address, not deployed by quench">adopted</Badge>}
 
 									</td>
 									<td className="px-4 py-2.5 font-mono text-xs" title={d.artifact}>{d.artifact.split(":").at(-1)}</td>

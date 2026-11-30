@@ -69,7 +69,7 @@ Default: **CREATE2 via the deterministic deployer** (`0x4e59b44847b379578588920c
 - Every deploy is a normal contract call, so it works with smart-account wallets (Ambire), which often can't send raw contract-creation txs.
 - Addresses are known before signing, so whole sequences can be planned.
 - **Default salt = `keccak256(abi.encode(label, version))`**, so the same version of the same code and args lands at the same address on every chain. Overridable with `salt`.
-- If there's no record but the predicted address already has code (record lost, or deployed by someone else), quench stops with an error: use a different `salt` or version, or `at()` to use the existing contract. Adopting such contracts into the store may come later.
+- If there's no record but the predicted address already has code (record lost, or deployed by someone else), that code is provably this deployment (the address commits to the salt and the exact init code, arguments included), so quench **adopts** it: it writes the record instead of sending it again, with the transaction that created it when it can find it (`adopt` in `src/deploy.ts`). The picker offers **Record Label vN**; plans do it automatically.
 - Caveat: `msg.sender` in the constructor is the factory. quench warns before signing when a constructor would make the factory the `owner()` or `DEFAULT_ADMIN_ROLE` holder.
 
 Per-deploy option for plain **CREATE** (EOA wallets only; address predicted from nonce).
@@ -194,12 +194,12 @@ Details in [script.md](script.md).
 
 Fixes and gaps:
 - **Linea gas price** from `linea_estimateGas`, which prices in its data cost; today it's the generic fee estimate.
-- **Adopt existing contracts** with no record (a CREATE2 collision, or contracts deployed by other tools): check the code matches, then write a record. Today it's an error.
+- **Adopt contracts deployed some other way** (CREATE, or another salt): compare the runtime code with the artifact (immutables masked) and take the constructor arguments from the user, since they can't be proven. CREATE2 deployments at quench's own address are already adopted.
 - **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
 - **`quench check`**: confirm every record still matches the code on chain (missing, different, or the source has moved on since), for CI and as a status column in the *Deployments* tab.
-- **Safe (multisig) deploys**: export a reviewed plan as a Safe Transaction Builder batch; quench records the deployments once they're on chain (with adoption, above).
+- **Safe (multisig) deploys**: export a reviewed plan as a Safe Transaction Builder batch; once the Safe executes it, the next run adopts the deployments.
 - **Show what a `call` changed** in the plan (decoded events from the simulation).
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
 - **A hardhat-deploy format for `quench export`**: the latest version per label in hardhat-deploy's layout (`deployments/<network>/<Name>.json`), for tools that read it.

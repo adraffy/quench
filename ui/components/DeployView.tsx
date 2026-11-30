@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, Binary, Braces, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, FileCode2, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck,
+	AlertTriangle, Binary, BookCheck, Braces, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, FileCode2, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -172,6 +172,27 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 		}
 	}
 
+	/** Record a deployment that's already at its CREATE2 address (prepare said onChain). */
+	async function record() {
+		setPhase({ kind: "signing" });
+		try {
+			// a fresh prepare: the previous one may have expired
+			const p = await api<PrepareResult>("/api/prepare", input(previewSender ?? w.account ?? PREVIEW_SENDER));
+			if (!p.onChain || !p.prepareId) {
+				setPreview(p);
+				setPhase({ kind: "idle" });
+				return;
+			}
+			const verify = isSolarVersion(contract.compiler) || session.anvil ? [] : verifyAfter.filter((v) => !session.verifiers[v]);
+			const { record: r } = await api<{ record: Deployment }>("/api/adopt", { prepareId: p.prepareId, verify });
+			setPhase({ kind: "done", record: r });
+			setDraft({ version: "" });
+			await app.refreshDeployments();
+		} catch (err) {
+			setPhase({ kind: "error", message: err instanceof ApiError ? err.message : (err as Error).message.split("\n")[0]! });
+		}
+	}
+
 	const label = draft.label.trim() || preview?.label || contract.name;
 	const version = draft.version.trim() || (preview?.version ? String(preview.version) : "N");
 
@@ -277,6 +298,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account}
 						label={preview?.label ? `${preview.label} v${preview.version}` : undefined}
 						onDeploy={deploy}
+						onChain={!!preview?.onChain && !previewing}
+						onRecord={record}
 						onAgain={() => {
 							if ((phase.kind === "done" || phase.kind === "error") && phase.id) app.dismiss(phase.id);
 							setPhase({ kind: "idle" });
@@ -311,10 +334,14 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 		return (
 			<div className="grid gap-2.5">
 				<div className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
-					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> deployed
+					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> {r.adopted ? "recorded" : "deployed"}
 				</div>
 				<Block icon={<MapPin />} label="Deployed address"><Hex value={r.address} nowrap className="text-success" /></Block>
-				<Row wide label="Transaction"><Hex value={r.transactionHash} kind="tx" short /></Row>
+				{r.transactionHash ? (
+					<Row wide label="Transaction"><Hex value={r.transactionHash} kind="tx" short /></Row>
+				) : (
+					r.adopted && <Row wide label="Transaction"><span className="text-xs text-muted-foreground">not found (no archive state, or sent from a contract)</span></Row>
+				)}
 				<Row wide label="Record">{r.ephemeral ? <span className="text-muted-foreground" title={r.file}>temp (anvil)</span> : <span className="font-mono text-xs">{r.file}</span>}</Row>
 				{!session.anvil && <Row wide label="Verify"><VerifyStatus d={r} /></Row>}
 			</div>
@@ -341,6 +368,19 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	const unplaced = p.errors.filter((e) => !e.path || !argPaths.has(e.path.split(/[.[]/)[0]!));
 	const placed = p.errors.filter((e) => e.path && argPaths.has(e.path.split(/[.[]/)[0]!));
 	const f = p.fees;
+	if (p.onChain && p.predictedAddress) {
+		return (
+			<div className="grid gap-2.5">
+				<div className="flex gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm text-primary">
+					<CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+					<span>
+						<b>{p.label}</b> <Ver n={p.version!} /> is already deployed, with this code and these arguments (its CREATE2 address proves it), but there's no record of it. Record it instead of deploying again.
+					</span>
+				</div>
+				<Block icon={<MapPin />} label="Deployed address"><Hex value={p.predictedAddress} nowrap className="text-warning" /></Block>
+			</div>
+		);
+	}
 	return (
 		<div className="grid gap-2.5">
 			{unplaced.map((e, i) => (
@@ -457,10 +497,13 @@ function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: 
 	);
 }
 
-function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocalErrors }: {
+function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocalErrors, onChain, onRecord }: {
 	phase: Phase;
 	ready: boolean;
 	label?: string;
+	/** already deployed at its CREATE2 address with no record: record it (no wallet needed) */
+	onChain?: boolean;
+	onRecord(): void;
 	onDeploy(): void;
 	onAgain(): void;
 	onShowErrors(): void;
@@ -494,6 +537,8 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 		);
 	} else if (phase.kind === "done") {
 		main = <Button size="lg" variant="outline" className="w-full" onClick={onAgain}><Rocket /> Deploy another</Button>;
+	} else if (onChain) {
+		main = <Button size="lg" className="w-full" onClick={onRecord}><BookCheck /> Record {label}</Button>;
 	} else if (!w.account) {
 		// no wallet installed: the alert at the top of the preview says so
 		main = w.wallets.length ? <WalletMenu big /> : <Button size="lg" className="w-full" disabled><Rocket /> Deploy</Button>;

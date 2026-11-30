@@ -74,6 +74,8 @@ export type PrepareResult = {
 	warnings: string[];
 	/** CREATE2: what the constructor would hand to the factory (also in `warnings`) */
 	ownership?: string[];
+	/** CREATE2: this exact deployment is already at the address with no record; `adopt` records it */
+	onChain?: boolean;
 	errors: { path?: string; message: string }[];
 };
 
@@ -224,10 +226,13 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 
 	const existing = await client.getCode({ address: predicted });
 	if (existing && existing !== "0x") {
-		errors.push({
-			path: method === "create2" ? "salt" : undefined,
-			message: `${predicted} already has code but quench has no record of it; use a different salt or version`,
-		});
+		// a CREATE2 address commits to the salt and the exact init code (constructor args included),
+		// so code there is this deployment: it can be recorded (adopted) instead of sent again
+		if (method === "create2") {
+			const prepared: Prepared = { id: crypto.randomUUID(), contract, args, argsEncoded, initcode, label, version, method, salt, from, tx, predicted, createdAt: Date.now() };
+			return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, onChain: true, label, version, method, salt, tx, initcode, argsEncoded, predictedAddress: predicted } };
+		}
+		errors.push({ message: `${predicted} already has code but quench has no record of it` });
 		return done({ label, version, method, salt, predictedAddress: predicted, tx });
 	}
 
@@ -313,8 +318,75 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, ...base } };
 }
 
+/**
+ * Record a CREATE2 deployment that's already on chain (`prepare` said `onChain`). The address
+ * proves the code and arguments; quench also looks for the transaction that created it (the first
+ * block with code, then a transaction there that called the factory with this salt + init code),
+ * so the record can be complete. Without archive state, or when the factory was called from inside
+ * another contract (a smart account), the record has no transaction.
+ */
+export async function adopt(ctx: Context, p: Prepared, { findTx = true } = {}): Promise<StoredDeployment> {
+	const { client } = ctx.chain;
+	if (p.method !== "create2") throw new QuenchError("only a CREATE2 deployment can be adopted (its address proves its code)");
+	const code = await client.getCode({ address: p.predicted });
+	if (!code || code === "0x") throw new QuenchError(`no code at ${p.predicted}`);
+	const created = findTx ? await creationBlock(client, p.predicted) : undefined;
+	if (created !== undefined) {
+		const block = await client.getBlock({ blockNumber: created, includeTransactions: true }).catch(() => undefined);
+		const tx = block?.transactions.find((t) => t.to?.toLowerCase() === CREATE2_FACTORY.toLowerCase() && t.input.toLowerCase() === p.tx.data.toLowerCase());
+		if (tx) return finalize(ctx, { ...p, from: getAddress(tx.from) }, tx.hash, { adopted: true });
+	}
+	const block = await client.getBlock(created !== undefined ? { blockNumber: created } : {});
+	const c = p.contract;
+	return ctx.store.write({
+		address: p.predicted,
+		abi: c.abi,
+		args: p.args,
+		bytecode: c.bytecode,
+		deployedBytecode: c.deployedBytecode,
+		metadata: c.rawMetadata,
+		label: p.label,
+		version: p.version,
+		artifact: c.fqn,
+		chainId: ctx.chain.chain.id,
+		block: Number(block.number),
+		txIndex: 0,
+		timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+		adopted: true,
+		method: p.method,
+		salt: p.salt,
+		codeHash: codeHash(c.bytecode, c.deployedBytecode),
+		argsEncoded: p.argsEncoded,
+		compiler: c.compiler,
+		verified: {},
+	});
+}
+
+/** The first block with code at `address` (binary search over historical state), or undefined if the RPC can't say. */
+async function creationBlock(client: Context["chain"]["client"], address: Address): Promise<bigint | undefined> {
+	try {
+		const has = async (n: bigint) => {
+			const code = await client.getCode({ address, blockNumber: n });
+			return !!code && code !== "0x";
+		};
+		// cacheTime 0: viem caches the block number for a few seconds, which can predate the deployment
+		let hi = await client.getBlockNumber({ cacheTime: 0 });
+		if (!(await has(hi))) return undefined;
+		let lo = 0n;
+		if (await has(lo)) return lo;
+		while (hi - lo > 1n) {
+			const mid = (lo + hi) / 2n;
+			if (await has(mid)) hi = mid;
+			else lo = mid;
+		}
+		return hi;
+	} catch {
+		return undefined; // no archive state
+	}
+}
+
 /** Wait for the deployment tx, check it did what was prepared, and record it. */
-export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout = 15 * 60_000 } = {}): Promise<StoredDeployment> {
+export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout = 15 * 60_000, adopted = false } = {}): Promise<StoredDeployment> {
 	const { client } = ctx.chain;
 	let receipt;
 	try {
@@ -378,6 +450,7 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 		argsEncoded: p.argsEncoded,
 		compiler: c.compiler,
 		verified: {},
+		...(adopted ? { adopted: true as const } : {}),
 	};
 	return ctx.store.write(record);
 }

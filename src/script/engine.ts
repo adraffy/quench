@@ -22,7 +22,7 @@ import { spawnAnvil } from "../anvil.ts";
 import { resolveChain } from "../chain.ts";
 import { codeHash } from "../codehash.ts";
 import type { Context, Method, Prepared } from "../deploy.ts";
-import { defaultSalt, describeRevert, finalize, prepare } from "../deploy.ts";
+import { adopt, defaultSalt, describeRevert, finalize, prepare } from "../deploy.ts";
 import { QuenchError } from "../errors.ts";
 import type { StoredDeployment } from "../store.ts";
 import { Store } from "../store.ts";
@@ -137,7 +137,7 @@ export type SignRequest = {
 	tx: { to: Address | null; data: Hex; value: string; gas?: string };
 };
 
-export type UnitStatus = "deployed" | "reused" | "done" | "skipped" | "failed" | "not run";
+export type UnitStatus = "deployed" | "adopted" | "reused" | "done" | "skipped" | "failed" | "not run";
 
 export type UnitPlan = {
 	n: number;
@@ -777,6 +777,14 @@ class Runner {
 		if (!prepared) {
 			const why = result.errors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; ");
 			throw new ScriptError(`${label} v${version}: ${why}`);
+		}
+		if (result.onChain) {
+			// already at its CREATE2 address with no record (deployed earlier, or by someone else): the
+			// address proves the code and arguments, so record it instead of sending it again
+			const record = await adopt(this.sim, prepared, { findTx: this.b.live });
+			if (this.b.live) this.b.onRecord?.(record);
+			Object.assign(up, { status: "adopted", address: record.address, method: prepared.method, value: record.address });
+			return handle(record.address);
 		}
 		if (result.ownership?.length) up.warnings = result.ownership;
 		const tx = { to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value.toString() };

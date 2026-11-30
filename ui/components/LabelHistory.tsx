@@ -38,7 +38,7 @@ export function LabelVersions({ label }: { label: string }) {
 										<td className="px-2 py-2"><Ver n={d.version} /></td>
 										<td className="px-2 py-2"><Hex value={d.address} short /></td>
 										<td className="px-2 py-2 font-mono text-xs" title={d.artifact}>{d.artifact.split(":").at(-1)}</td>
-										<td className="px-2 py-2 text-xs whitespace-nowrap" title={`block ${d.block} · by ${d.deployer}`}>{new Date(d.timestamp).toLocaleString()}</td>
+										<td className="px-2 py-2 text-xs whitespace-nowrap" title={`block ${d.block}${d.deployer ? ` · by ${d.deployer}` : ""}${d.adopted ? " · adopted" : ""}`}>{new Date(d.timestamp).toLocaleString()}</td>
 										<td className="px-2 py-2"><VerifyStatus d={d} /></td>
 									</tr>
 								))}

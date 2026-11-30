@@ -95,7 +95,7 @@ One `Runner`, run against a **backend**:
 | reads | the fork | the real chain |
 
 - **Units and steps.** Each unit records its status (deployed / reused / done / skipped / failed / not run), the keys it read, its value, logs, and its transactions (steps: target, calldata, value, gas, decoded args with their ABI names and types). A deploy unit also records `nextVersion`, `conflict` when its version is recorded with other code or args, and `warnings` (the CREATE2 ownership check, as in the picker; the summary points to them before Execute, and `--dry` prints them).
-- **Version resolution** for `deploy` exactly as in [plan.md](plan.md): no record → deploy; same code + args → reuse; different → error with the diff; must increase.
+- **Version resolution** for `deploy` exactly as in [plan.md](plan.md): no record → deploy; same code + args → reuse; different → error with the diff; must increase. No record but this exact deployment already at its CREATE2 address → **adopted** (recorded, no transaction; the simulation doesn't look for the creating transaction, the live run does).
 - **Dependencies.** Exact: the keys a unit's function reads from its environment (tracked by a proxy).
 - **Divergence check.** The live run compares each transaction with the reviewed simulation (same unit, same position, same `{to, data, value}`). A mismatch stops the run before it's signed. The live run also checks the plan file still has the same units.
 - **ENS names.** A name in an address slot (prompt values, `deploy`/call arguments, `at()`) is resolved before encoding, on Ethereum (Sepolia when deploying to Sepolia; never the fork), in both runs; the plan shows the address.

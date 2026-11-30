@@ -40,7 +40,7 @@ function result(u: UnitPlan, plan: Plan) {
 	if (u.status === "skipped") return c.gray("skipped");
 	switch (u.kind) {
 		case "deploy":
-			return u.status === "reused" ? c.cyan("reuse") : c.green(`deploy (${u.method})`);
+			return u.status === "reused" ? c.cyan("reuse") : u.status === "adopted" ? c.cyan("adopt (already on chain)") : c.green(`deploy (${u.method})`);
 		case "use":
 			return c.cyan("use");
 		case "at":

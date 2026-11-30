@@ -103,11 +103,13 @@ export type Deployment = {
 	address: Address;
 	artifact: string;
 	args: unknown[];
-	deployer: Address;
+	deployer?: Address;
 	method: "create2" | "create";
 	block: number;
 	timestamp: string;
-	transactionHash: Hex;
+	transactionHash?: Hex;
+	/** recorded from code already at its CREATE2 address, not from a deployment quench sent */
+	adopted?: boolean;
 	verified: Record<string, boolean>;
 	/** compiler version string, e.g. "0.8.38+commit.…" or "…solar.0.3.1" */
 	compiler?: string;
@@ -168,6 +170,8 @@ export type PrepareResult = {
 	gas?: string;
 	fees?: { maxFeePerGas: string; maxPriorityFeePerGas?: string; baseFeePerGas?: string };
 	cost?: { max: string; likely: string };
+	/** CREATE2: this exact deployment is already at the address with no record (POST /api/adopt records it) */
+	onChain?: boolean;
 	/** rollups: the L1 data fee (wei); in `cost`, or on Arbitrum already in `gas` */
 	l1Fee?: { wei: string; inGas: boolean };
 	warnings: string[];
@@ -199,7 +203,7 @@ export type PlanStep = {
 	batched?: boolean;
 };
 
-export type UnitStatus = "deployed" | "reused" | "done" | "skipped" | "failed" | "not run";
+export type UnitStatus = "deployed" | "adopted" | "reused" | "done" | "skipped" | "failed" | "not run";
 
 export type PlanUnit = {
 	n: number;

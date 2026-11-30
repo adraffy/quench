@@ -10,8 +10,9 @@ export type DeploymentRecord = {
 	address: Address;
 	abi: Abi;
 	args: unknown[];
-	transactionHash: Hex;
-	receipt: {
+	/** absent on an adopted record whose creating transaction couldn't be found */
+	transactionHash?: Hex;
+	receipt?: {
 		from: Address;
 		to: Address | null;
 		contractAddress: Address | null;
@@ -33,7 +34,9 @@ export type DeploymentRecord = {
 	block: number;
 	txIndex: number;
 	timestamp: string;
-	deployer: Address;
+	deployer?: Address;
+	/** recorded from code already at its CREATE2 address (deployed earlier, or by someone else), not from a deployment quench sent */
+	adopted?: true;
 	method: "create2" | "create";
 	salt?: Hex;
 	value?: string;

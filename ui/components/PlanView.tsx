@@ -789,6 +789,7 @@ function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | nul
 		if (live.status === "failed") return { text: run.status === "stopped" ? "stopped" : "failed", tone: "destructive", icon: <XCircle /> };
 		if (live.status === "deployed") return { text: live.steps.every((s) => s.replayed) ? "deployed earlier" : "deployed", tone: "success", icon: <CheckCircle2 /> };
 		if (live.status === "reused") return { text: "reused", tone: "muted", icon: <CheckCircle2 /> };
+		if (live.status === "adopted") return { text: "recorded (already on chain)", tone: "success", icon: <CheckCircle2 /> };
 		if (live.status === "skipped") return { text: "skipped", tone: "muted" };
 		return { text: "done", tone: "success", icon: <CheckCircle2 /> };
 	}
@@ -799,6 +800,8 @@ function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | nul
 			return { text: "not reached", tone: "muted" };
 		case "skipped":
 			return { text: "skipped", tone: "muted" };
+		case "adopted":
+			return { text: "already on chain · will be recorded", tone: "primary" };
 		case "reused":
 			return { text: "reuse", tone: "muted" };
 		case "deployed":
