@@ -8,14 +8,19 @@ import { isAddress } from "viem";
 import type { AppContext } from "./app.ts";
 import { createContext } from "./app.ts";
 import { etherscanCommand, rpcCommand } from "./config-commands.ts";
-import { findChain, redact, unknownChain } from "./chain.ts";
+import type { ChainContext } from "./chain.ts";
+import { findChain, redact, resolveChain, unknownChain } from "./chain.ts";
+import { rpcVar } from "./env.ts";
 import { c } from "./color.ts";
 import { QuenchError } from "./errors.ts";
 import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
 import { loadArtifacts } from "./artifacts.ts";
 import type { ExportFormat } from "./export.ts";
-import { FORMATS, recordsOnDisk, renderExport, writeExport } from "./export.ts";
+import { FORMATS, recordedChains, recordsOnDisk, renderExport, writeExport } from "./export.ts";
+import type { CheckResult } from "./check.ts";
+import { checkRecords, isProblem } from "./check.ts";
+import { Store } from "./store.ts";
 import { findRoot, loadProject } from "./project.ts";
 import { simulate } from "./script/engine.ts";
 import { scaffold, TSCONFIG_HINT } from "./script/scaffold.ts";
@@ -38,6 +43,9 @@ usage:
   quench export [json|md|ts]    recorded addresses for frontends and docs (latest version per
                                 label; --all for every version, --abi to add ABIs, --chain for
                                 one chain, --out <file> to write a file)
+  quench check                  compare every record with the chain: code still there and the
+                                same, and whether the build has moved on (--chain for one chain,
+                                --strict to fail on that too, --json for tools)
   quench upgrade                update quench to the latest version
   quench version                show which quench this is (also: --version)
 
@@ -83,6 +91,7 @@ const COMMANDS: Record<string, { run: (args: string[], values: Values) => Promis
 	rpc: { run: (a, v) => rpcCommand(a, { chain: v.chain as string | undefined }), args: 2 },
 	etherscan: { run: (a) => etherscanCommand(a), args: 1 },
 	export: { run: (a, v) => exportCommand(a[0], v), args: 1 },
+	check: { run: (_, v) => checkCommand(v), args: 0 },
 };
 
 /** `quench export [json|md|ts]`: recorded addresses, to stdout or --out. */
@@ -102,6 +111,85 @@ async function exportCommand(format: string | undefined, v: Values) {
 		console.log(`  ${c.green("wrote")}  ${v.out}`);
 	} else {
 		process.stdout.write(text);
+	}
+}
+
+/** `quench check`: every record against its chain (or just --chain / --rpc's), and the build. */
+async function checkCommand(v: Values) {
+	const json = !!v.json;
+	const strict = !!v.strict;
+	const { project, contracts } = await loadForTypes(v, json);
+	const endpoints = project.config.rpc_endpoints;
+	// which chains, and how to reach each: --rpc and --chain pick one; otherwise every recorded chain
+	const targets: { id?: number; resolve: () => Promise<ChainContext> }[] =
+		typeof v.rpc === "string" || typeof v.chain === "string"
+			? [{ resolve: () => resolveChain({ chain: v.chain as string | undefined, rpc: v.rpc as string | undefined, endpoints }) }]
+			: recordedChains(project.root).map((id) => ({ id, resolve: () => recordedChain(id, endpoints) }));
+	const report: { chainId?: number; chain?: string; rpc?: string; error?: string; results: CheckResult[] }[] = [];
+	for (const t of targets) {
+		let chain: ChainContext;
+		try {
+			chain = await t.resolve();
+		} catch (err) {
+			const msg = err instanceof QuenchError ? err.message : (err as Error).message;
+			report.push({ chainId: t.id, error: msg.split("\n")[0], results: [] });
+			continue;
+		}
+		const records = new Store(project.root, chain.chain.id).all();
+		const results = await checkRecords(chain.client, records, contracts);
+		report.push({ chainId: chain.chain.id, chain: chain.chain.name, rpc: redact(chain.rpcUrl), results });
+	}
+	const all = report.flatMap((r) => r.results);
+	const failed = report.some((r) => r.error) || all.some((r) => isProblem(r, strict));
+	if (failed) process.exitCode = 1;
+	if (json) {
+		console.log(JSON.stringify(report, null, 2));
+		return;
+	}
+	if (!report.length) {
+		console.log("  nothing recorded in deployments/ yet");
+		return;
+	}
+	for (const r of report) {
+		console.log(`  ${c.bold(r.chain ? `${r.chain} (${r.chainId})` : `Chain ${r.chainId ?? "?"}`)}${r.rpc ? c.gray(`  ${r.rpc}`) : ""}`);
+		if (r.error) console.log(`    ${c.red("✗")} ${c.red(r.error)}`);
+		else if (!r.results.length) console.log(c.gray("    nothing recorded on this chain"));
+		const width = Math.max(0, ...r.results.map((x) => `${x.label} v${x.version}`.length));
+		for (const x of r.results) console.log(`    ${checkLine(x, width)}`);
+		console.log();
+	}
+	const count = (f: (x: CheckResult) => boolean) => all.filter(f).length;
+	const tally = [
+		[count((x) => x.code === "ok"), "on chain", c.green],
+		[count((x) => x.code === "missing"), "missing", c.red],
+		[count((x) => x.code === "different"), "different", c.red],
+		[count((x) => x.code === "error"), "unreadable", c.red],
+		[count((x) => x.build === "changed"), "with newer code in the build", c.yellow],
+	] as const;
+	console.log(`  ${tally.filter(([n]) => n).map(([n, what, color]) => color(`${n} ${what}`)).join(c.gray(" · ")) || "nothing to check"}`);
+	if (!strict && count((x) => x.build === "changed")) console.log(c.gray("  (--strict to fail when the build has moved on)"));
+}
+
+/** A recorded chain's RPC: as for --chain, or the saved one for a chain quench doesn't know by id. */
+function recordedChain(id: number, endpoints: Record<string, string> | null | undefined) {
+	if (findChain(id)) return resolveChain({ chain: String(id), endpoints });
+	const saved = process.env[rpcVar(id)];
+	if (!saved) throw new QuenchError(`no RPC known for chain ${id}; save one with ${c.bold("quench rpc <url>")}, or pass --chain ${id} --rpc <url>`);
+	return resolveChain({ rpc: saved });
+}
+
+function checkLine(x: CheckResult, width: number) {
+	const name = `${x.label} v${x.version}`.padEnd(width);
+	const contract = x.artifact.split(":").at(-1);
+	const build =
+		x.build === "changed" ? c.yellow(` · the build has different code for ${contract}; deploying would make v${x.version + 1}`)
+		: x.build === "gone" ? c.gray(` · ${contract} isn't in the build anymore`)
+		: "";
+	switch (x.code) {
+		case "ok": return `${x.build === "changed" ? c.yellow("!") : c.green("✓")} ${name}  ${c.gray(x.address)}  on chain${build}`;
+		case "missing": return `${c.red("✗")} ${name}  ${c.gray(x.address)}  ${c.red("no code at this address")}${build}`;
+		case "different": return `${c.red("✗")} ${name}  ${c.gray(x.address)}  ${c.red("different code at this address")}${build}`;
+		case "error": return `${c.red("✗")} ${name}  ${c.gray(x.address)}  ${c.red(`couldn't read its code: ${x.error}`)}`;
 	}
 }
 
@@ -157,6 +245,7 @@ async function main() {
 			all: { type: "boolean" },
 			abi: { type: "boolean" },
 			out: { type: "string" },
+			strict: { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
@@ -373,10 +462,11 @@ async function runScript(path: string, values: Values): Promise<boolean> {
 }
 
 /** Build (unless --no-build) and load the project, without a chain. */
-async function loadForTypes(values: Values) {
-	if (!values["no-build"]) process.stdout.write(c.gray("  forge build…"));
+async function loadForTypes(values: Values, quiet = false) {
+	const say = (s: string) => (quiet ? process.stderr : process.stdout).write(s);
+	if (!values["no-build"]) say(c.gray("  forge build…"));
 	const project = await loadProject(values.root as string | undefined ?? process.cwd(), { build: !values["no-build"], profile: values.profile as string | undefined }).finally(() => {
-		if (!values["no-build"]) process.stdout.write(process.stdout.isTTY ? "\r\x1b[K" : "\n");
+		if (!values["no-build"]) say(process.stdout.isTTY && !quiet ? "\r\x1b[K" : "\n");
 	});
 	return { project, contracts: loadArtifacts(project) };
 }

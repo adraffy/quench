@@ -13,7 +13,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - ENS names wherever an address goes (`vitalik.eth`), in the form, in prompts and in plan arguments.
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
 - Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
-- Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`, and can be exported as JSON, TypeScript or Markdown for frontends and docs.
+- Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`, can be exported as JSON, TypeScript or Markdown for frontends and docs, and checked against the chain (`quench check`).
 - Checks before you sign: costs including rollup L1 fees, and a warning when CREATE2 would make the factory a contract's owner.
 - Optional verification on Sourcify, Etherscan or Blockscout via `forge verify-contract`.
 - `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
@@ -181,6 +181,26 @@ quench export json --all --chain base         # every version, one chain
 ```
 
 The *Deployments* tab's **Export** menu downloads the same files for the chain you're on.
+
+### Checking records against the chain
+
+`quench check` reads the code at every recorded address and compares it with the record. It also compares each label's latest version with your build:
+
+```sh
+quench check                  # every chain under deployments/
+quench check --chain base     # one chain (or --rpc <url>)
+quench check --strict         # also fail when the build has different code than the latest version
+quench check --json           # for scripts
+```
+
+```
+  Base (8453)  https://mainnet.base.org/
+    ✓ Token v2     0x5FbDB2315678afecb367f032d93F642f64180aa3  on chain
+    ! Vault v1     0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512  on chain · the build has different code for Vault; deploying would make v2
+    ✗ Registry v1  0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0  no code at this address
+```
+
+It exits with 1 when an address has no code, has different code (immutables aside), or can't be read, so it can run in CI. The *Deployments* tab shows the same as a **Status** column.
 
 ## Verification
 

@@ -1,5 +1,7 @@
-import { AlertTriangle, Braces, ChevronDown, Download, FileCode2, FileText, Layers, Loader2 } from "lucide-react";
-import { apiBlob } from "../api.ts";
+import { AlertTriangle, Braces, CheckCircle2, ChevronDown, Download, FileCode2, FileText, Layers, Loader2, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { CheckResult } from "../api.ts";
+import { api, apiBlob } from "../api.ts";
 import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
@@ -11,7 +13,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { VerifyStatus } from "./Verify.tsx";
 
 export function Deployments() {
-	const { session, deployments, pending } = useApp();
+	const { session, deployments, pending, refreshKey, out } = useApp();
+	const checks = useChecks(refreshKey, out?.rev);
 	const rows = [...deployments].sort((a, b) => b.block - a.block || a.label.localeCompare(b.label));
 	// sent but not recorded yet (or failed): newest first, above the records
 	const inflight = pending.filter((p) => p.status !== "confirmed").sort((a, b) => b.submittedAt - a.submittedAt);
@@ -27,7 +30,7 @@ export function Deployments() {
 				<Card className="overflow-x-auto p-0">
 					<table className="w-full text-sm">
 						<thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-							<tr>{["Label", "Contract", "Address", "Deployed", "Method", ...(session.anvil ? [] : ["Verified"])].map((t) => <th key={t} className="px-4 py-2.5 font-medium">{t}</th>)}</tr>
+							<tr>{["Label", "Contract", "Address", "Deployed", "Method", "Status", ...(session.anvil ? [] : ["Verified"])].map((t) => <th key={t} className="px-4 py-2.5 font-medium">{t}</th>)}</tr>
 						</thead>
 						<tbody>
 							{inflight.map((p) => (
@@ -37,7 +40,7 @@ export function Deployments() {
 									</td>
 									<td className="px-4 py-2.5 font-mono text-xs">{p.contract.split(":").at(-1)?.split("@")[0]}</td>
 									<td className="px-4 py-2.5"><Hex value={p.address} nowrap /></td>
-									<td className="px-4 py-2.5" colSpan={session.anvil ? 2 : 3}>
+									<td className="px-4 py-2.5" colSpan={session.anvil ? 3 : 4}>
 										{p.status === "pending" ? (
 											<span className="inline-flex items-center gap-2 text-sm">
 												<Loader2 className="size-3.5 animate-spin" /> confirming <Hex value={p.txHash} kind="tx" short />
@@ -62,6 +65,7 @@ export function Deployments() {
 									<td className="px-4 py-2.5"><Hex value={d.address} nowrap /></td>
 									<td className="px-4 py-2.5 whitespace-nowrap" title={`block ${d.block}`}>{new Date(d.timestamp).toLocaleString()}</td>
 									<td className="px-4 py-2.5 text-xs">{d.method.toUpperCase()}</td>
+									<td className="px-4 py-2.5"><CheckStatus r={checks?.get(`${d.label}@${d.version}`)} loading={!checks} /></td>
 									{!session.anvil && <td className="px-4 py-2.5"><VerifyStatus d={d} /></td>}
 								</tr>
 							))}
@@ -70,6 +74,41 @@ export function Deployments() {
 				</Card>
 			)}
 		</div>
+	);
+}
+
+/** Each record against the chain (and each label's latest against the build), by "label@version". */
+function useChecks(...deps: unknown[]) {
+	const [checks, setChecks] = useState<Map<string, CheckResult>>();
+	useEffect(() => {
+		let live = true;
+		api<CheckResult[]>("/api/check")
+			.then((rs) => live && setChecks(new Map(rs.map((r) => [`${r.label}@${r.version}`, r]))))
+			.catch(() => live && setChecks(new Map()));
+		return () => {
+			live = false;
+		};
+	}, deps);
+	return checks;
+}
+
+function CheckStatus({ r, loading }: { r?: CheckResult; loading: boolean }) {
+	if (!r) return loading ? <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> checking</span> : null;
+	const contract = r.artifact.split(":").at(-1);
+	const line = (() => {
+		switch (r.code) {
+			case "ok": return <span className="inline-flex items-center gap-1.5 text-success" title="the recorded code is at this address"><CheckCircle2 className="size-3.5" /> on chain</span>;
+			case "missing": return <span className="inline-flex items-center gap-1.5 text-destructive" title="the chain has no code at this address"><XCircle className="size-3.5" /> no code</span>;
+			case "different": return <span className="inline-flex items-center gap-1.5 text-destructive" title="the code at this address isn't the recorded code"><XCircle className="size-3.5" /> different code</span>;
+			case "error": return <span className="inline-flex items-center gap-1.5 text-muted-foreground" title={r.error}><AlertTriangle className="size-3.5" /> couldn't check</span>;
+		}
+	})();
+	return (
+		<span className="grid gap-0.5 text-xs whitespace-nowrap">
+			{line}
+			{r.build === "changed" && <span className="text-warning" title={`the build has different code for ${contract}; deploying it would make v${r.version + 1}`}>build differs</span>}
+			{r.build === "gone" && <span className="text-muted-foreground" title={`${contract} isn't in the build anymore`}>not in the build</span>}
+		</span>
 	);
 }
 

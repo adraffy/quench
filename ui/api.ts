@@ -97,6 +97,17 @@ export type ContractInfo = {
 	deployments: number;
 };
 
+/** GET /api/check: a record against the chain, and (each label's latest) against the build. */
+export type CheckResult = {
+	label: string;
+	version: number;
+	address: Address;
+	artifact: string;
+	code: "ok" | "missing" | "different" | "error";
+	error?: string;
+	build?: "same" | "changed" | "gone";
+};
+
 export type Deployment = {
 	label: string;
 	version: number;

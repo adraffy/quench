@@ -31,6 +31,7 @@ quench types                         # regenerate editor types
 quench rpc <url> | quench rpc | quench rpc rm <chain>     # default RPCs
 quench etherscan <key> | quench etherscan | quench etherscan rm
 quench export [json|md|ts] [--all] [--abi] [--chain x] [--out file]   # addresses for frontends and docs
+quench check [--chain x | --rpc url] [--strict] [--json]               # records vs the chain and the build
 quench upgrade | quench version
 ```
 
@@ -127,6 +128,14 @@ deployments/
 
 The `codeHash` ignores the metadata hash, so editing comments or moving/renaming files doesn't count as a code change. Changing logic or compiler settings does.
 
+### Checking records
+
+`quench check` (and the *Deployments* tab's Status column, via `/api/check`) compares every record with the chain and each label's latest version with the build (`src/check.ts`):
+
+- **Chain:** `getCode` at the address. *On chain* when it equals the record's `deployedBytecode`, where only bytes that are zero in the record may differ (immutables, which the constructor fills in); *missing* when there's no code; *different* otherwise.
+- **Build:** the build's `codeHash` for the record's artifact against the record's. *Changed* means deploying now would make a new version; *gone* means the contract isn't in the build. Older versions aren't compared with the build: they're expected to differ.
+- Without `--chain` or `--rpc` it checks every chain under `deployments/`, each with its usual RPC. It exits 1 on missing, different or unreadable code; `--strict` adds a changed build.
+
 ## Picker mode (no plan)
 
 1. **Contract picker.** Deployable contracts from `out/` (non-abstract, non-empty bytecode), default `src/`, toggle to include `lib/`, `test/`, `script/`. Each shows its deployment count on this chain.
@@ -198,7 +207,6 @@ Fixes and gaps:
 - **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
-- **`quench check`**: confirm every record still matches the code on chain (missing, different, or the source has moved on since), for CI and as a status column in the *Deployments* tab.
 - **Safe (multisig) deploys**: export a reviewed plan as a Safe Transaction Builder batch; once the Safe executes it, the next run adopts the deployments.
 - **Show what a `call` changed** in the plan (decoded events from the simulation).
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.

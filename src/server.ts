@@ -7,6 +7,7 @@ import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
 import { blockscoutExplorer } from "./blockscout.ts";
 import { CREATE2_FACTORY, redact } from "./chain.ts";
+import { checkRecords } from "./check.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { adopt, finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
@@ -416,6 +417,10 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (method === "GET" && path === "/api/deployments") {
 			ctx.store.reload();
 			return json(ctx.store.all().map(summarize));
+		}
+		if (method === "GET" && path === "/api/check") {
+			ctx.store.reload();
+			return json(await checkRecords(ctx.chain.client, ctx.store.all(), ctx.contracts));
 		}
 		if (method === "GET" && path === "/api/settings") {
 			return json(settingsView());
