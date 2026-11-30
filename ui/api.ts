@@ -178,7 +178,7 @@ export type PrepareResult = {
 
 // script mode: same shapes as src/script/engine.ts (JSON)
 
-export type Param = { name: string; type: string };
+export type Param = { name: string; type: string; components?: Param[] };
 
 export type PlanStep = {
 	kind: "deploy" | "call";

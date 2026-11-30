@@ -63,9 +63,14 @@ export type Step = {
 };
 
 /** A transaction about to be sent: a step without its outcome. */
-export type Param = { name: string; type: string };
+/** an ABI parameter's name and type; a tuple's fields too, to label struct values */
+export type Param = { name: string; type: string; components?: Param[] };
 
-const paramsOf = (inputs: readonly AbiParameter[]): Param[] => inputs.map((p) => ({ name: p.name ?? "", type: p.type }));
+const paramsOf = (inputs: readonly AbiParameter[]): Param[] =>
+	inputs.map((p) => {
+		const components = (p as { components?: readonly AbiParameter[] }).components;
+		return { name: p.name ?? "", type: p.type, ...(components ? { components: paramsOf(components) } : {}) };
+	});
 
 export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched" | "l1Fee">;
 

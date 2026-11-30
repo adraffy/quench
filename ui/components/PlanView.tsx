@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
-import type { Param as ArgParam, Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
+import type { Deployment, Param as ArgParam, Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
 import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
 import { fmtFee, fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
@@ -70,36 +70,113 @@ const Count = ({ n }: { n: number }) => <span className="font-normal text-muted-
 const middle = (s: string, max = 48) => (s.length > max ? `${s.slice(0, max - 16)}…${s.slice(-12)}` : s);
 
 /** A call's or constructor's arguments: name, type, value (shortened; full on hover and copy). */
-/** One value, short: addresses and long hex keep their ends, long text is cut, lists show a few items. */
-function shortValue(v: unknown): string {
-	if (isAddr(v)) return shortAddr(v);
+/** Deployments by address (lowercase): this plan's units, then the chain's records. */
+type Known = Map<string, { label: string; version?: number }>;
+
+function knownAddresses(plan: Plan, records: readonly Deployment[]): Known {
+	const known: Known = new Map();
+	for (const r of records) known.set(r.address.toLowerCase(), { label: r.label, version: r.version });
+	for (const u of plan.units) {
+		if (!u.address) continue;
+		// a deploy or use() is its record; an at() is known by the unit's name
+		if ((u.kind === "deploy" || u.kind === "use") && u.label) known.set(u.address.toLowerCase(), { label: u.label, version: u.version });
+		else if (u.kind === "at") known.set(u.address.toLowerCase(), { label: u.key });
+	}
+	return known;
+}
+
+const knownName = (k: { label: string; version?: number }) => (k.version !== undefined ? `${k.label} v${k.version}` : k.label);
+
+/** One value, short: addresses and long hex keep their ends (known deployments by name), long text is cut, lists show a few items. */
+function shortValue(v: unknown, known?: Known): string {
+	if (isAddr(v)) {
+		const k = known?.get(v.toLowerCase());
+		return k ? knownName(k) : shortAddr(v);
+	}
 	if (typeof v === "string") return /^0x[0-9a-fA-F]{20,}$/.test(v) ? `${v.slice(0, 10)}…${v.slice(-6)}` : v.length > 32 ? `${v.slice(0, 28)}…` : v;
-	if (Array.isArray(v)) return `[${v.slice(0, 3).map(shortValue).join(", ")}${v.length > 3 ? `, …` : ""}]`;
-	if (v && typeof v === "object") return `{${Object.entries(v).map(([k, x]) => `${k}: ${shortValue(x)}`).join(", ")}}`;
+	if (Array.isArray(v)) return `[${v.slice(0, 3).map((x) => shortValue(x, known)).join(", ")}${v.length > 3 ? `, …` : ""}]`;
+	if (v && typeof v === "object") return `{${Object.entries(v).map(([k, x]) => `${k}: ${shortValue(x, known)}`).join(", ")}}`;
 	return fmtValue(v);
 }
 
 /** What the copy button copies: the value as written (text, address, number), or JSON for lists and structs. */
 const copyText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
-/** A call's or constructor's arguments: name, type, value (shortened; full on hover and copy). */
-function ArgsTable({ params, args }: { params?: ArgParam[]; args: readonly unknown[] }) {
+/** How many items of a list to show, one per line; the rest are in the copy and the tooltip. */
+const LIST_SHOWN = 8;
+
+/** One value in full where it fits: an address whole (with its deployment's name), a struct as `field: value`, long hex shortened. */
+function ArgValue({ value, param, known }: { value: unknown; param?: ArgParam; known?: Known }) {
+	if (isAddr(value)) {
+		const record = known?.get(value.toLowerCase());
+		return (
+			<>
+				<span className="text-value">{value}</span>
+				{record && (
+					<span className="font-sans text-foreground" title="a known deployment">
+						{" "}
+						{record.label}
+						{record.version !== undefined && <> <Ver n={record.version} /></>}
+					</span>
+				)}
+			</>
+		);
+	}
+	const fields = param?.components;
+	if (fields && value && typeof value === "object") {
+		const at = (i: number, f: ArgParam) => (Array.isArray(value) ? value[i] : (value as Record<string, unknown>)[f.name || String(i)]);
+		return (
+			<span className="text-muted-foreground">
+				{fields.map((f, i) => (
+					<Fragment key={i}>
+						{i > 0 && ", "}
+						{f.name || i}: <ArgValue value={at(i, f)} param={f} known={known} />
+					</Fragment>
+				))}
+			</span>
+		);
+	}
+	if (Array.isArray(value) || (value && typeof value === "object")) return <span className="text-value">{shortValue(value, known)}</span>;
+	return <span className="text-value">{middle(fmtValue(value))}</span>;
+}
+
+/** A call's or constructor's arguments: name, type, value; a list gets a line per item. Full values on hover and copy. */
+function ArgsTable({ params, args, known }: { params?: ArgParam[]; args: readonly unknown[]; known?: Known }) {
 	if (!args.length) return null;
 	if (!params || params.length !== args.length) return <span className="min-w-0 truncate font-mono"><Args args={args} /></span>;
 	return (
-		<div className="grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 font-mono">
+		<div className="grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 font-mono">
 			{params.map((p, i) => {
 				const v = args[i];
-				const list = Array.isArray(v);
+				const item = Array.isArray(v) && /\[\d*\]$/.test(p.type) ? { ...p, type: p.type.replace(/\[\d*\]$/, "") } : undefined;
 				return (
 					<Fragment key={i}>
 						<span className="text-foreground/80">{p.name || `arg${i}`}</span>
 						<span className="text-muted-foreground">{p.type}</span>
 						<span className="flex min-w-0 items-center gap-1">
-							{list && <span className="shrink-0 text-muted-foreground" title={`${v.length} item${v.length === 1 ? "" : "s"}`}>({v.length})</span>}
-							<span className="min-w-0 truncate text-value" title={JSON.stringify(v, null, 1)}>{list ? shortValue(v) : middle(fmtValue(v))}</span>
+							{item ? (
+								<span className="text-muted-foreground">{(v as unknown[]).length} item{(v as unknown[]).length === 1 ? "" : "s"}</span>
+							) : (
+								<span className="min-w-0 break-all" title={typeof v === "string" ? undefined : JSON.stringify(v, null, 1)}><ArgValue value={v} param={p} known={known} /></span>
+							)}
 							<CopyButton text={copyText(v)} className="shrink-0" />
 						</span>
+						{item &&
+							(v as unknown[]).slice(0, LIST_SHOWN).map((x, j) => (
+								<Fragment key={j}>
+									<span className="text-right text-muted-foreground">[{j}]</span>
+									<span className="col-span-2 flex min-w-0 items-center gap-1">
+										<span className="min-w-0 break-all"><ArgValue value={x} param={item} known={known} /></span>
+										<CopyButton text={copyText(x)} className="shrink-0" />
+									</span>
+								</Fragment>
+							))}
+						{item && (v as unknown[]).length > LIST_SHOWN && (
+							<>
+								<span />
+								<span className="col-span-2 text-muted-foreground" title={JSON.stringify(v, null, 1)}>… {(v as unknown[]).length - LIST_SHOWN} more (copy the list for all of them)</span>
+							</>
+						)}
 					</Fragment>
 				);
 			})}
@@ -137,6 +214,7 @@ export function PlanView() {
 	const [showGraph, setShowGraph] = useState(() => storage.get<boolean>("planGraph") ?? true);
 
 	const plan = state?.plan ?? null;
+	const known = useMemo(() => (plan ? knownAddresses(plan, app.deployments) : undefined), [plan, app.deployments]);
 	const running = run?.status === "running";
 	const prompts = plan?.prompts ?? [];
 	const params = useMemo(() => prompts.map((p) => ({ name: p.key, type: p.type }) as Param), [JSON.stringify(prompts.map((p) => [p.key, p.type]))]);
@@ -432,6 +510,7 @@ export function PlanView() {
 										highlight={picked === u.key ? "picked" : showGraph && hovered === u.key ? "hovered" : undefined}
 										onHover={showGraph ? setHovered : undefined}
 										onVersion={live || running || simulating ? undefined : setVersion}
+										known={known}
 									/>
 								))}
 							</div>
@@ -719,7 +798,7 @@ function nodeInfo(u: PlanUnit, live: PlanUnit | undefined, run: RunState | null,
 	};
 }
 
-function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
+function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known }: {
 	u: PlanUnit;
 	live?: PlanUnit;
 	run: RunState | null;
@@ -728,6 +807,8 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 	onHover?(key: string | undefined): void;
 	/** set (or with undefined, reset) a deploy's version from the page; absent during a run */
 	onVersion?(key: string, version: number | undefined): void;
+	/** deployments by address, to name addresses in arguments */
+	known?: Known;
 }) {
 	const { session, price } = useApp();
 	const shown = run && live && live.status !== "not run" ? live : u;
@@ -826,7 +907,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
 					</div>
 				)}
-				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} />}
+				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} known={known} />}
 				{onVersion && !run && u.status === "reused" && u.nextVersion && (
 					<div className="text-muted-foreground">
 						Recorded with the same code and arguments, so it's reused.{" "}
@@ -841,7 +922,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion }: {
 							{s.value && s.value !== "0" && <span>value <span className="text-mint">{fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span></span>}
 							{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
 						</div>
-						{s.args && s.args.length > 0 && <div className="pl-4"><ArgsTable params={s.params} args={s.args} /></div>}
+						{s.args && s.args.length > 0 && <div className="pl-4"><ArgsTable params={s.params} args={s.args} known={known} /></div>}
 					</div>
 				))}
 				{shown.logs.map((l, i) => <div key={i} className="font-mono"><span className="text-version">›</span> {l}</div>)}

@@ -173,6 +173,9 @@ describe("versions", () => {
 			{ name: "supply", type: "uint256" },
 			{ name: "holder", type: "address" },
 		]);
+		// a struct's fields come along, so the page can label them
+		const split = await run("params2", `.deploy("s", "Splitter", ({ wallet }) => [[{ account: wallet, shares: 1n }]])`);
+		expect(split.units[0]!.params).toEqual([{ name: "payees_", type: "tuple[]", components: [{ name: "account", type: "address" }, { name: "shares", type: "uint96" }] }]);
 	}, 30_000);
 
 	test("a new version deploys", async () => {
