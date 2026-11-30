@@ -4,6 +4,8 @@
 
 # quench
 
+[![CI](https://github.com/adraffy/quench/actions/workflows/ci.yml/badge.svg)](https://github.com/adraffy/quench/actions/workflows/ci.yml)
+
 Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run one command in a forge repo, open the URL, connect a wallet, pick a contract, fill in its constructor, deploy. Or write a [deployment plan](#deployment-plans) in TypeScript, review its simulation in the browser, and execute it one signature at a time.
 
 - No private keys on the command line: your browser wallet signs.

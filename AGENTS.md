@@ -112,6 +112,7 @@ test/
 - `bun test` spins up anvil instances on random ports and copies `test/example` to temp dirs; tests must not touch the real `~/.config/quench` (set `QUENCH_CONFIG_DIR`) or the repo's `test/example/deployments/`.
 - Prefer integration tests against anvil over mocks: real `forge build` output, real transactions.
 - CLI behavior is tested by spawning `src/cli.ts` (`test/cli.test.ts`); keep messages there in sync with the code.
+- CI (`.github/workflows/ci.yml`: `bun run check` and `bun test` on Ubuntu, pinned Bun and Foundry) has no public RPCs to rely on: tests use local anvil only. A test that needs a real chain must skip unless `QUENCH_NETWORK_TESTS=1`. (forge still downloads solc and its release list, which CI allows.)
 
 ## Docs
 
