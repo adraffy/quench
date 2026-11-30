@@ -114,7 +114,7 @@ function KnownChip({ address, record, onPick }: { address: string; record: { lab
 			{record.version !== undefined && <Ver n={record.version} />}
 		</>
 	);
-	const cls = "ml-1.5 inline-flex items-center gap-1 rounded-md border bg-card px-1.5 align-[1px] font-sans text-[11px] leading-[18px] text-foreground";
+	const cls = "ml-1 inline-flex shrink-0 items-center gap-1 rounded-md border bg-card px-1.5 align-[1px] font-sans text-[11px] leading-[18px] text-foreground";
 	if (record.unit && onPick) {
 		return <button type="button" className={cn(cls, "hover:bg-muted")} title={`go to ${record.unit}`} onClick={() => onPick(record.unit!)}>{name}</button>;
 	}
@@ -152,6 +152,28 @@ function ArgValue({ value, param, known, onPick }: { value: unknown; param?: Arg
 	return <span className="text-value">{middle(fmtValue(value))}</span>;
 }
 
+/** A value with its copy button: an address is "0x… [copy] [Name v1]", anything else "value [copy]". */
+function ArgCell({ value, param, known, onPick }: { value: unknown; param?: ArgParam; known?: Known; onPick?(key: string): void }) {
+	if (isAddr(value)) {
+		const record = known?.get(value.toLowerCase());
+		return (
+			<>
+				<span className="min-w-0 break-all text-value">{value}</span>
+				<CopyButton text={value} className="shrink-0" />
+				{record && <KnownChip address={value} record={record} onPick={onPick} />}
+			</>
+		);
+	}
+	return (
+		<>
+			<span className="min-w-0 break-all" title={typeof value === "string" ? undefined : JSON.stringify(value, null, 1)}>
+				<ArgValue value={value} param={param} known={known} onPick={onPick} />
+			</span>
+			<CopyButton text={copyText(value)} className="shrink-0" />
+		</>
+	);
+}
+
 /** A call's or constructor's arguments: name, type, value; a list gets a line per item. Full values on hover and copy. */
 function ArgsTable({ params, args, known, onPick }: { params?: ArgParam[]; args: readonly unknown[]; known?: Known; onPick?(key: string): void }) {
 	if (!args.length) return null;
@@ -169,17 +191,16 @@ function ArgsTable({ params, args, known, onPick }: { params?: ArgParam[]; args:
 							{item ? (
 								<span className="text-muted-foreground">{(v as unknown[]).length} item{(v as unknown[]).length === 1 ? "" : "s"}</span>
 							) : (
-								<span className="min-w-0 break-all" title={typeof v === "string" ? undefined : JSON.stringify(v, null, 1)}><ArgValue value={v} param={p} known={known} onPick={onPick} /></span>
+								<ArgCell value={v} param={p} known={known} onPick={onPick} />
 							)}
-							<CopyButton text={copyText(v)} className="shrink-0" />
+							{item && <CopyButton text={copyText(v)} className="shrink-0" />}
 						</span>
 						{item &&
 							(v as unknown[]).slice(0, LIST_SHOWN).map((x, j) => (
 								<Fragment key={j}>
 									<span className="text-right text-muted-foreground">[{j}]</span>
 									<span className="col-span-2 flex min-w-0 items-center gap-1">
-										<span className="min-w-0 break-all"><ArgValue value={x} param={item} known={known} onPick={onPick} /></span>
-										<CopyButton text={copyText(x)} className="shrink-0" />
+										<ArgCell value={x} param={item} known={known} onPick={onPick} />
 									</span>
 								</Fragment>
 							))}
@@ -864,14 +885,16 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 	const countsTxs = u.kind === "call" && settled;
 	const plannedDeploy = u.kind === "deploy" && u.status === "deployed" && !u.steps.every((s) => s.replayed);
 	const showStatus = !!run || !(plannedDeploy || countsTxs || (settled && (u.kind === "compute" || u.kind === "use" || u.kind === "at")));
+	// gas, ether, USD: separate items, spaced by the line's gap like the rest of it (no bullets)
 	const spend = (s: PlanStep) => {
 		const wei = run ? undefined : weiOf(s);
+		const l1 = s.l1Fee && s.l1Fee !== "0" ? `includes ~${fmtFee(s.l1Fee, sym)} for L1 data` : undefined;
 		return (
-			<span title={s.l1Fee && s.l1Fee !== "0" ? `includes ~${fmtFee(s.l1Fee, sym)} for L1 data` : undefined}>
+			<>
 				<span className="text-gas">{fmtGas(s.gas)} gas</span>
-				{wei !== undefined && <> · <span className="text-mint">~{fmtNative(wei, sym)}</span></>}
-				{wei !== undefined && usd !== undefined && <> · <span className="text-usd">~{fmtUsd(wei, usd)}</span></>}
-			</span>
+				{wei !== undefined && <span className="text-mint" title={l1}>~{fmtNative(wei, sym)}</span>}
+				{wei !== undefined && usd !== undefined && <span className="text-usd">~{fmtUsd(wei, usd)}</span>}
+			</>
 		);
 	};
 

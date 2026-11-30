@@ -1,6 +1,6 @@
 // Constructor form generated from the ABI: one typed, controlled field per parameter.
 
-import { Loader2, Plus, Type, Wallet, X } from "lucide-react";
+import { Loader2, Plus, Trash2, Type, Wallet, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AbiParameter, Address } from "viem";
 import { formatEther, keccak256, pad, stringToHex, toBytes } from "viem";
@@ -373,8 +373,8 @@ function ArrayField({ param, path, value, onChange, ctx, inner, length }: FieldP
 							<span className="pt-2 font-mono text-xs text-muted-foreground">{i}</span>
 							<ParamField param={innerP} path={`${path}[${i}]`} value={v} onChange={(x) => onChange(items.map((y, j) => (j === i ? x : y)))} ctx={ctx} hideHead />
 							{!fixed ? (
-								<Button type="button" size="icon-sm" variant="ghost" title="remove" onClick={() => onChange(items.filter((_, j) => j !== i))}>
-									<X />
+								<Button type="button" size="icon-sm" variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" title="remove" onClick={() => onChange(items.filter((_, j) => j !== i))}>
+									<Trash2 />
 								</Button>
 							) : <span />}
 						</div>
