@@ -379,12 +379,12 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			{p.gas && <Row label="Gas"><span className="text-gas">{BigInt(p.gas).toLocaleString("en-US")}</span></Row>}
 			{f && (
 				<Row label="Fee">
-					<WithMax value={f.baseFeePerGas ? fmtGwei(BigInt(f.baseFeePerGas) + BigInt(f.maxPriorityFeePerGas ?? 0)) : fmtGwei(f.maxFeePerGas)} max={fmtGwei(f.maxFeePerGas)} unit=" gwei" approx={false} />
+					<WithMax value={f.baseFeePerGas ? fmtGwei(BigInt(f.baseFeePerGas) + BigInt(f.maxPriorityFeePerGas ?? 0)) : fmtGwei(f.maxFeePerGas)} max={fmtGwei(f.maxFeePerGas)} unit=" gwei" />
 				</Row>
 			)}
 			{p.l1Fee && BigInt(p.l1Fee.wei) > 0n && (
 				<Row label="L1 data">
-					<span className="text-mint" title="The rollup's fee for posting this transaction's data to Ethereum">~{fmtFee(p.l1Fee.wei, sym)}</span>
+					<span className="text-mint" title="The rollup's fee for posting this transaction's data to Ethereum">{fmtFee(p.l1Fee.wei, sym)}</span>
 					<span className="text-xs text-muted-foreground"> · {p.l1Fee.inGas ? "in the gas above" : "in the cost below"}</span>
 				</Row>
 			)}
@@ -535,12 +535,12 @@ function Block({ icon, label, note, action, children }: { icon?: React.ReactNode
 	);
 }
 
-/** "~0.0009 (max 0.0010)"; the max is left out when it's no different, or the value is tiny ("<…"). */
-function WithMax({ value, max, unit = "", className, approx = true }: { value: string; max: string; unit?: string; className?: string; approx?: boolean }) {
+/** "0.0009 (max 0.0010)"; the max is left out when it's no different, or the value is tiny ("<…"). */
+function WithMax({ value, max, unit = "", className }: { value: string; max: string; unit?: string; className?: string }) {
 	const showMax = max !== value && !value.startsWith("<");
 	return (
 		<span>
-			<span className={className}>{value.startsWith("<") || !approx ? value : `~${value}`}{unit}</span>
+			<span className={className}>{value}{unit}</span>
 			{showMax && <span className="text-muted-foreground"> (max {max}{unit})</span>}
 		</span>
 	);

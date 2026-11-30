@@ -103,7 +103,7 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 		out.push("");
 		out.push(
 			`  ${c.bold(`${txs} transaction${txs === 1 ? "" : "s"}`)}` +
-				(txs ? `  ·  gas ${fmtGas(plan.gas)}${plan.cost ? `  ·  ~${c.green(fmtNative(BigInt(plan.cost), symbol))}` : ""}` : ""),
+				(txs ? `  ·  gas ${fmtGas(plan.gas)}${plan.cost ? `  ·  ${c.green(fmtNative(BigInt(plan.cost), symbol))}` : ""}` : ""),
 		);
 	}
 	return out.join("\n");

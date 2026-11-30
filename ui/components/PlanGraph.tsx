@@ -25,7 +25,8 @@ export function PlanGraph({ units, info, hovered, onHover, onSelect }: {
 	const byKey = new Map(units.map((u) => [u.key, u]));
 
 	return (
-		<div className="overflow-x-auto pb-1">
+		// p-1: room for the highlight ring around edge nodes (a scrolling box clips on every side)
+		<div className="overflow-x-auto p-1">
 			<div className="relative mx-auto" style={{ width: layout.width, height: layout.height + 2 }}>
 				<svg className="absolute inset-0 overflow-visible" width={layout.width} height={layout.height} aria-hidden>
 					{layout.edges.map((e) => {

@@ -645,10 +645,10 @@ function Summary({ plan, run }: { plan: Plan; run: RunState | null }) {
 				<>
 					<Row label="Gas"><span className="text-gas">{BigInt(plan.gas).toLocaleString("en-US")}</span></Row>
 					{plan.l1Fee && plan.l1Fee !== "0" && (
-						<Row label="L1 data"><span className="text-mint" title="The rollup's fee for posting the transactions' data to Ethereum; included below">~{fmtFee(plan.l1Fee, sym)}</span></Row>
+						<Row label="L1 data"><span className="text-mint" title="The rollup's fee for posting the transactions' data to Ethereum; included below">{fmtFee(plan.l1Fee, sym)}</span></Row>
 					)}
-					{plan.cost && <Row label={sym === "ETH" ? "Ether" : sym}><span className="font-semibold text-mint">~{fmtUnits(BigInt(plan.cost), 18)}</span></Row>}
-					{plan.cost && usd !== undefined && <Row label="USD"><span className="font-semibold text-usd">~{fmtUsd(plan.cost, usd)}</span></Row>}
+					{plan.cost && <Row label={sym === "ETH" ? "Ether" : sym}><span className="font-semibold text-mint">{fmtUnits(BigInt(plan.cost), 18)}</span></Row>}
+					{plan.cost && usd !== undefined && <Row label="USD"><span className="font-semibold text-usd">{fmtUsd(plan.cost, usd)}</span></Row>}
 				</>
 			)}
 		</div>
@@ -888,12 +888,12 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 	// gas, ether, USD: separate items, spaced by the line's gap like the rest of it (no bullets)
 	const spend = (s: PlanStep) => {
 		const wei = run ? undefined : weiOf(s);
-		const l1 = s.l1Fee && s.l1Fee !== "0" ? `includes ~${fmtFee(s.l1Fee, sym)} for L1 data` : undefined;
+		const l1 = s.l1Fee && s.l1Fee !== "0" ? `includes ${fmtFee(s.l1Fee, sym)} for L1 data` : undefined;
 		return (
 			<>
 				<span className="text-gas">{fmtGas(s.gas)} gas</span>
-				{wei !== undefined && <span className="text-mint" title={l1}>~{fmtNative(wei, sym)}</span>}
-				{wei !== undefined && usd !== undefined && <span className="text-usd">~{fmtUsd(wei, usd)}</span>}
+				{wei !== undefined && <span className="text-mint" title={l1}>{fmtNative(wei, sym)}</span>}
+				{wei !== undefined && usd !== undefined && <span className="text-usd">{fmtUsd(wei, usd)}</span>}
 			</>
 		);
 	};
