@@ -63,9 +63,21 @@ const padStart = (s: string, n: number) => " ".repeat(Math.max(0, n - width(s)))
 
 export function formatPlan(plan: Plan, symbol = "ETH"): string {
 	const out: string[] = [];
-	const who = { flag: "--from", records: "last deployer on record", placeholder: "placeholder account; pass --from to simulate as yours" }[plan.senderSource];
+	const who = {
+		flag: "--from",
+		env: `QUENCH_FROM_${plan.chain.id}`,
+		records: "last deployer on record",
+		placeholder: `placeholder account; pass --from, or set QUENCH_FROM_${plan.chain.id}, to simulate as yours`,
+	}[plan.senderSource];
 	out.push(`  ${c.bold("plan")}    ${plan.script} on ${plan.chain.name} (${plan.chain.id})`);
-	out.push(`  ${c.gray("sender")}  ${plan.sender} ${c.gray(`(${who})`)}`);
+	out.push(`  ${c.gray("sender")}  ${plan.sender} ${c.gray(`(${plan.senderName ? `${plan.senderName}, ` : ""}${who})`)}`);
+	const safe = plan.safe;
+	if (safe) {
+		out.push(`  ${c.gray("safe")}    ${safe.threshold} of ${safe.owners.length} owners, nonce ${safe.nonce} ${c.gray("· export the plan for it in the browser (Transaction Builder)")}`);
+		const p = safe.proposed;
+		if (p?.executed) out.push(`  ${c.gray("")}        ${c.green(`executed the batch exported ${p.at.slice(0, 16).replace("T", " ")} in ${p.executed}`)}${c.gray(" · record it in the browser")}`);
+		else if (p) out.push(`  ${c.gray("")}        ${c.yellow(`batch exported ${p.at.slice(0, 16).replace("T", " ")} (${p.transactions} transactions), not executed yet`)}`);
+	}
 	out.push("");
 
 	const price = plan.gasPrice ? BigInt(plan.gasPrice) : undefined;

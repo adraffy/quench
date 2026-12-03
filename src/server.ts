@@ -22,7 +22,8 @@ import { about } from "./about.ts";
 import { contractDocs, contractSources, readSource } from "./sources.ts";
 import { loadPending, removePending, savePending } from "./pending.ts";
 import type { BatchCall, Plan, SignRequest } from "./script/engine.ts";
-import { batchCalls, execute, journalBatch, liveShell, ScriptError, simulate } from "./script/engine.ts";
+import { batchCalls, execute, journalBatch, liveShell, proposeToSafe, safeTransactions, ScriptError, simulate } from "./script/engine.ts";
+import { transactionBuilderFile } from "./safe.ts";
 import { writeTypes } from "./script/typegen.ts";
 import { forgeEnv, run } from "./project.ts";
 import { toJSON } from "./json.ts";
@@ -679,6 +680,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			submit: (signReq) =>
 				new Promise<Hex>((resolve, reject) => {
 					if (stopping) return reject(new ScriptError("stopped before signing"));
+					if (expected.safe) return reject(new ScriptError("this transaction has to be executed by the Safe; export the plan for it again"));
 					state.request = signReq;
 					state.rev++;
 					waiter = { id: signReq.id, resolve, reject };
@@ -721,6 +723,27 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			await resimulate(body.from as Address | undefined);
 			return json(planView());
 		}
+		if (method === "POST" && path === "/api/plan/safe") {
+			// the reviewed plan as a Safe Transaction Builder batch; journaled as proposed
+			const body = await readBody<{ planId?: string }>(req);
+			if (!body) return fail(400, "invalid JSON");
+			const expected = s.plan;
+			if (!expected || expected.id !== body.planId) return fail(409, "the plan changed; review it again");
+			if (script!.builtRev !== outWatch.rev) return fail(409, "the contracts were rebuilt since this simulation; review it again");
+			if (liveRun?.status === "running") return fail(409, "a run is in progress");
+			const calls = safeTransactions(expected);
+			if (typeof calls === "string") return fail(400, `can't export for the Safe: ${calls}`);
+			proposeToSafe(ctx, s.path, expected, calls, await ctx.chain.client.getBlockNumber({ cacheTime: 0 }));
+			const file = transactionBuilderFile({
+				chainId: ctx.chain.chain.id,
+				safe: expected.sender,
+				name: `${s.name} (quench)`,
+				description: calls.map((c) => `${c.unit}: ${c.step.kind === "deploy" ? `deploy ${c.step.label}` : `${c.step.label ?? c.step.contract}.${c.step.fn}`}`).join("; "),
+				transactions: calls.map((c) => c.tx),
+			});
+			const name = s.name.split("/").at(-1)!.replace(/\.[^.]+$/, "");
+			return download(JSON.stringify(file, null, 2) + "\n", `${name}.safe.${ctx.chain.chain.id}.json`);
+		}
 		if (method === "GET" && path === "/api/run") return json(liveRun ?? null);
 		if (method === "POST" && path === "/api/run") {
 			// atomic: whether the wallet would send the batch as one transaction (unknown counts as yes)
@@ -731,6 +754,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (!expected || expected.id !== body.planId) return fail(409, "the plan changed; review it again");
 			if (script!.builtRev !== outWatch.rev) return fail(409, "the contracts were rebuilt since this simulation; review it again");
 			if (expected.error) return fail(400, "the plan has an error");
+			if (expected.safe && expected.units.some((u) => u.steps.some((st) => !st.replayed))) return fail(400, "the Safe has to execute this plan: export it for the Safe");
 			const verify = (body.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v) && !verifiers()[v as Verifier]);
 			let calls: BatchCall[] | undefined;
 			if (body.batch) {

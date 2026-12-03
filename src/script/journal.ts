@@ -5,6 +5,10 @@
 // Transactions are matched by unit, position within the unit, and exact {to, data, value}:
 // a step that's in the journal is replayed (its receipt reused, or waited for if it was sent
 // but not yet mined) instead of being sent again.
+//
+// A plan whose sender is a Safe isn't sent from here: its transactions are exported for the Safe
+// and journaled as "proposed" (with `safe` saying when). They count as sent once the Safe's
+// execution is found (`confirmProposed`).
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,9 +20,7 @@ export type JournalTx = { to: Address | null; data: Hex; value: string };
 export type JournalStep = {
 	kind: "deploy" | "call";
 	tx: JournalTx;
-	hash: Hex;
-	status: "sent" | "confirmed";
-	/** sent in a wallet_sendCalls batch (its id): the receipt may cover the whole batch */
+	/** sent in a wallet_sendCalls batch (its id), or "safe": the receipt may cover the whole batch */
 	batch?: string;
 	gasUsed?: string;
 	block?: string;
@@ -28,6 +30,22 @@ export type JournalStep = {
 	version?: number;
 	method?: Method;
 	salt?: Hex;
+} & ({ status: "sent" | "confirmed"; hash: Hex } | { status: "proposed"; hash?: undefined });
+
+export type SentStep = Extract<JournalStep, { status: "sent" | "confirmed" }>;
+
+/** The step, if it was sent (or executed by the Safe); not if it was only proposed. */
+export const sentStep = (s: JournalStep | undefined): SentStep | undefined => (s && s.status !== "proposed" ? s : undefined);
+
+/** A batch exported for a Safe, and (once found) the transaction that executed it. */
+export type SafeProposal = {
+	exportedAt: string;
+	/** the block when it was exported: the execution is looked for from here */
+	block: string;
+	/** the Safe's nonce then (the batch's, unless the Safe has other transactions queued) */
+	nonce: number;
+	transactions: JournalTx[];
+	executed?: { hash: Hex; block: string };
 };
 
 type Data = {
@@ -37,6 +55,7 @@ type Data = {
 	startedAt: string;
 	updatedAt: string;
 	units: Record<string, JournalStep[]>;
+	safe?: SafeProposal;
 };
 
 export const sameTx = (a: JournalTx, b: JournalTx) =>
@@ -73,9 +92,43 @@ export class Journal {
 		return this.data.startedAt;
 	}
 
-	/** Transactions recorded, across units. */
+	/** Transactions sent (or executed by the Safe), across units; not ones only proposed. */
 	get size() {
-		return Object.values(this.data.units).reduce((n, s) => n + s.length, 0);
+		return Object.values(this.data.units).reduce((n, s) => n + s.filter((x) => x.status !== "proposed").length, 0);
+	}
+
+	/** The batch last exported for the Safe, if any. */
+	get safe(): SafeProposal | undefined {
+		return this.data.safe;
+	}
+
+	/** Exported for the Safe: these steps are proposed (replacing an earlier proposal). */
+	propose(steps: { unit: string; index: number; step: JournalStep }[], proposal: SafeProposal) {
+		for (const list of Object.values(this.data.units)) {
+			const i = list.findIndex((x) => x.status === "proposed");
+			if (i >= 0) list.length = i;
+		}
+		for (const { unit, index, step } of steps) {
+			const list = (this.data.units[unit] ??= []);
+			list[index] = step;
+			list.length = index + 1;
+		}
+		this.data.safe = proposal;
+		this.save();
+	}
+
+	/** The Safe executed the proposal in `hash`: its steps are sent and confirmed. */
+	confirmProposed(hash: Hex, block: bigint, gasUsed: bigint) {
+		let first = true;
+		for (const list of Object.values(this.data.units)) {
+			list.forEach((x, i) => {
+				if (x.status !== "proposed") return;
+				list[i] = { ...x, status: "confirmed", hash, batch: "safe", block: block.toString(), gasUsed: first ? gasUsed.toString() : "0" };
+				first = false;
+			});
+		}
+		if (this.data.safe) this.data.safe.executed = { hash, block: block.toString() };
+		this.save();
 	}
 
 	/** The journal's file can be written by this instance (a live run, or recording a batch). */
@@ -110,6 +163,7 @@ export class Journal {
 		const stamp = new Date().toISOString().replace(/[:.]/g, "").replace(/\d{3}Z$/, "Z");
 		renameSync(this.file, this.file.replace(/\.json$/, `.${stamp}.json`));
 		this.data.units = {};
+		this.data.safe = undefined;
 	}
 
 	private save() {

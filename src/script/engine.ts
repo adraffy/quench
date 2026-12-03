@@ -23,15 +23,18 @@ import { resolveChain } from "../chain.ts";
 import { codeHash } from "../codehash.ts";
 import type { Context, Method, Prepared } from "../deploy.ts";
 import { adopt, defaultSalt, describeRevert, finalize, prepare } from "../deploy.ts";
+import { fromVar } from "../env.ts";
 import { QuenchError } from "../errors.ts";
 import type { StoredDeployment } from "../store.ts";
 import { Store } from "../store.ts";
 import type { Resolver } from "../ens.ts";
 import { ensResolver, resolveNames, resolveValue } from "../ens.ts";
 import { coerceArgs, coerceValue, looksLikeName, parseInteger, ValueError } from "../values.ts";
-import type { JournalStep } from "./journal.ts";
-import { Journal, sameTx } from "./journal.ts";
+import type { JournalStep, SentStep } from "./journal.ts";
+import { Journal, sameTx, sentStep } from "./journal.ts";
 import { l1Fee } from "../l1fee.ts";
+import type { SafeInfo } from "../safe.ts";
+import { findExecution, safeInfo } from "../safe.ts";
 import { oversizedBatch, TX_GAS_CAP } from "./batch.ts";
 import { loadScript } from "./load.ts";
 import type { AnyHandle, Builtins, DeployOpts, Receipt, TxOpts, UnitDef, UnitKind } from "./types.ts";
@@ -60,6 +63,8 @@ export type Step = {
 	replayed?: boolean;
 	/** sent with the others in one wallet_sendCalls batch (gas is then the batch's) */
 	batched?: boolean;
+	/** executed by the Safe, in the batch exported for it */
+	safe?: boolean;
 };
 
 /** A transaction about to be sent: a step without its outcome. */
@@ -72,7 +77,7 @@ const paramsOf = (inputs: readonly AbiParameter[]): Param[] =>
 		return { name: p.name ?? "", type: p.type, ...(components ? { components: paramsOf(components) } : {}) };
 	});
 
-export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched" | "l1Fee">;
+export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched" | "l1Fee" | "safe">;
 
 /** One transaction of a batch: a step of the reviewed plan that hasn't been sent yet. */
 export type BatchCall = {
@@ -96,7 +101,7 @@ export function batchCalls(plan: Plan, { atomic = true }: { atomic?: boolean } =
 		for (const [index, s] of u.steps.entries()) {
 			if (s.replayed) continue;
 			if (!s.tx.to) return "a CREATE deployment can't be batched";
-			const { gas, hash, replayed, batched, l1Fee: _, ...step } = s;
+			const { gas, hash, replayed, batched, l1Fee: _, safe: __, ...step } = s;
 			calls.push({ unit: u.key, n: u.n, index, step, tx: { to: s.tx.to, data: s.tx.data, value: s.tx.value } });
 		}
 	}
@@ -182,7 +187,10 @@ export type Plan = {
 	script: string;
 	chain: { id: number; name: string };
 	sender: Address;
-	senderSource: "flag" | "records" | "placeholder";
+	/** the ENS name the sender was given as (--from or QUENCH_FROM_<chainId>) */
+	senderName?: string;
+	/** flag: --from (or the page); env: QUENCH_FROM_<chainId>; records: the last deployer on record */
+	senderSource: "flag" | "env" | "records" | "placeholder";
 	units: UnitPlan[];
 	prompts: PromptInfo[];
 	error?: PlanError;
@@ -195,6 +203,11 @@ export type Plan = {
 	txGasLimit?: string;
 	/** an earlier run of this plan by this sender didn't finish: its transactions are reused */
 	resumed?: { steps: number; startedAt: string };
+	/** the sender is a Safe: the plan is exported for it instead of signed here */
+	safe?: SafeInfo & {
+		/** the batch last exported for it, and the transaction that executed it once that's found */
+		proposed?: { at: string; nonce: number; transactions: number; executed?: Hex };
+	};
 	/** live: where the run is */
 	current?: { n: number; key: string; phase: "running" | "signing" | "confirming"; hash?: Hex };
 };
@@ -229,13 +242,24 @@ function unwrap(v: unknown): unknown {
 }
 
 export type SimulateOptions = {
-	/** sender to simulate as (default: the last deployer on record, else a funded placeholder) */
-	from?: Address;
+	/** sender to simulate as: an address or an ENS name (default: QUENCH_FROM_<chainId>, else the last deployer on record, else a funded placeholder) */
+	from?: string;
 	/** prompt values by key (`--set key=value`) */
 	values?: Record<string, unknown>;
 	/** deploy versions set in the page, by unit key; they win over the plan file's */
 	versions?: Record<string, number>;
+	/** looks up ENS names (default: on Ethereum, or Sepolia when deploying there) */
+	ens?: Resolver;
 };
+
+/** A sender given as an address or an ENS name (resolved like names in arguments: on Ethereum, or Sepolia). */
+async function senderAddress(ens: Resolver, value: string, what: string): Promise<{ address: Address; name?: string }> {
+	if (isAddress(value, { strict: false })) return { address: getAddress(value) };
+	if (!looksLikeName(value)) throw new QuenchError(`${what} is not an address or an ENS name: ${value}`);
+	const r = await ens(value);
+	if (!r.address) throw new QuenchError(`${what}: ${r.error ? `${value}: ${r.error}` : `${r.name} has no address`}`);
+	return { address: getAddress(r.address), name: r.name };
+}
 
 /** The plan's file relative to the project, which also names its journal. */
 const scriptName = (target: Context, scriptPath: string) => relative(target.project.root, scriptPath) || scriptPath;
@@ -274,9 +298,21 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 
 		let sender: Address;
 		let senderSource: Plan["senderSource"];
+		const ens = opts.ens ?? ensResolver(target);
+		let senderName: string | undefined;
+		const env = process.env[fromVar(id)]?.trim();
+		const fromEnv = env ? await senderAddress(ens, env, fromVar(id)) : undefined;
 		if (opts.from) {
-			sender = getAddress(opts.from);
-			senderSource = "flag";
+			const given = await senderAddress(ens, opts.from, "--from");
+			sender = given.address;
+			senderName = given.name;
+			// the page passes a Safe back as `from`: still the one QUENCH_FROM_<id> named
+			senderSource = fromEnv && fromEnv.address === sender ? "env" : "flag";
+			senderName ??= senderSource === "env" ? fromEnv?.name : undefined;
+		} else if (fromEnv) {
+			sender = fromEnv.address;
+			senderName = fromEnv.name;
+			senderSource = "env";
 		} else {
 			const last = target.store.all().at(-1)?.deployer;
 			if (last) {
@@ -291,11 +327,16 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 		await client.request({ method: "anvil_impersonateAccount", params: [sender] } as never);
 
 		const plan = emptyPlan(target, scriptPath, units, sender, senderSource);
+		if (senderName) plan.senderName = senderName;
+		// a Safe pays no gas (whoever executes its batch does): simulate its transactions at no fee
+		const safe = await safeInfo(target.chain.client, sender);
+		if (safe) plan.safe = { ...safe, proposed: await safeProposal(target, plan.script, sender) };
 		// an unfinished live run of this plan: what it sent is replayed, not simulated again
 		const journal = Journal.open(target.store.dir, plan.script, id, sender);
 		if (journal.size) plan.resumed = { steps: journal.size, startedAt: journal.startedAt };
 		const submit = async (req: SignRequest, abi?: Abi) => {
 			try {
+				if (safe) await client.request({ method: "anvil_setNextBlockBaseFeePerGas", params: ["0x0"] } as never);
 				return (await client.request({
 					method: "eth_sendTransaction",
 					params: [{
@@ -304,13 +345,14 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 						data: req.tx.data,
 						...(BigInt(req.tx.value) ? { value: numberToHex(BigInt(req.tx.value)) } : {}),
 						...(req.tx.gas ? { gas: numberToHex(BigInt(req.tx.gas)) } : {}),
+						...(safe ? { gasPrice: "0x0" } : {}),
 					}],
 				} as never)) as Hex;
 			} catch (err) {
 				throw new ScriptError(describeRevert(err, abi ? ({ abi } as Contract) : undefined));
 			}
 		};
-		await new Runner({ ctx: sim, versions: opts.versions, ens: ensResolver(target), sender, live: false, submit, journal }, plan, units, opts.values ?? {}, scriptPath).run();
+		await new Runner({ ctx: sim, versions: opts.versions, ens, sender, live: false, submit, journal }, plan, units, opts.values ?? {}, scriptPath).run();
 
 		const gas = plan.units.reduce((sum, u) => sum + BigInt(u.gas ?? 0), 0n);
 		plan.gas = gas.toString();
@@ -337,6 +379,62 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 		fork.stop();
 		rmSync(tmp, { recursive: true, force: true });
 	}
+}
+
+/**
+ * The batch last exported for the Safe running this plan, and whether it's been executed: when it
+ * hasn't been seen yet, look for the execution, and journal its transaction as the steps' own.
+ */
+async function safeProposal(target: Context, script: string, safe: Address): Promise<NonNullable<Plan["safe"]>["proposed"]> {
+	const journal = Journal.open(target.store.dir, script, target.chain.chain.id, safe);
+	const p = journal.safe;
+	if (!p) return;
+	let executed = p.executed?.hash;
+	if (!executed) {
+		const client = target.chain.client;
+		const found = await findExecution(client, safe, BigInt(p.block), p.transactions).catch(() => undefined);
+		if (found) {
+			const receipt = await client.getTransactionReceipt({ hash: found.hash });
+			Journal.openWritable(target.store.dir, script, target.chain.chain.id, safe).confirmProposed(found.hash, found.block, receipt.gasUsed);
+			executed = found.hash;
+		}
+	}
+	return { at: p.exportedAt, nonce: p.nonce, transactions: p.transactions.length, ...(executed ? { executed } : {}) };
+}
+
+/** The reviewed plan's unsent transactions, for the Safe to execute as one batch; or why they can't be. */
+export function safeTransactions(plan: Plan): BatchCall[] | string {
+	if (plan.error) return "the plan has an error";
+	if (!plan.safe) return "the plan's sender isn't a Safe";
+	const calls: BatchCall[] = [];
+	for (const u of plan.units) {
+		for (const [index, s] of u.steps.entries()) {
+			if (s.replayed) continue;
+			if (!s.tx.to) return `${u.key} deploys with CREATE, which a Safe can't do in a batch; use CREATE2`;
+			const { gas, hash, replayed, batched, l1Fee: _, safe: __, ...step } = s;
+			calls.push({ unit: u.key, n: u.n, index, step, tx: { to: s.tx.to, data: s.tx.data, value: s.tx.value } });
+		}
+	}
+	if (!calls.length) return "nothing to send";
+	return calls;
+}
+
+/**
+ * Journal the batch exported for the Safe: its steps are proposed, so the next simulation knows to
+ * look for the Safe's execution (from `block`) and then treats them as sent.
+ */
+export function proposeToSafe(target: Context, scriptPath: string, plan: Plan, calls: BatchCall[], block: bigint) {
+	const journal = Journal.openWritable(target.store.dir, scriptName(target, scriptPath), target.chain.chain.id, plan.sender);
+	journal.propose(
+		calls.map((call) => {
+			const u = plan.units[call.n - 1]!;
+			const deploy = call.step.kind === "deploy"
+				? { address: call.step.address, label: u.label, version: u.version, method: u.method, salt: u.method === "create2" ? (call.tx.data.slice(0, 66) as Hex) : undefined }
+				: {};
+			return { unit: call.unit, index: call.index, step: { kind: call.step.kind, tx: call.tx, status: "proposed" as const, ...deploy } };
+		}),
+		{ exportedAt: new Date().toISOString(), block: block.toString(), nonce: plan.safe?.nonce ?? 0, transactions: calls.map((c) => c.tx) },
+	);
 }
 
 export type ExecuteOptions = {
@@ -621,16 +719,18 @@ class Runner {
 	 */
 	private async sendStep(up: UnitPlan, draft: StepDraft, opts: { gas?: bigint; abi?: Abi; deploy?: Pick<JournalStep, "address" | "label" | "version" | "method" | "salt"> } = {}) {
 		const index = up.steps.length;
-		const prior = this.journal.get(up.key, index);
+		const prior = sentStep(this.journal.get(up.key, index));
 		let hash: Hex;
 		let gasUsed: bigint;
 		let block: bigint;
 		let replayed = false;
 		let batched = false;
+		let safe = false;
 		if (prior && prior.kind === draft.kind && sameTx(prior.tx, draft.tx)) {
-			// sent by this run's batch, or by an earlier run
+			// sent by this run's batch, or by an earlier run (or executed by the Safe)
 			batched = this.inBatch(prior);
 			replayed = !batched;
+			safe = prior.batch === "safe";
 			hash = prior.hash;
 			if (prior.status === "confirmed" || !this.b.live) {
 				gasUsed = BigInt(prior.gasUsed ?? 0);
@@ -655,12 +755,12 @@ class Runner {
 			this.progress(up, "confirming", hash);
 			({ gasUsed, block } = await this.receipt(up, index, hash));
 		}
-		up.steps.push({ ...draft, gas: gasUsed.toString(), ...(this.b.live || replayed ? { hash } : {}), ...(replayed ? { replayed } : {}), ...(batched ? { batched } : {}) });
+		up.steps.push({ ...draft, gas: gasUsed.toString(), ...(this.b.live || replayed ? { hash } : {}), ...(replayed ? { replayed } : {}), ...(batched ? { batched } : {}), ...(safe ? { safe } : {}) });
 		return { hash, gasUsed, block, status: "success" as const } satisfies Receipt;
 	}
 
 	/** A journaled step this run's batch sent (as opposed to an earlier run). */
-	private inBatch(prior: JournalStep) {
+	private inBatch(prior: SentStep) {
 		return this.b.live && !!this.b.batch && prior.batch === this.b.batch;
 	}
 
@@ -676,7 +776,7 @@ class Runner {
 			this.journal.drop(up.key, index);
 			throw new ScriptError(`transaction reverted (${hash})`);
 		}
-		const prior = this.journal.get(up.key, index);
+		const prior = sentStep(this.journal.get(up.key, index));
 		if (prior) this.journal.set(up.key, index, { ...prior, status: "confirmed", gasUsed: r.gasUsed.toString(), block: r.blockNumber.toString() });
 		return { gasUsed: r.gasUsed, block: r.blockNumber };
 	}
@@ -704,8 +804,8 @@ class Runner {
 		const method: Method = opts.method ?? "create2";
 		const base = { kind: "deploy" as const, contract: c.name, label, args: jsonSafe(values) as unknown[], value: value ? value.toString() : undefined };
 		const handle = (address: Address) => this.handle({ address, abi: c.abi, name: c.name, label, version });
-		// sent by an earlier, unfinished run of this plan?
-		const prior = this.journal.get(up.key, up.steps.length);
+		// sent by an earlier, unfinished run of this plan (or executed by the Safe)?
+		const prior = sentStep(this.journal.get(up.key, up.steps.length));
 
 		const existing = store.get(label, version);
 		if (existing) {
@@ -758,7 +858,7 @@ class Runner {
 					this.journal.set(up.key, up.steps.length, { ...prior, status: "confirmed", gasUsed: gas });
 					this.b.onRecord?.(record);
 				}
-				up.steps.push({ ...base, address: prior.address, gas, tx: prior.tx, hash: prior.hash, ...(this.inBatch(prior) ? { batched: true } : { replayed: true }) });
+				up.steps.push({ ...base, address: prior.address, gas, tx: prior.tx, hash: prior.hash, ...(this.inBatch(prior) ? { batched: true } : { replayed: true }), ...(prior.batch === "safe" ? { safe: true } : {}) });
 				Object.assign(up, { status: "deployed", address: prior.address, method, value: prior.address });
 				return handle(prior.address);
 			}

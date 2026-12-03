@@ -7,6 +7,7 @@ import { createContext } from "../src/app.ts";
 import { finalize, prepare } from "../src/deploy.ts";
 import type { Plan, SignRequest, SimulateOptions } from "../src/script/engine.ts";
 import { batchCalls, execute, journalBatch, simulate } from "../src/script/engine.ts";
+import type { Resolver } from "../src/ens.ts";
 import { Journal } from "../src/script/journal.ts";
 import { startServer } from "../src/server.ts";
 import { formatPlan, planJSON } from "../src/script/plan.ts";
@@ -103,6 +104,38 @@ describe("units", () => {
 		expect(p.sender).toBe(bob);
 		expect(p.units[0]!.value).toBe(bob);
 	}, 30_000);
+
+	test("sender: QUENCH_FROM_<chainId> when there's no --from; --from wins", async () => {
+		const [, bob, carol] = ctx.anvil!.accounts as [Address, Address, Address];
+		process.env.QUENCH_FROM_31337 = carol.toLowerCase();
+		try {
+			const p = await run("env1", `.compute("me", ({ wallet }) => wallet)`);
+			expect(p).toMatchObject({ sender: carol, senderSource: "env" });
+			expect(formatPlan(p)).toContain("(QUENCH_FROM_31337)");
+			expect((await run("env2", "", { from: carol })).senderSource).toBe("env"); // the page passing it back
+			expect(await run("env3", "", { from: bob })).toMatchObject({ sender: bob, senderSource: "flag" });
+			process.env.QUENCH_FROM_31337 = "carol";
+			await expect(run("env4", "")).rejects.toThrow("QUENCH_FROM_31337 is not an address or an ENS name: carol");
+		} finally {
+			delete process.env.QUENCH_FROM_31337;
+		}
+	}, 60_000);
+
+	test("sender: an ENS name, in --from or QUENCH_FROM_<chainId>", async () => {
+		const bob = ctx.anvil!.accounts[1]!;
+		const ens: Resolver = async (name) => (name === "bob.eth" ? { name, address: bob, via: "Ethereum" } : { name, address: null, via: "Ethereum" });
+		const p = await run("ens1", `.compute("me", ({ wallet }) => wallet)`, { from: "bob.eth", ens });
+		expect(p).toMatchObject({ sender: bob, senderName: "bob.eth", senderSource: "flag" });
+		expect(p.units[0]!.value).toBe(bob);
+		expect(formatPlan(p)).toContain("(bob.eth, --from)");
+		process.env.QUENCH_FROM_31337 = "bob.eth";
+		try {
+			expect(await run("ens2", "", { ens })).toMatchObject({ sender: bob, senderName: "bob.eth", senderSource: "env" });
+		} finally {
+			delete process.env.QUENCH_FROM_31337;
+		}
+		await expect(run("ens3", "", { from: "nobody.eth", ens })).rejects.toThrow("--from: nobody.eth has no address");
+	}, 60_000);
 
 	test("labels: the same contract twice with as:, and use()", async () => {
 		const plan = await run("labels", `

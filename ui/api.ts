@@ -28,9 +28,13 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
 
 export const hasToken = () => token().length > 0;
 
-/** GET a file from the API (with the token) as a Blob. */
-export async function apiBlob(path: string): Promise<Blob> {
-	const res = await fetch(path, { headers: { authorization: `Bearer ${token()}` } });
+/** A file from the server: GET, or POST with `body`. */
+export async function apiBlob(path: string, body?: unknown): Promise<Blob> {
+	const res = await fetch(path, {
+		method: body === undefined ? "GET" : "POST",
+		headers: { authorization: `Bearer ${token()}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+		body: body === undefined ? undefined : JSON.stringify(body),
+	});
 	if (!res.ok) {
 		const data = await res.json().catch(() => ({ error: res.statusText }));
 		throw new ApiError(res.status, data.error ?? res.statusText);
@@ -212,6 +216,8 @@ export type PlanStep = {
 	hash?: Hex;
 	replayed?: boolean;
 	batched?: boolean;
+	/** executed by the Safe, in the batch exported for it */
+	safe?: boolean;
 };
 
 export type UnitStatus = "deployed" | "adopted" | "reused" | "done" | "skipped" | "failed" | "not run";
@@ -252,7 +258,9 @@ export type Plan = {
 	script: string;
 	chain: { id: number; name: string };
 	sender: Address;
-	senderSource: "flag" | "records" | "placeholder";
+	senderSource: "flag" | "env" | "records" | "placeholder";
+	/** the ENS name the sender was given as */
+	senderName?: string;
 	units: PlanUnit[];
 	prompts: PromptInfo[];
 	error?: { unit: string; n: number; message: string; at?: string };
@@ -263,6 +271,15 @@ export type Plan = {
 	/** rollups: the transactions' L1 data fees (wei) */
 	l1Fee?: string;
 	resumed?: { steps: number; startedAt: string };
+	/** the sender is a Safe: the plan is exported for it (Transaction Builder) instead of signed here */
+	safe?: {
+		version: string;
+		threshold: number;
+		owners: Address[];
+		nonce: number;
+		/** the batch last exported for it; `executed` once quench found the Safe's transaction */
+		proposed?: { at: string; nonce: number; transactions: number; executed?: Hex };
+	};
 	current?: { n: number; key: string; phase: "running" | "signing" | "confirming"; hash?: Hex };
 };
 

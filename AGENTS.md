@@ -41,6 +41,7 @@ src/
   env.ts              .env parsing, global config dir, settings.json
   config-commands.ts  quench rpc / quench etherscan
   export.ts           quench export (json, md, ts) and the Deployments tab's Export menu
+  safe.ts             Safe senders: detection, the Transaction Builder file, finding the Safe's execution of an exported batch
   check.ts            quench check and the Deployments tab's Status: records vs code on chain (immutables masked) and vs the build
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata

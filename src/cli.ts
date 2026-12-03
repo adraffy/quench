@@ -3,8 +3,8 @@ import { homedir, hostname } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { Address } from "viem";
 import { isAddress } from "viem";
+import { looksLikeName } from "./values.ts";
 import type { AppContext } from "./app.ts";
 import { createContext } from "./app.ts";
 import { etherscanCommand, rpcCommand } from "./config-commands.ts";
@@ -74,8 +74,9 @@ options:
 plan options:
   --dry               simulate the plan and print it, then exit
   --json              print the plan as JSON (implies --dry)
-  --from <address>    simulate as this sender (default: the last deployer on
-                      record, else a funded placeholder account)
+  --from <address>    simulate as this sender (an address or ENS name), e.g. a Safe (default:
+                      $QUENCH_FROM_<chainId>, else the last deployer on record, else a funded
+                      placeholder account)
   --set key=value     value for a prompt() unit (repeatable)
   -h, --help          show this help
 `;
@@ -418,7 +419,7 @@ async function runScript(path: string, values: Values): Promise<boolean> {
 	const dry = json || !!values.dry;
 	const listen = dry ? {} : serverOptions(values);
 	const from = values.from as string | undefined;
-	if (from !== undefined && !isAddress(from, { strict: false })) throw new QuenchError(`--from: not an address: ${from}`);
+	if (from !== undefined && !isAddress(from, { strict: false }) && !looksLikeName(from)) throw new QuenchError(`--from: not an address or an ENS name: ${from}`);
 	if (!existsSync(resolve(path))) throw new QuenchError(`no such script: ${path}`);
 	const say = (s: string) => (json ? process.stderr.write(s) : process.stdout.write(s));
 	if (!values["no-build"]) say(c.gray("  forge build…"));
@@ -438,7 +439,7 @@ async function runScript(path: string, values: Values): Promise<boolean> {
 		if (!dry) printContext(ctx, !!values.verbose);
 		if (!json) say(c.gray("  simulating…"));
 		const sets = parseSets(values.set as string[] | undefined);
-		const plan = await simulate(ctx, resolve(path), { from: from as Address | undefined, values: sets });
+		const plan = await simulate(ctx, resolve(path), { from, values: sets });
 		if (!json) say(process.stdout.isTTY ? "\r\x1b[K" : "\n");
 		if (json) {
 			console.log(planJSON(plan));
@@ -452,7 +453,7 @@ async function runScript(path: string, values: Values): Promise<boolean> {
 			return false;
 		}
 		if (dry) return false;
-		console.log(c.gray("\n  this was a simulation; review the plan in the browser and execute it from there"));
+		console.log(c.gray(`\n  this was a simulation; review the plan in the browser and ${plan.safe ? "export it for the Safe" : "execute it"} from there`));
 		serve(ctx, { ...listen, script: { path: resolve(path), plan, values: sets } }, values);
 		serving = true;
 		return true;

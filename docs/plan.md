@@ -38,7 +38,7 @@ quench upgrade | quench version
 - `--chain <name|id>` (default mainnet) and/or `--rpc <url>`. Names are a short list (`NAMED_CHAINS` in `src/chain.ts`: mainnet, base, arbitrum, optimism, linea, polygon, celo and their testnets); any other chain viem knows works by id. With only `--rpc`, the chain comes from `eth_chainId`; with both, they must agree.
 - **RPC resolution:** `--rpc` → `foundry.toml` `[rpc_endpoints]` entry for that chain → the one saved with `quench rpc` (`QUENCH_RPC_<id>`) → the chain's public RPC (viem's chain list). A `foundry.toml` entry that needs an unset `${VAR}` falls through to the saved one.
 - `--anvil` starts a throwaway anvil: fresh, or a fork of `--chain`/`--rpc` when given. An `--rpc` that points at an anvil is detected via `anvil_nodeInfo` and treated the same way. On anvil: the page gets a built-in wallet backed by anvil's unlocked test accounts (no browser wallet needed), records go to a temp folder that's deleted on exit (on a fork, the real chain's records are shown read-only), and verification is off.
-- `--from <address>` is just an address, never a key: the sender impersonated on the simulation fork (`anvil_impersonateAccount`), so access-controlled calls simulate correctly. Without it: the last deployer on record, else a funded placeholder (the plan says so). In the browser, the plan is re-simulated as the connected wallet.
+- `--from <address>` is just an address (or an ENS name, resolved on Ethereum, or Sepolia for Sepolia), never a key: the sender impersonated on the simulation fork (`anvil_impersonateAccount`), so access-controlled calls simulate correctly. Without it: `QUENCH_FROM_<chainId>` (from the environment or a `.env`; e.g. the chain's Safe), else the last deployer on record, else a funded placeholder (the plan says which). In the browser, the plan is re-simulated as the connected wallet.
 - **Remote machines:** quench prints the URL and runs until Ctrl-C. It opens a browser only when running locally (not over SSH; `--open`/`--no-open` override). Over SSH it prints an `ssh -N -L <port>:127.0.0.1:<port> <host>` hint, so the page is still served from localhost (a secure context, and the Host check stays on). `--lan` (or `--host 0.0.0.0`) listens on all interfaces instead; then only the URL token protects the API.
 - **Builds:** `forge build` runs at startup. quench doesn't watch sources, but it notices when something else rebuilds `out/` and the page offers to rebuild with quench's profile.
 - **Chain:** the UI shows the target chain prominently and asks the wallet to switch to it before anything can be signed.
@@ -181,11 +181,13 @@ So deploying a new version is a one-character edit (`version: 2`), and nothing i
 
 ### Flow
 
-1. **Precheck.** Simulate on an anvil fork as `--from` (else the last deployer, else a placeholder). Errors are printed and quench exits non-zero; the browser never opens. `--dry` is this step plus printing the plan (`--json` for JSON).
+1. **Precheck.** Simulate on an anvil fork as `--from` (else `QUENCH_FROM_<chainId>`, the last deployer, or a placeholder). Errors are printed and quench exits non-zero; the browser never opens. `--dry` is this step plus printing the plan (`--json` for JSON).
 2. **Review** in the browser: units, decoded args, dependencies (`depends on token, wallet`), addresses, gas, cost. Prompts are a form; changing one, or connecting a wallet, re-simulates (as that wallet).
 3. **Execute.** The plan runs again for real; each transaction waits for the wallet, then its receipt. Each one is compared with the reviewed simulation before it's signed; a difference stops the run. With an EIP-5792 wallet, all of them can go as one batch instead.
 4. **Resume** after a failure, Stop, or quench exiting: transactions already sent are replayed from the journal, not sent again.
 5. **Verify** deployments that were ticked.
+
+**From a Safe:** with `--from <safe>`, step 3 is **Export for Safe** instead: a Transaction Builder file the owners load, sign and execute in the Safe app. The next simulation finds the Safe's transaction on chain, and **Record** writes the deployments from it.
 
 Details in [script.md](script.md).
 
@@ -207,7 +209,7 @@ Fixes and gaps:
 - **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
-- **Safe (multisig) deploys**: export a reviewed plan as a Safe Transaction Builder batch; once the Safe executes it, the next run adopts the deployments.
+- **Propose to the Safe directly** (Safe Transaction Service) instead of downloading a Transaction Builder file; needs an owner's signature in the browser.
 - **Show what a `call` changed** in the plan (decoded events from the simulation).
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
 - **A hardhat-deploy format for `quench export`**: the latest version per label in hardhat-deploy's layout (`deployments/<network>/<Name>.json`), for tools that read it.

@@ -411,7 +411,8 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 	// For CREATE2 the address commits to the exact initcode + salt, so code at the
 	// predicted address (which was empty when prepared) proves the deployment. This also
 	// works for smart-account wallets, whose tx goes through the account, not the factory.
-	const code = await client.getCode({ address: p.predicted, blockNumber: receipt.blockNumber });
+	// (at that block when the node keeps old state; otherwise now, e.g. a Safe batch executed days ago)
+	const code = await client.getCode({ address: p.predicted, blockNumber: receipt.blockNumber }).catch(() => client.getCode({ address: p.predicted }));
 	if (!code || code === "0x") throw new QuenchError(`no code at ${p.predicted} after ${hash}`);
 
 	const block = await client.getBlock({ blockNumber: receipt.blockNumber });

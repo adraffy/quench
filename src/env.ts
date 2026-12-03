@@ -79,6 +79,9 @@ export function setGlobalEnv(key: string, value: string | null, env = process.en
 /** The variable holding a chain's default RPC: QUENCH_RPC_<chainId> (`quench rpc <url>` saves it). */
 export const rpcVar = (chainId: number) => `QUENCH_RPC_${chainId}`;
 
+/** The variable holding who plans on a chain are simulated as by default: QUENCH_FROM_<chainId> (e.g. its Safe). */
+export const fromVar = (chainId: number) => `QUENCH_FROM_${chainId}`;
+
 /** quench's global settings (non-secret preferences), from settings.json in the config folder. */
 export type Settings = { showPrices: boolean };
 const DEFAULT_SETTINGS: Settings = { showPrices: true };

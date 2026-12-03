@@ -1,14 +1,14 @@
 // Script mode: the plan (simulated), its prompts as a form, and a live run signed in the browser.
 
 import {
-	AlertTriangle, ArrowLeft, CheckCircle2, CircleDashed, CircleStop, FormInput, ListChecks, Loader2, Network, Play, RefreshCw, Wallet, XCircle,
+	AlertTriangle, ArrowLeft, BookCheck, CheckCircle2, CircleDashed, CircleStop, Download, FormInput, ListChecks, Loader2, Network, Play, RefreshCw, Vault, Wallet, XCircle,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
 import type { Deployment, Param as ArgParam, Plan, PlanState, PlanStep, PlanUnit, RunState, SignRequest, Verifier } from "../api.ts";
-import { api, ApiError } from "../api.ts";
+import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
-import { fmtFee, fmtNative, fmtUnits, fmtUsd, shortAddr } from "../lib/format.ts";
+import { fmtFee, fmtNative, fmtUnits, fmtUsd, saveFile, shortAddr } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { batchSupport, callsStatus, isUserRejection, sendCalls, sendTransaction, switchChain, useWallet } from "../wallet.ts";
@@ -27,6 +27,7 @@ import { VerifyChoices } from "./Verify.tsx";
 
 const SENDER_NOTE: Record<Plan["senderSource"], string> = {
 	flag: "--from",
+	env: "QUENCH_FROM_<chainId>",
 	records: "last deployer on record",
 	placeholder: "placeholder",
 };
@@ -38,6 +39,10 @@ const batchable = (p: Plan) => {
 	return unsent.length >= 2 && unsent.every((s) => s.tx.to) && !p.error;
 };
 const replayedCount = (p: Plan) => p.units.reduce((n, u) => n + u.steps.filter((s) => s.replayed).length, 0);
+/** what a step sent before this run is called: by an earlier run, or by the Safe */
+const earlier = (steps: PlanStep[]) => (steps.length && steps.every((s) => s.safe) ? "executed by the Safe" : "sent earlier");
+/** nothing to send, but something to record: deployments already on chain, or sent before */
+const toRecord = (p: Plan) => !!p.resumed || p.units.some((u) => u.status === "adopted");
 
 function fmtGas(g: string | undefined) {
 	if (!g || g === "0") return "";
@@ -294,7 +299,8 @@ export function PlanView() {
 		}
 	}, []);
 
-	const fromFor = () => w.account ?? (plan?.senderSource === "flag" ? plan.sender : undefined);
+	// a Safe stays the sender (it's exported for, not signed as); otherwise the connected wallet
+	const fromFor = () => (plan?.safe ? plan.sender : (w.account ?? (plan?.senderSource === "flag" ? plan.sender : undefined)));
 	/** a deploy's version set in the page (undefined: back to the plan file's) */
 	const setVersion = (key: string, version: number | undefined) => {
 		const versions = { ...state?.versions };
@@ -328,7 +334,7 @@ export function PlanView() {
 
 	// simulate as the connected wallet
 	useEffect(() => {
-		if (!plan || running || showRun || !w.account || w.account === plan.sender) return;
+		if (!plan || plan.safe || running || showRun || !w.account || w.account === plan.sender) return;
 		void simulate({ from: w.account, values: promptValues() });
 	}, [w.account, plan?.sender, running, showRun]);
 
@@ -440,6 +446,19 @@ export function PlanView() {
 			setProblem(undefined);
 		} catch (err) {
 			setProblem(err instanceof ApiError ? err.message : (err as Error).message);
+		}
+	};
+
+	/** The plan as a Safe Transaction Builder batch; the server journals it as proposed. */
+	const exportForSafe = async () => {
+		if (!plan) return;
+		try {
+			const blob = await apiBlob("/api/plan/safe", { planId: plan.id });
+			saveFile(blob, `${state?.script.split("/").at(-1)?.replace(/\.[^.]+$/, "")}.safe.${session.chain.id}.json`);
+			setProblem(undefined);
+			void simulate({ from: plan.sender, values: promptValues() });
+		} catch (err) {
+			setProblem((err as Error).message);
 		}
 	};
 
@@ -557,9 +576,10 @@ export function PlanView() {
 				<Section title={live ? "Run" : "Summary"} icon={live ? <Play /> : <ListChecks />} className="xl:sticky xl:top-20">
 					{plan ? (
 						<div className="grid gap-3">
-							<NoWalletAlert />
+							{!plan.safe && <NoWalletAlert />}
 							<Summary plan={plan} run={live} />
-							{!live && batching && batchable(plan) && (
+							{!live && plan.safe && <SafeNote plan={plan} />}
+							{!live && !plan.safe && batching && batchable(plan) && (
 								<div className="grid gap-1">
 									<label className={cn("flex items-center gap-2 text-sm", tooBig && "opacity-50")} title="EIP-5792 wallet_sendCalls: your wallet gets the whole plan as one request">
 										<Checkbox
@@ -590,7 +610,7 @@ export function PlanView() {
 								</span>
 							</p>
 						)}
-						{!live && plan.resumed && !plan.error && (
+						{!live && plan.resumed && !plan.error && !plan.safe?.proposed?.executed && (
 								<p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
 									A run started {new Date(plan.resumed.startedAt).toLocaleString()} didn't finish. The {plan.resumed.steps} transaction{plan.resumed.steps === 1 ? " it" : "s it"} sent {plan.resumed.steps === 1 ? "isn't" : "aren't"} sent again.
 								</p>
@@ -610,7 +630,7 @@ export function PlanView() {
 										onBack={backToPlan}
 									/>
 								) : (
-									<PlanAction plan={plan} simulating={simulating} running={running} onExecute={execute} onShowRun={() => setShowRun(true)} />
+									<PlanAction plan={plan} simulating={simulating} running={running} onExecute={execute} onExportSafe={exportForSafe} onShowRun={() => setShowRun(true)} />
 								)}
 							</div>
 						</div>
@@ -623,23 +643,61 @@ export function PlanView() {
 	);
 }
 
+/** Where a Safe plan stands: export it, waiting for the Safe, or executed (record it). */
+function SafeNote({ plan }: { plan: Plan }) {
+	const p = plan.safe?.proposed;
+	if (p?.executed) {
+		return (
+			<div className="flex gap-2 rounded-md bg-success/10 px-3 py-2 text-xs text-success">
+				<CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
+				<div className="grid gap-1">
+					<span>The Safe executed the batch. Record it to write the deployments.</span>
+					<span className="flex items-center gap-1 text-muted-foreground">tx <Hex value={p.executed} kind="tx" short /></span>
+				</div>
+			</div>
+		);
+	}
+	if (p) {
+		return (
+			<p className="flex gap-2 rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
+				<Vault className="mt-0.5 size-3.5 shrink-0" />
+				<span>
+					Exported {new Date(p.at).toLocaleString()} ({p.transactions} transaction{p.transactions === 1 ? "" : "s"}, Safe nonce {p.nonce}), not executed yet. Once the Safe executes it,
+					simulate again: quench finds the transaction and records the deployments.
+				</span>
+			</p>
+		);
+	}
+	return (
+		<p className="flex gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+			<Vault className="mt-0.5 size-3.5 shrink-0" />
+			<span>The sender is a Safe. Export the plan as one batch, load it in the Safe app's Transaction Builder, and have the owners sign and execute it. Then simulate again to record it.</span>
+		</p>
+	);
+}
+
 function Summary({ plan, run }: { plan: Plan; run: RunState | null }) {
 	const { session, price } = useApp();
 	const w = useWallet();
 	const sym = session.chain.nativeCurrency.symbol;
 	const usd = price && "usd" in price ? price.usd : undefined;
 	const txs = txCount(plan);
-	const earlier = replayedCount(plan);
+	const replayed = replayedCount(plan);
 	const mine = w.account && w.account === plan.sender;
 	return (
 		<div className="grid gap-1.5">
 			<Row label="Sender">
 				<Hex value={plan.sender} short className="max-w-full" />
-				{!mine && <span className="text-xs text-muted-foreground">{SENDER_NOTE[plan.senderSource]}</span>}
+				{plan.senderName && <span className="text-xs">{plan.senderName}</span>}
+				{plan.safe ? (
+					<span className="text-xs text-muted-foreground" title={`Safe ${plan.safe.version} · owners: ${plan.safe.owners.join(", ")}`}>
+						Safe · {plan.safe.threshold} of {plan.safe.owners.length}
+					</span>
+				) : !mine && <span className="text-xs text-muted-foreground">{plan.senderSource === "env" ? `QUENCH_FROM_${plan.chain.id}` : SENDER_NOTE[plan.senderSource]}</span>}
 			</Row>
 			<Row label="Sends">
 				{txs ? `${txs} transaction${txs === 1 ? "" : "s"}` : "nothing"}
-				{earlier > 0 && <span className="text-muted-foreground"> ({earlier} sent earlier)</span>}
+				{replayed > 0 && <span className="text-muted-foreground"> ({replayed} {earlier(plan.units.flatMap((u) => u.steps.filter((s) => s.replayed)))})</span>}
 			</Row>
 			{!run && txs > 0 && (
 				<>
@@ -655,7 +713,7 @@ function Summary({ plan, run }: { plan: Plan; run: RunState | null }) {
 	);
 }
 
-function PlanAction({ plan, simulating, running, onExecute, onShowRun }: { plan: Plan; simulating: boolean; running: boolean; onExecute(): void; onShowRun(): void }) {
+function PlanAction({ plan, simulating, running, onExecute, onExportSafe, onShowRun }: { plan: Plan; simulating: boolean; running: boolean; onExecute(): void; onExportSafe(): void; onShowRun(): void }) {
 	const { session } = useApp();
 	const w = useWallet();
 	const realMainnet = session.chain.id === 1 && !session.anvil;
@@ -664,12 +722,26 @@ function PlanAction({ plan, simulating, running, onExecute, onShowRun }: { plan:
 	if (plan.error) {
 		return <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">The plan fails at <b>{plan.error.unit}</b> (#{plan.error.n}). Fix it, then simulate again.</p>;
 	}
+	if (plan.safe) {
+		// the Safe's owners sign it in the Safe app; recording needs no wallet
+		if (simulating) return <Button size="lg" className="w-full" disabled><Loader2 className="animate-spin" /> Simulating…</Button>;
+		if (txs) {
+			return (
+				<Button size="lg" className="w-full" onClick={onExportSafe}>
+					<Download /> {plan.safe.proposed && !plan.safe.proposed.executed ? "Export again" : "Export for Safe"} · {txs} transaction{txs === 1 ? "" : "s"}
+				</Button>
+			);
+		}
+		if (toRecord(plan)) return <Button size="lg" className="w-full" onClick={onExecute}><BookCheck /> Record</Button>;
+		return <Button size="lg" className="w-full" disabled><CheckCircle2 /> Nothing to send</Button>;
+	}
 	if (!w.account) return w.wallets.length ? <WalletMenu big /> : <Button size="lg" className="w-full" disabled><Play /> Execute</Button>;
 	if (w.chainId !== session.chain.id) {
 		return <Button size="lg" className="w-full" onClick={() => switchChain(session.chain).catch((e) => alert(e.message))}>Switch wallet to {session.chain.name}</Button>;
 	}
 	if (plan.sender !== w.account || simulating) return <Button size="lg" className="w-full" disabled><Loader2 className="animate-spin" /> Simulating as your wallet…</Button>;
-	if (!txs && !plan.resumed) return <Button size="lg" className="w-full" disabled><CheckCircle2 /> Nothing to send</Button>;
+	if (!txs && !toRecord(plan)) return <Button size="lg" className="w-full" disabled><CheckCircle2 /> Nothing to send</Button>;
+	if (!txs && !plan.resumed) return <Button size="lg" className="w-full" onClick={onExecute}><BookCheck /> Record</Button>;
 	return (
 		<Button size="lg" variant={realMainnet ? "destructive" : "default"} className="w-full" onClick={onExecute}>
 			<Play /> {plan.resumed ? "Resume" : "Execute"}{txs ? ` · ${txs} transaction${txs === 1 ? "" : "s"}` : ""}{realMainnet ? " on mainnet" : ""}
@@ -754,7 +826,7 @@ function RunAction({ run, walletReady, signing, onSign, onBack }: { run: RunStat
 				</div>
 			) : (
 				<p className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
-					<CheckCircle2 className="size-4" /> Done · {sent} transaction{sent === 1 ? "" : "s"} sent{run.batch?.status === "done" ? " in one batch" : ""}
+					<CheckCircle2 className="size-4" /> Done · {sent ? `${sent} transaction${sent === 1 ? "" : "s"} sent${run.batch?.status === "done" ? " in one batch" : ""}` : "recorded"}
 				</p>
 			)}
 			<Button size="lg" variant="outline" className="w-full" onClick={onBack}><ArrowLeft /> Back to the plan</Button>
@@ -787,7 +859,7 @@ function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | nul
 			return run.status === "running" ? { text: "queued", tone: "muted", icon: <CircleDashed /> } : { text: "not run", tone: "muted" };
 		}
 		if (live.status === "failed") return { text: run.status === "stopped" ? "stopped" : "failed", tone: "destructive", icon: <XCircle /> };
-		if (live.status === "deployed") return { text: live.steps.every((s) => s.replayed) ? "deployed earlier" : "deployed", tone: "success", icon: <CheckCircle2 /> };
+		if (live.status === "deployed") return { text: !live.steps.every((s) => s.replayed) ? "deployed" : live.steps.every((s) => s.safe) ? "recorded (executed by the Safe)" : "deployed earlier", tone: "success", icon: <CheckCircle2 /> };
 		if (live.status === "reused") return { text: "reused", tone: "muted", icon: <CheckCircle2 /> };
 		if (live.status === "adopted") return { text: "recorded (already on chain)", tone: "success", icon: <CheckCircle2 /> };
 		if (live.status === "skipped") return { text: "skipped", tone: "muted" };
@@ -805,11 +877,12 @@ function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | nul
 		case "reused":
 			return { text: "reuse", tone: "muted" };
 		case "deployed":
-			return u.steps.every((s) => s.replayed) ? { text: "sent earlier", tone: "muted" } : { text: `deploy · ${u.method?.toUpperCase()}`, tone: "primary" };
+			if (!u.steps.every((s) => s.replayed)) return { text: `deploy · ${u.method?.toUpperCase()}`, tone: "primary" };
+			return u.steps.every((s) => s.safe) ? { text: "executed by the Safe · will be recorded", tone: "primary" } : { text: "sent earlier", tone: "muted" };
 	}
 	if (u.kind === "call") {
 		const n = u.steps.filter((s) => !s.replayed).length;
-		return n ? { text: `${n} transaction${n === 1 ? "" : "s"}`, tone: "primary" } : { text: u.steps.length ? "sent earlier" : "no transactions", tone: "muted" };
+		return n ? { text: `${n} transaction${n === 1 ? "" : "s"}`, tone: "primary" } : { text: u.steps.length ? earlier(u.steps) : "no transactions", tone: "muted" };
 	}
 	if (u.kind === "prompt") return { text: u.source === "set" ? "input" : "default", tone: "muted" };
 	return { text: u.kind, tone: "muted" };
@@ -962,7 +1035,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 					<div key={i} className="grid min-w-0 gap-0.5">
 						<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
 							<span className="min-w-0 truncate font-mono text-foreground">↳ {s.label ?? s.contract}.{s.fn?.split("(")[0]}</span>
-							{s.replayed ? <span>sent earlier</span> : s.batched ? <span>in the batch</span> : spend(s)}
+							{s.replayed ? <span>{earlier([s])}</span> : s.batched ? <span>in the batch</span> : spend(s)}
 							{s.value && s.value !== "0" && <span>value <span className="text-mint">{fmtNative(s.value, session.chain.nativeCurrency.symbol)}</span></span>}
 							{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
 						</div>

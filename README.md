@@ -132,7 +132,7 @@ quench deploy/example.ts                        # simulate, then review and exec
 quench deploy/example.ts --dry                  # simulate and print the plan, then exit
 quench deploy/example.ts --dry --set symbol=EXX # a value for a prompt
 quench deploy/example.ts --json                 # the plan as JSON (CI)
-quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender
+quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender, an address or ENS name (default: QUENCH_FROM_<chainId>)
 quench types                                    # regenerate editor types
 ```
 
@@ -141,6 +141,29 @@ quench types                                    # regenerate editor types
 - **Execute.** Each transaction goes to your wallet in order, and is checked against the plan you reviewed before you're asked to sign. Deployments are recorded as they confirm. A wallet that supports [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) can take the whole plan as one batch.
 - **Resume.** If a run stops part-way, the next run doesn't send what was already sent.
 - **Versions.** A `deploy` is reused when the recorded version has the same code and arguments; if they differ, the plan stops and says what changed. Bump `version` in the plan to deploy a new one, or click **Deploy as v2** in the page (also offered on a reused deploy, to deploy a fresh one); a version set in the page lasts until quench exits.
+
+### From a Safe
+
+To deploy from a multisig, simulate the plan as the Safe:
+
+```sh
+quench deploy/example.ts --chain base --from 0xYourSafe
+```
+
+quench recognizes the Safe (it shows its owners and threshold) and simulates the plan as the Safe would run it. Nothing is signed in the browser. Instead:
+
+1. **Export for Safe** downloads the plan as one batch for the Safe app's *Transaction Builder* (raw calls, in order; deployments go through the CREATE2 deployer, so their addresses are the ones you reviewed).
+2. In the Safe app, load the file in the Transaction Builder, then have the owners sign and execute it.
+3. Run quench again (or click **Simulate again**). It finds the Safe's transaction and shows the plan as executed by the Safe. Click **Record** to write the deployments, with that transaction and the Safe as deployer.
+
+Run quench with the same sender each time: the export is noted in the plan's journal (`deployments/<chainId>/.runs/`) for that sender. To skip `--from`, name each chain's Safe in your `.env` (the project's, or quench's global one):
+
+```sh
+QUENCH_FROM_1=0xYourMainnetSafe
+QUENCH_FROM_8453=0xYourBaseSafe
+```
+
+`QUENCH_FROM_<chainId>` is the default sender for plans on that chain, Safe or not; `--from` overrides it. Both take an ENS name too (`--from treasury.example.eth`), resolved like names in arguments. CREATE deployments can't go through a Safe.
 
 [docs/script.md](docs/script.md) covers writing plans: every unit, contract handles, editor types, batches and resuming.
 
