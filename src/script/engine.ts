@@ -11,6 +11,7 @@ import {
 	decodeFunctionResult,
 	encodeDeployData,
 	encodeFunctionData,
+	formatEther,
 	getAddress,
 	isAddress,
 	numberToHex,
@@ -22,7 +23,7 @@ import { spawnAnvil } from "../anvil.ts";
 import { resolveChain } from "../chain.ts";
 import { codeHash } from "../codehash.ts";
 import type { Context, Method, Prepared } from "../deploy.ts";
-import { adopt, defaultSalt, describeRevert, finalize, prepare } from "../deploy.ts";
+import { adopt, defaultSalt, describeRevert, finalize, isInsufficientFunds, prepare } from "../deploy.ts";
 import { fromVar } from "../env.ts";
 import { QuenchError } from "../errors.ts";
 import type { StoredDeployment } from "../store.ts";
@@ -201,6 +202,8 @@ export type Plan = {
 	l1Fee?: string;
 	/** the most gas one transaction can use on the target chain: the block gas limit, or EIP-7825's 2^24 if lower */
 	txGasLimit?: string;
+	/** the sender has less than the plan needs (gas, unless it's a Safe, and value), in wei */
+	funds?: { balance: string; needed: string };
 	/** an earlier run of this plan by this sender didn't finish: its transactions are reused */
 	resumed?: { steps: number; startedAt: string };
 	/** the sender is a Safe: the plan is exported for it instead of signed here */
@@ -328,27 +331,43 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 
 		const plan = emptyPlan(target, scriptPath, units, sender, senderSource);
 		if (senderName) plan.senderName = senderName;
-		// a Safe pays no gas (whoever executes its batch does): simulate its transactions at no fee
 		const safe = await safeInfo(target.chain.client, sender);
 		if (safe) plan.safe = { ...safe, proposed: await safeProposal(target, plan.script, sender) };
 		// an unfinished live run of this plan: what it sent is replayed, not simulated again
 		const journal = Journal.open(target.store.dir, plan.script, id, sender);
 		if (journal.size) plan.resumed = { steps: journal.size, startedAt: journal.startedAt };
+		// A Safe pays no gas (whoever executes its batch does), and a sender without ether for gas is
+		// still worth simulating: their transactions run at no fee, and the review says what's missing
+		let gasless = !!safe;
+		const send = async (req: SignRequest) => {
+			if (gasless) await client.request({ method: "anvil_setNextBlockBaseFeePerGas", params: ["0x0"] } as never);
+			return (await client.request({
+				method: "eth_sendTransaction",
+				params: [{
+					from: sender,
+					...(req.tx.to ? { to: req.tx.to } : {}),
+					data: req.tx.data,
+					...(BigInt(req.tx.value) ? { value: numberToHex(BigInt(req.tx.value)) } : {}),
+					...(req.tx.gas ? { gas: numberToHex(BigInt(req.tx.gas)) } : {}),
+					...(gasless ? { gasPrice: "0x0" } : {}),
+				}],
+			} as never)) as Hex;
+		};
 		const submit = async (req: SignRequest, abi?: Abi) => {
 			try {
-				if (safe) await client.request({ method: "anvil_setNextBlockBaseFeePerGas", params: ["0x0"] } as never);
-				return (await client.request({
-					method: "eth_sendTransaction",
-					params: [{
-						from: sender,
-						...(req.tx.to ? { to: req.tx.to } : {}),
-						data: req.tx.data,
-						...(BigInt(req.tx.value) ? { value: numberToHex(BigInt(req.tx.value)) } : {}),
-						...(req.tx.gas ? { gas: numberToHex(BigInt(req.tx.gas)) } : {}),
-						...(safe ? { gasPrice: "0x0" } : {}),
-					}],
-				} as never)) as Hex;
+				try {
+					return await send(req);
+				} catch (err) {
+					if (gasless || !isInsufficientFunds(err)) throw err;
+					gasless = true;
+					return await send(req);
+				}
 			} catch (err) {
+				if (isInsufficientFunds(err)) {
+					const symbol = target.chain.chain.nativeCurrency.symbol;
+					const has = await client.getBalance({ address: sender });
+					throw new ScriptError(`the sender has ${formatEther(has)} ${symbol}, less than the ${formatEther(BigInt(req.tx.value))} ${symbol} this sends`);
+				}
 				throw new ScriptError(describeRevert(err, abi ? ({ abi } as Contract) : undefined));
 			}
 		};
@@ -372,6 +391,7 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 			});
 			if (fees.some(Boolean)) plan.l1Fee = l1.toString();
 			plan.cost = (gas * price + l1).toString();
+			await checkFunds(plan, real, steps);
 			plan.txGasLimit = (block.gasLimit < TX_GAS_CAP ? block.gasLimit : TX_GAS_CAP).toString();
 		} catch {}
 		return plan;
@@ -379,6 +399,16 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 		fork.stop();
 		rmSync(tmp, { recursive: true, force: true });
 	}
+}
+
+/** Whether the sender can pay for what's left to send (gas, unless a Safe's, and value); if not, `plan.funds`. */
+async function checkFunds(plan: Plan, client: Context["chain"]["client"], unsent: Step[]) {
+	if (plan.error) return;
+	const value = unsent.reduce((sum, s) => sum + BigInt(s.tx.value || 0), 0n);
+	const needed = value + (plan.safe ? 0n : BigInt(plan.cost ?? 0));
+	if (!needed) return;
+	const balance = await client.getBalance({ address: plan.sender });
+	if (balance < needed) plan.funds = { balance: balance.toString(), needed: needed.toString() };
 }
 
 /**

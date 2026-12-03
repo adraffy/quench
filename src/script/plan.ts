@@ -117,6 +117,7 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 			`  ${c.bold(`${txs} transaction${txs === 1 ? "" : "s"}`)}` +
 				(txs ? `  ·  gas ${fmtGas(plan.gas)}${plan.cost ? `  ·  ${c.green(fmtNative(BigInt(plan.cost), symbol))}` : ""}` : ""),
 		);
+		if (plan.funds) out.push(`  ${c.yellow(`⚠ the sender has ${fmtNative(BigInt(plan.funds.balance), symbol)}; this plan needs about ${fmtNative(BigInt(plan.funds.needed), symbol)}`)}`);
 	}
 	return out.join("\n");
 }

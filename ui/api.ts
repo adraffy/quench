@@ -271,6 +271,8 @@ export type Plan = {
 	/** rollups: the transactions' L1 data fees (wei) */
 	l1Fee?: string;
 	resumed?: { steps: number; startedAt: string };
+	/** the sender has less than the plan needs (gas, unless it's a Safe, and value), in wei */
+	funds?: { balance: string; needed: string };
 	/** the sender is a Safe: the plan is exported for it (Transaction Builder) instead of signed here */
 	safe?: {
 		version: string;

@@ -137,6 +137,20 @@ describe("units", () => {
 		await expect(run("ens3", "", { from: "nobody.eth", ens })).rejects.toThrow("--from: nobody.eth has no address");
 	}, 60_000);
 
+	test("sender without ether: simulated anyway, and the review says what's missing", async () => {
+		const broke = "0x000000000000000000000000000000000000dEaD" as Address;
+		const p = await run("broke1", `.deploy("c", "src/Counter.sol:Counter", [1], { as: "BrokeCounter" })`, { from: broke });
+		expect(p.error).toBeUndefined();
+		expect(p.units[0]!.status).toBe("deployed");
+		expect(p.funds).toEqual({ balance: "0", needed: p.cost! });
+		expect(formatPlan(p)).toContain("the sender has 0 Ξ; this plan needs about");
+		// value it doesn't have is an error, not something to simulate around
+		const v = await run("broke2", `.deploy("s", "Splitter", ({ wallet }) => [[{ account: wallet, shares: 1n }]], { value: 1n })`, { from: broke });
+		expect(v.error?.message).toBe("Splitter v1: the sender has 0 ETH, less than the 0.000000000000000001 ETH this sends");
+		// a funded sender has no warning
+		expect((await run("broke3", `.deploy("c", "src/Counter.sol:Counter", [2], { as: "BrokeCounter2" })`)).funds).toBeUndefined();
+	}, 60_000);
+
 	test("labels: the same contract twice with as:, and use()", async () => {
 		const plan = await run("labels", `
 			.deploy("usdc", "Token", ({ wallet }) => ["USD Coin", "USDC", 6, 1n, wallet], { as: "USDC" })

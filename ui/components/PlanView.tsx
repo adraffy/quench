@@ -610,6 +610,16 @@ export function PlanView() {
 								</span>
 							</p>
 						)}
+						{!live && plan.funds && (
+							<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+								<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+								<span>
+									The sender has <span className="text-mint">{fmtNative(plan.funds.balance, session.chain.nativeCurrency.symbol)}</span>; this plan needs about{" "}
+									<span className="text-mint">{fmtNative(plan.funds.needed, session.chain.nativeCurrency.symbol)}</span>
+									{plan.safe ? " (the value it sends)" : ""}.
+								</span>
+							</p>
+						)}
 						{!live && plan.resumed && !plan.error && !plan.safe?.proposed?.executed && (
 								<p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
 									A run started {new Date(plan.resumed.startedAt).toLocaleString()} didn't finish. The {plan.resumed.steps} transaction{plan.resumed.steps === 1 ? " it" : "s it"} sent {plan.resumed.steps === 1 ? "isn't" : "aren't"} sent again.

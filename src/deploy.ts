@@ -5,10 +5,12 @@ import {
 	decodeErrorResult,
 	encodeAbiParameters,
 	encodeDeployData,
+	formatEther,
 	getAddress,
 	getContractAddress,
 	isHex,
 	keccak256,
+	RpcError,
 } from "viem";
 import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
@@ -131,8 +133,20 @@ export function describeRevert(err: unknown, contract?: Contract): string {
 			return `reverted with data ${data.slice(0, 74)}${data.length > 74 ? "…" : ""}`;
 		}
 	}
-	const msg = err instanceof BaseError ? err.shortMessage : (err as Error)?.message;
-	return `reverted: ${msg ?? String(err)}`;
+	if (isInsufficientFunds(err)) return "the sender doesn't have enough ether for this transaction";
+	return `reverted: ${rpcMessage(err)}`;
+}
+
+/** What the node said: viem shortens some RPC errors to a generic message (-32003 is "Transaction creation failed."). */
+function rpcMessage(err: unknown): string {
+	if (!(err instanceof BaseError)) return (err as Error)?.message ?? String(err);
+	const rpc = err.walk((e) => e instanceof RpcError) as RpcError | null;
+	return rpc?.details || err.shortMessage;
+}
+
+/** The node refused the transaction because the sender can't pay for gas and value. */
+export function isInsufficientFunds(err: unknown): boolean {
+	return /insufficient funds/i.test(err instanceof BaseError ? `${rpcMessage(err)} ${err.details}` : String((err as Error)?.message));
 }
 
 function isEoaCode(code: Hex | undefined) {
@@ -254,6 +268,12 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 			if (returned !== predicted) errors.push({ message: `simulation: ${await whyCreate2Failed()}` });
 		}
 	} catch (err) {
+		if (isInsufficientFunds(err)) {
+			const symbol = ctx.chain.chain.nativeCurrency.symbol;
+			const has = from ? await client.getBalance({ address: from }).catch(() => undefined) : undefined;
+			errors.push({ message: `the sender has ${has === undefined ? "less" : `${formatEther(has)} ${symbol}, less`} than the ${formatEther(value)} ${symbol} this sends` });
+			return done({ label, version, method, salt, predictedAddress: predicted, tx });
+		}
 		const reason = method === "create2" && !revertData(err) ? await whyCreate2Failed() : describeRevert(err, contract);
 		errors.push({ message: `simulation: ${reason}` });
 	}
