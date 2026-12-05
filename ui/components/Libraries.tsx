@@ -2,7 +2,7 @@
 // forge script deploy it, a recorded deployment, or any address), and a button to deploy it first.
 
 import { AlertTriangle, CheckCircle2, Library, Loader2, Rocket } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { Address } from "viem";
 import type { ContractInfo, LibrarySlot, PendingDeploy, PrepareResult, Verifier } from "../api.ts";
 import { api, ApiError } from "../api.ts";
@@ -10,7 +10,7 @@ import { useApp } from "../context.ts";
 import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, useWallet } from "../wallet.ts";
 import { Hex, Hint, Ver } from "./common.tsx";
-import { Section } from "./Section.tsx";
+import { Section, SectionDivider } from "./Section.tsx";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
 
@@ -48,12 +48,12 @@ export function LibrariesSection({ contract, picks, onChange, used, errors, veri
 	if (!contract.links?.length) return null;
 	return (
 		<Section title="Libraries" icon={<Library />}>
-			<div className="grid gap-5">
-				<p className="text-xs text-muted-foreground">
-					{contract.name} calls {contract.links.length === 1 ? "a library" : "libraries"} deployed on {contract.links.length === 1 ? "its" : "their"} own; their addresses are linked into its code.
-				</p>
-				{(slots ?? []).map((s) => (
-					<Slot key={s.fqn} slot={s} pick={picks[s.fqn] ?? { pick: "" }} onChange={(p) => onChange(s.fqn, p)} used={used?.[s.fqn]} error={errors.get(`libraries.${s.fqn}`)} verifyAfter={verifyAfter} />
+			<div className="grid gap-4">
+				{(slots ?? []).map((s, i) => (
+					<Fragment key={s.fqn}>
+						{i > 0 && <SectionDivider />}
+						<Slot n={slots!.length > 1 ? i + 1 : undefined} slot={s} pick={picks[s.fqn] ?? { pick: "" }} onChange={(p) => onChange(s.fqn, p)} used={used?.[s.fqn]} error={errors.get(`libraries.${s.fqn}`)} verifyAfter={verifyAfter} />
+					</Fragment>
 				))}
 				{!slots && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Looking for deployments…</p>}
 			</div>
@@ -61,7 +61,9 @@ export function LibrariesSection({ contract, picks, onChange, used, errors, veri
 	);
 }
 
-function Slot({ slot, pick, onChange, used, error, verifyAfter }: {
+function Slot({ n, slot, pick, onChange, used, error, verifyAfter }: {
+	/** its number, when there are several */
+	n?: number;
 	slot: LibrarySlot;
 	pick: LibraryPick;
 	onChange(p: LibraryPick): void;
@@ -74,6 +76,7 @@ function Slot({ slot, pick, onChange, used, error, verifyAfter }: {
 	return (
 		<div className="grid min-w-0 gap-2">
 			<div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+				{n !== undefined && <span className="font-mono text-sm text-muted-foreground">{n}.</span>}
 				<span className="font-medium">{slot.name}</span>
 				<span className="truncate font-mono text-xs text-muted-foreground" title={slot.fqn}>{slot.fqn.slice(0, slot.fqn.lastIndexOf(":"))}</span>
 			</div>
