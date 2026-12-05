@@ -32,7 +32,16 @@ export type Implementation = {
 	/** the proxy that would be deployed: the project's ERC1967Proxy, or quench's bundled one */
 	proxy: { contract: string; bundled: boolean };
 	/** the label's latest record, when it's a proxy that can be upgraded (`implementation` is what it points at on chain) */
-	existing: { label: string; version: number; address: Address; implementation: Address; implementationLabel?: string; implementationVersion?: number } | null;
+	existing: {
+		label: string;
+		version: number;
+		address: Address;
+		implementation: Address;
+		implementationLabel?: string;
+		implementationVersion?: number;
+		/** this contract's storage layout against the proxy's: what it would read wrong */
+		layout: { error?: string; warnings: string[] };
+	} | null;
 };
 
 /** The implementation behind `label` (`<label>Impl`), reloaded when deployments change. */

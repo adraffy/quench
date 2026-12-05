@@ -65,6 +65,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const [previewing, setPreviewing] = useState(false);
 	const [phase, setPhase] = useState<Phase>({ kind: "idle" });
 	const [showAll, setShowAll] = useState(false);
+	// upgrade although the storage layout check fails: chosen for this upgrade only, never saved with the draft
+	const [skipLayout, setSkipLayout] = useState(false);
 	const [verifyAfter, setVerifyAfter] = useState<Verifier[]>(() => storage.get<Verifier[]>("verifyAfter") ?? []);
 	const seq = useRef(0);
 
@@ -73,6 +75,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 		setPreview(undefined);
 		setPhase({ kind: "idle" });
 		setShowAll(false);
+		setSkipLayout(false);
 	}, [draftKey]);
 
 	// progress of a sent deployment comes from the server's pending list
@@ -122,6 +125,10 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const initArgs = given?.length === initParams.length ? given : defaultValues(initParams);
 	/** deploying the proxy (or upgrading) now, its implementation on chain, as opposed to the implementation */
 	const proxyStep = proxyOn && !!impl?.record;
+	/** upgrading, the implementation on chain: the upgrade is what's sent */
+	const upgradeStep = !!target && !!impl?.record;
+	/** upgrading, before the implementation is deployed: what it would read wrong in the proxy's storage */
+	const layoutError = target && !impl?.record ? target.layout.error : undefined;
 	/** upgrading, and the proxy already points at this code */
 	const upToDate = !!target && !!impl?.record && impl.record.address.toLowerCase() === target.implementation.toLowerCase();
 	const setProxy = (patch: Partial<ProxyDraft>) => setDraft({ proxy: { on: proxyOn, args: draft.proxy?.args ?? [], ...draft.proxy, ...patch } });
@@ -140,7 +147,14 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			return {
 				...common,
 				args: [],
-				upgrade: { label: target.label, version: target.version, implementation: impl.record.address, call: initFn ? toFunctionSignature(initFn) : undefined, args: cleanValues(initParams, initArgs) },
+				upgrade: {
+					label: target.label,
+					version: target.version,
+					implementation: impl.record.address,
+					call: initFn ? toFunctionSignature(initFn) : undefined,
+					args: cleanValues(initParams, initArgs),
+					...(skipLayout ? { unsafeSkipStorageCheck: true } : {}),
+				},
 			};
 		}
 		if (proxyOn && impl?.record) {
@@ -199,7 +213,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			setPreviewing(false);
 		}, 300);
 		return () => clearTimeout(t);
-	}, [JSON.stringify(draft), w.account, contract.id, app.refreshKey, localErrors.length, proxyOn && impl ? `${impl.record?.address}:${impl.existing?.implementation}` : "", upToDate, JSON.stringify(writes?.fns.length)]);
+	}, [JSON.stringify(draft), w.account, contract.id, app.refreshKey, localErrors.length, proxyOn && impl ? `${impl.record?.address}:${impl.existing?.implementation}` : "", upToDate, skipLayout, JSON.stringify(writes?.fns.length)]);
 
 	const serverErrors = useMemo(() => new Map((preview?.errors ?? []).filter((e) => e.path).map((e) => [e.path!, e.message])), [preview]);
 
@@ -226,6 +240,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			const { pending } = await api<{ pending: PendingDeploy }>("/api/submitted", { prepareId: p.prepareId, txHash: hash, background: true, verify });
 			app.trackPending(pending);
 			setDraft({ version: "" });
+			// the choice was for this upgrade; the implementation's deploy is its first step
+			if (p.upgrade) setSkipLayout(false);
 		} catch (err) {
 			setPhase(isUserRejection(err) ? { kind: "idle" } : { kind: "error", message: err instanceof ApiError ? err.message : (err as Error).message.split("\n")[0]! });
 		}
@@ -417,6 +433,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				<div className="grid gap-3">
 					<NoWalletAlert />
 					{proxyOn && impl && phase.kind !== "done" && <ProxyStep impl={impl} label={baseLabel} upgrading={!!target} />}
+					{layoutError && phase.kind !== "done" && (
+						<div className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive [overflow-wrap:anywhere]"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {layoutError}</div>
+					)}
 					<PreviewBody
 						contract={contract}
 						preview={preview}
@@ -427,6 +446,15 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						phase={phase}
 						price={price}
 					/>
+					{target && phase.kind !== "done" && (skipLayout || !!layoutError || preview?.errors.some((e) => e.path === "layout")) && (
+						<label className="flex items-start gap-2 rounded-md border border-destructive/40 px-3 py-2 text-sm">
+							<Checkbox className="mt-0.5" checked={skipLayout} onCheckedChange={(c) => setSkipLayout(c === true)} />
+							<span>
+								Upgrade anyway
+								<span className="block text-xs text-muted-foreground">Only if the new code is meant to read this storage differently, e.g. the call on upgrade migrates it.</span>
+							</span>
+						</label>
+					)}
 					<SectionDivider />
 					{/* Download and the action button: the same 16px from the divider and from each other */}
 					<div className="mt-1 grid gap-4">
@@ -435,9 +463,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						)}
 						<Action
 							phase={phase}
-							ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account}
-							label={preview?.label ? `${preview.label} v${preview.version}${proxyOn && !preview.upgrade ? (preview.proxy ? " behind a proxy" : " (implementation)") : ""}` : undefined}
-							verb={preview?.upgrade ? "Upgrade" : "Deploy"}
+							ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account && !(layoutError && !skipLayout)}
+							label={preview?.label ? `${preview.label} v${preview.version}${proxyOn && !upgradeStep ? (preview.proxy ? " behind a proxy" : " (implementation)") : ""}` : undefined}
+							verb={upgradeStep ? "Upgrade" : "Deploy"}
 							onDeploy={deploy}
 							onChain={!!preview?.onChain && !previewing}
 							onRecord={record}

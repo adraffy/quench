@@ -11,6 +11,7 @@ import { encodeFunctionData, getAddress, toFunctionSignature } from "viem";
 import type { Contract } from "./artifacts.ts";
 import { contractFromArtifact } from "./artifacts.ts";
 import { QuenchError } from "./errors.ts";
+import type { SolcLayout } from "./storage.ts";
 
 /** The bundled proxy's Foundry project (its source, settings and committed artifact). */
 export const BUNDLED_PROXY_DIR = join(import.meta.dir, "..", "vendor", "erc1967");
@@ -28,6 +29,8 @@ export type ProxyInfo = {
 	implementationVersion?: number;
 	/** the call the proxy made on deploying (its signature) */
 	initializer?: string;
+	/** the storage layout the proxy's storage follows (the implementation's), to check an upgrade against */
+	layout?: SolcLayout;
 };
 
 let bundled: Contract | undefined;

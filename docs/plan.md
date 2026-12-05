@@ -122,6 +122,7 @@ deployments/
   "chainId": 1, "block": 21000000, "txIndex": 42, "timestamp": "2026-11-28T11:02:51Z",
   "deployer": "0x…", "method": "create2", "salt": "0x…",
   "proxy": { "kind": "erc1967", "implementation": "0x…", "implementationLabel": "BoxImpl", "implementationVersion": 1, "initializer": "initialize(address,uint256)" },   // optional: an ERC-1967 proxy (its abi is the implementation's)
+  // in "proxy": "layout": { "storage": [...], "types": {...} }, solc's storage layout, to check upgrades against
   "upgrades": [{ "from": "0x…", "to": "0x…", "implementationLabel": "BoxImpl", "implementationVersion": 2, "call": "migrate(uint256)", "transactionHash": "0x…", "block": 21000100, "timestamp": "…" }],   // optional: a proxy's upgrades; abi and proxy follow the latest
   "value": "1000000000000000000",   // optional: wei sent to a payable constructor (absent when none)
   "adopted": true,       // optional: recorded from code already at its CREATE2 address
@@ -219,7 +220,6 @@ Fixes and gaps:
 
 Features:
 - **Transparent proxies** (OpenZeppelin v5's, with their ProxyAdmin): deploying and upgrading them, next to the UUPS proxies quench already handles.
-- **A storage layout check before upgrading**: compare the new implementation's layout with the current one's (both from `forge inspect`) and warn about slots that moved or changed type.
 - **Live values in the Storage tab** for a deployed record: each slot's value read from the chain.
 - **Propose to the Safe directly** (Safe Transaction Service) instead of downloading a Transaction Builder file; needs an owner's signature in the browser.
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.

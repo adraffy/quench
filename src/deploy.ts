@@ -33,6 +33,8 @@ import { LIBRARY_SALT, libraryContract, librarySlots, linkContract } from "./lin
 import { codeMatches } from "./check.ts";
 import { factoryOwnership } from "./owner.ts";
 import type { ProxyInfo } from "./proxy.ts";
+import { layoutOf } from "./layout.ts";
+import type { SolcLayout } from "./storage.ts";
 import type { UpgradeInfo } from "./proxyupgrade.ts";
 import { finalizeUpgrade } from "./proxyupgrade.ts";
 import { initData, initializerOf, proxyContract } from "./proxy.ts";
@@ -61,7 +63,16 @@ export type PrepareInput = {
 	 * upgrade the proxy recorded as `label` (latest, or `version`) to `implementation`, an already
 	 * deployed `contract`, then call `call` (a name or signature) with `args`; see prepareUpgrade
 	 */
-	upgrade?: { label: string; version?: number; implementation: string; call?: string; args?: unknown[]; data?: Hex };
+	upgrade?: {
+		label: string;
+		version?: number;
+		implementation: string;
+		call?: string;
+		args?: unknown[];
+		data?: Hex;
+		/** upgrade even though the new implementation's storage layout doesn't match the proxy's */
+		unsafeSkipStorageCheck?: boolean;
+	};
 	from: Address;
 };
 
@@ -82,6 +93,8 @@ export type Prepared = {
 	abi?: Abi;
 	/** an upgrade of the recorded proxy `label` v`version` (at `predicted`), not a deployment */
 	upgrade?: UpgradeInfo;
+	/** an upgrade: the new implementation's storage layout, for the proxy's record */
+	layout?: SolcLayout;
 	from: Address;
 	tx: { to: Address | null; data: Hex; value: bigint };
 	predicted: Address;
@@ -357,7 +370,9 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	const contract = behind ? behind.proxy : errors.length ? found : linkContract(found, libraries);
 	// errors and owner() are the implementation's, reached through the proxy
 	const through: Contract = behind ? { ...contract, abi: [...contract.abi, ...found.abi] } : contract;
-	const proxied = behind ? { proxy: behind.info, abi: found.abi } : {};
+	// the record keeps the implementation's storage layout, to check upgrades against
+	const layout = behind ? (await layoutOf(ctx, found)).layout : undefined;
+	const proxied = behind ? { proxy: { ...behind.info, ...(layout ? { layout } : {}) }, abi: found.abi } : {};
 	const shown = behind ? { ...behind.info, contract: behind.proxy.id } : undefined;
 
 	let from: Address | undefined;

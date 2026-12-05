@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../src/app.ts";
 import { createContext } from "../src/app.ts";
-import { parseLayout, storageLayout } from "../src/storage.ts";
+import { cleanLayout, parseLayout, storageLayout } from "../src/storage.ts";
 import { EXAMPLE, startAnvil, tempProject } from "./helpers.ts";
 
 let anvil: Awaited<ReturnType<typeof startAnvil>>;
@@ -28,9 +28,10 @@ afterAll(() => {
 test("solc's layout: each variable with its type's name and size", () => {
 	expect(parseLayout({
 		storage: [{ label: "owner", slot: "0", offset: 0, type: "t_address", contract: "src/A.sol:A" }],
-		types: { t_address: { label: "address", numberOfBytes: "20" } },
+		types: { t_address: { label: "address", numberOfBytes: "20", encoding: "inplace" } },
 	})).toEqual([{ name: "owner", slot: "0", offset: 0, type: "address", bytes: 20, contract: "src/A.sol:A" }]);
-	expect(parseLayout({ storage: [], types: null })).toEqual([]);
+	// solc gives null types when there are no variables
+	expect(parseLayout(cleanLayout({ storage: [], types: null }))).toEqual([]);
 });
 
 test("from forge inspect: packed variables share a slot", async () => {

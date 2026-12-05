@@ -15,7 +15,7 @@ import { ensNamer, ensResolver } from "./ens.ts";
 import { librarySlots, sameCode } from "./link.ts";
 import { storageLayout } from "./storage.ts";
 import { bundledProxy, bundledProxyCopy, implementationOf, proxyContract } from "./proxy.ts";
-import { prepareUpgrade } from "./proxyupgrade.ts";
+import { checkLayout, prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
 import { allowedPath, fileManager, isLocalClient, reveal } from "./reveal.ts";
 import type { ExportFormat } from "./export.ts";
@@ -124,7 +124,8 @@ function summarize(r: StoredDeployment) {
 		deployer: r.deployer,
 		method: r.method,
 		libraries: r.libraries,
-		proxy: r.proxy,
+		// the layout is for checking upgrades, not for the page
+		proxy: r.proxy && (({ layout: _, ...p }) => p)(r.proxy),
 		upgrades: r.upgrades,
 		/** a library's code starts with its call protection (legacy pipeline); the page also asks the build */
 		library: /^0x730{40}3014/i.test(r.deployedBytecode ?? "") || undefined,
@@ -608,10 +609,21 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const proxy = proxyContract(ctx.contracts);
 			// `proxy`: the proxy's label; its latest record, when that's a proxy quench can upgrade here
 			const p = params.get("proxy") ? ctx.store.latest(params.get("proxy")!) : undefined;
-			const existing =
-				p?.proxy && (!p.readonly || ctx.store.ephemeral)
-					? { label: p.label, version: p.version, address: p.address, implementation: (await implementationOf(ctx.chain.client, p.address).catch(() => undefined)) ?? p.proxy.implementation, implementationLabel: p.proxy.implementationLabel, implementationVersion: p.proxy.implementationVersion }
-					: null;
+			let existing = null;
+			if (p?.proxy && (!p.readonly || ctx.store.ephemeral)) {
+				const implementation = (await implementationOf(ctx.chain.client, p.address).catch(() => undefined)) ?? p.proxy.implementation;
+				// checked now, so a mismatch shows before the implementation is deployed
+				const layout = await checkLayout(ctx, p, implementation, c);
+				existing = {
+					label: p.label,
+					version: p.version,
+					address: p.address,
+					implementation,
+					implementationLabel: p.proxy.implementationLabel,
+					implementationVersion: p.proxy.implementationVersion,
+					layout: { error: layout.error, warnings: layout.warnings },
+				};
+			}
 			return json({ label, record: found ?? null, proxy: { contract: proxy.fqn, bundled: !!proxy.bundled }, existing });
 		}
 		if (method === "GET" && path === "/api/libraries") {

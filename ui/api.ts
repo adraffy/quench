@@ -230,7 +230,7 @@ export type PrepareInput = {
 	/** deploy behind an ERC-1967 proxy: `contract` is the implementation, at `implementation` */
 	proxy?: { implementation: string; initializer?: string; args?: unknown[] };
 	/** upgrade the proxy recorded as `label` (latest, or `version`) to `implementation`, an already deployed `contract`, calling `call` with `args` */
-	upgrade?: { label: string; version?: number; implementation: string; call?: string; args?: unknown[] };
+	upgrade?: { label: string; version?: number; implementation: string; call?: string; args?: unknown[]; unsafeSkipStorageCheck?: boolean };
 	from: Address;
 };
 

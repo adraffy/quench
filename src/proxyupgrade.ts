@@ -10,7 +10,9 @@ import type { Context, Prepared, PrepareInput, PrepareResult } from "./deploy.ts
 import { describeRevert, estimateCosts, isInsufficientFunds } from "./deploy.ts";
 import { ensResolver, resolveNames } from "./ens.ts";
 import { QuenchError } from "./errors.ts";
+import { compareLayouts, currentLayout, layoutOf } from "./layout.ts";
 import { implementationOf, initData, initializerOf } from "./proxy.ts";
+import type { SolcLayout } from "./storage.ts";
 import type { StoredDeployment } from "./store.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
 
@@ -108,6 +110,12 @@ export async function prepareUpgrade(ctx: Context, input: PrepareInput): Promise
 	const upgradeFn = upgradeFunction(record.abi, data !== "0x");
 	if (!upgradeFn) errors.push({ message: `${record.label} v${record.version} has no upgradeToAndCall(address,bytes)${data === "0x" ? " or upgradeTo(address)" : ""}: is its implementation UUPS?` });
 
+	// the new implementation must read the proxy's storage the way the old one wrote it
+	const layout = await checkLayout(ctx, record, current, impl);
+	warnings.push(...layout.warnings);
+	if (layout.error && u.unsafeSkipStorageCheck) warnings.push(`Storage layout check skipped: ${layout.error}`);
+	else if (layout.error) errors.push({ path: "layout", message: layout.error });
+
 	let value = 0n;
 	if (input.value !== undefined && input.value !== "") {
 		try {
@@ -155,9 +163,28 @@ export async function prepareUpgrade(ctx: Context, input: PrepareInput): Promise
 		tx,
 		predicted: record.address,
 		upgrade: info,
+		...(layout.next ? { layout: layout.next } : {}),
 		createdAt: Date.now(),
 	};
 	return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, ...base } };
+}
+
+/**
+ * Would `impl` read the storage of `proxy` (pointing at `current`) the way it was written? `error`
+ * says what it would read wrong; `next` is `impl`'s layout, for the record once upgraded.
+ */
+export async function checkLayout(ctx: Context, proxy: StoredDeployment, current: Address, impl: Contract): Promise<{ error?: string; warnings: string[]; next?: SolcLayout }> {
+	const warnings: string[] = [];
+	const next = await layoutOf(ctx, impl);
+	if (!next.layout) return { warnings: [`The storage layout wasn't checked: ${next.why}`] };
+	if (next.edited) warnings.push(`${impl.name}'s sources were edited since the build: its storage layout (from forge inspect) may not be the built code's`);
+	const now = await currentLayout(ctx, proxy, current);
+	if (!now.layout) return { warnings: [`The storage layout wasn't checked: ${now.why}`, ...warnings], next: next.layout };
+	const check = compareLayouts(now.layout, next.layout);
+	warnings.unshift(...check.warnings.map((w) => `Storage layout: ${w}`));
+	if (!check.errors.length) return { warnings, next: next.layout };
+	const list = check.errors.length > 4 ? [...check.errors.slice(0, 4), `${check.errors.length - 4} more`] : check.errors;
+	return { error: `${impl.name} would read ${proxy.label}'s storage wrong: ${list.join("; ")}`, warnings, next: next.layout };
 }
 
 /** Wait for an upgrade's transaction, check the proxy points at the new implementation, and update its record. */
@@ -177,13 +204,16 @@ export async function finalizeUpgrade(ctx: Context, p: Prepared, hash: Hex, { ti
 	if (!r?.proxy) throw new QuenchError(`no proxy recorded as ${p.label} v${p.version}`);
 	const block = await client.getBlock({ blockNumber: receipt.blockNumber });
 	const upgrade: UpgradeRecord = { ...u, transactionHash: hash, block: Number(receipt.blockNumber), timestamp: new Date(Number(block.timestamp) * 1000).toISOString() };
+	// the old implementation's layout no longer applies; the new one's, when known
+	const { layout: _, ...was } = r.proxy;
 	ctx.store.update(p.label, p.version, {
 		abi: p.contract.abi,
 		proxy: {
-			...r.proxy,
+			...was,
 			implementation: u.to,
 			implementationLabel: u.implementationLabel,
 			implementationVersion: u.implementationVersion,
+			...(p.layout ? { layout: p.layout } : {}),
 		},
 		upgrades: [...(r.upgrades ?? []), upgrade],
 	});
