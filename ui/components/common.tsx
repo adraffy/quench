@@ -124,3 +124,16 @@ export function ContractIcon({ library, className }: { library?: boolean; classN
 		? <BookMarked className={cn("shrink-0 text-library", className)} aria-label="library" />
 		: <FileCode2 className={cn("shrink-0 text-contract", className)} />;
 }
+
+/**
+ * A NatSpec comment: in the comment color, keeping its line breaks, with `backticked` code in
+ * monospace (how NatSpec usually marks code).
+ */
+export function Natspec({ text, className }: { text: string; className?: string }) {
+	const parts = text.split(/(`[^`\n]+`)/);
+	return (
+		<span className={cn("whitespace-pre-line text-comment", className)}>
+			{parts.map((p, i) => (p.length > 2 && p.startsWith("`") && p.endsWith("`") ? <code key={i} className="font-mono text-[0.92em]">{p.slice(1, -1)}</code> : p))}
+		</span>
+	);
+}

@@ -24,6 +24,24 @@ export type SourceFile = {
 
 type Doc = { notice?: string; details?: string; params?: Record<string, string>; returns?: Record<string, string> };
 
+/** What the picker shows of a contract's NatSpec: its own, and its constructor's (with @param by name). */
+export type Natspec = { title?: string; notice?: string; details?: string; ctor?: Doc };
+
+/** `c`'s NatSpec for the picker, or undefined when it has none. */
+export function natspecOf(c: Contract): Natspec | undefined {
+	const d = contractDocs(c);
+	// own key only: a plain object's "constructor" is Object's
+	const ctor = Object.hasOwn(d.methods, "constructor") ? d.methods["constructor"] : undefined;
+	const out: Natspec = {};
+	if (d.title) out.title = d.title;
+	if (d.notice) out.notice = d.notice;
+	if (d.details) out.details = d.details;
+	if (ctor && (ctor.notice || ctor.details || Object.keys(ctor.params ?? {}).length)) {
+		out.ctor = { ...(ctor.notice ? { notice: ctor.notice } : {}), ...(ctor.details ? { details: ctor.details } : {}), ...(ctor.params ? { params: ctor.params } : {}) };
+	}
+	return Object.keys(out).length ? out : undefined;
+}
+
 export type ContractDocs = {
 	title?: string;
 	notice?: string;

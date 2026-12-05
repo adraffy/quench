@@ -23,7 +23,7 @@ import { OutWatch } from "./outwatch.ts";
 import { priced, usdPrice } from "./price.ts";
 import { buildUiCss } from "./ui-css.ts";
 import { about } from "./about.ts";
-import { contractDocs, contractSources, readSource } from "./sources.ts";
+import { contractDocs, contractSources, natspecOf, readSource } from "./sources.ts";
 import { loadPending, removePending, savePending } from "./pending.ts";
 import type { BatchCall, Plan, SignRequest } from "./script/engine.ts";
 import { batchCalls, execute, journalBatch, liveShell, proposeToSafe, safeTransactions, ScriptError, simulate } from "./script/engine.ts";
@@ -148,6 +148,8 @@ function contractInfo(c: Contract, deployments: number) {
 		links: c.links,
 		/** bytes of code on chain (linking and immutables don't change it) */
 		codeSize: byteLength(c.deployedBytecode),
+		/** NatSpec: the contract's @title/@notice/@dev, and its constructor's (with @param) */
+		natspec: natspecOf(c),
 		ctor: c.ctor ?? null,
 		compiler: c.compiler.version,
 		optimizer: c.compiler.optimizer,

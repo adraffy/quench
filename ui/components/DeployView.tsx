@@ -14,7 +14,7 @@ import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
-import { ContractIcon, CopyButton, Hex, Hint, Row, ShowFile, Ver } from "./common.tsx";
+import { ContractIcon, CopyButton, Hex, Hint, Natspec, Row, ShowFile, Ver } from "./common.tsx";
 import { ContractButtons } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
@@ -224,6 +224,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							</>
 						)}
 					</div>
+					<Docs doc={contract.natspec} title={contract.natspec?.title} className="mt-1.5" />
 				</div>
 
 				<LibrariesSection
@@ -237,8 +238,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 
 				<Section title="Constructor" icon={<Hammer />}>
 					<div className="grid gap-5">
+						<Docs doc={contract.natspec?.ctor} />
 						{params.length ? (
-							<AbiForm params={params} values={draft.args} onChange={(args) => setDraft({ args })} ctx={formCtx} />
+							<AbiForm params={params} values={draft.args} onChange={(args) => setDraft({ args })} ctx={formCtx} docs={contract.natspec?.ctor?.params} />
 						) : (
 							<p className="text-sm text-muted-foreground">No constructor arguments.</p>
 						)}
@@ -486,6 +488,22 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			))}
 			{simulatedWithoutWallet && p.ok && !noWallet && <p className="text-xs text-muted-foreground">Simulated without a wallet; connect one to deploy.</p>}
 			{previewing && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" /> Updating…</p>}
+		</div>
+	);
+}
+
+/** A NatSpec @notice (and @title) in the comment color, then @dev a size smaller; nothing when there's neither. */
+function Docs({ doc, title, className }: { doc?: { notice?: string; details?: string }; title?: string; className?: string }) {
+	if (!title && !doc?.notice && !doc?.details) return null;
+	return (
+		<div className={cn("grid gap-1", className)}>
+			{(title || doc?.notice) && (
+				<p className="text-sm">
+					{title && <span className="font-medium text-comment">{title}{doc?.notice ? ". " : ""}</span>}
+					{doc?.notice && <Natspec text={doc.notice} />}
+				</p>
+			)}
+			{doc?.details && <p className="text-xs"><Natspec text={doc.details} /></p>}
 		</div>
 	);
 }

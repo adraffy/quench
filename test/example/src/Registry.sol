@@ -17,6 +17,10 @@ contract Registry {
 
     event Registered(bytes32 indexed node, string label, address owner);
 
+    /// @param owner_ Who manages the registry.
+    /// @param root_ The node names are registered under, e.g. namehash("example.eth").
+    /// @param mode_ 0 = Open, 1 = Allowlist, 2 = Closed.
+    /// @param reserved Labels registered to the owner at once.
     constructor(address owner_, bytes32 root_, Mode mode_, string[] memory reserved) {
         owner = owner_;
         root = root_;
