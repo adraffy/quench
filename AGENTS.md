@@ -33,6 +33,7 @@ src/
   store.ts            deployments/<chainId>/<label>/v<N>.json; dot-folders are ignored
   deploy.ts           prepare (encode, predict, simulate, gas) and finalize (receipt → record)
   codehash.ts         creation code hash without the CBOR metadata (what "same code" means)
+  codesize.ts         code and init code size limits (EIP-170, EIP-3860); shared with the page
   link.ts             Solidity libraries: placeholders, linking, salt-0 addresses, the picker's library choices
   anvil.ts            spawn anvil (--anvil, plan simulations)
   server.ts           Bun.serve: static UI, /api/*, token + Host checks, pending deploys, runs

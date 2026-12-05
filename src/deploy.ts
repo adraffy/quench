@@ -17,6 +17,8 @@ import { findContracts } from "./artifacts.ts";
 import type { ChainContext } from "./chain.ts";
 import { CREATE2_FACTORY } from "./chain.ts";
 import { codeHash } from "./codehash.ts";
+import type { CodeSize } from "./codesize.ts";
+import { byteLength, sizeProblems } from "./codesize.ts";
 import { QuenchError } from "./errors.ts";
 import type { Project } from "./project.ts";
 import type { DeploymentRecord, StoredDeployment } from "./store.ts";
@@ -86,6 +88,8 @@ export type PrepareResult = {
 	warnings: string[];
 	/** CREATE2: what the constructor would hand to the factory (also in `warnings`) */
 	ownership?: string[];
+	/** bytes of code the contract would have on chain, and of init code the deployment runs */
+	size?: CodeSize;
 	/** CREATE2: this exact deployment is already at the address with no record; `adopt` records it */
 	onChain?: boolean;
 	errors: { path?: string; message: string }[];
@@ -335,6 +339,12 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		errors.push({ message: `simulation: ${reason}` });
 	}
 
+	// too big fails as "constructor failed"; say why first. Some chains allow more: the simulation decides.
+	const size: CodeSize = { code: byteLength(contract.deployedBytecode), initcode: byteLength(initcode) };
+	const tooBig = sizeProblems(size);
+	if (tooBig.length && errors.length) errors.unshift(...tooBig.map((message) => ({ message })));
+	else warnings.push(...tooBig.map((m) => `${m}, but ${ctx.chain.chain.name} accepted it in the simulation`));
+
 	let gas: bigint | undefined;
 	let fees: PrepareResult["fees"];
 	let cost: PrepareResult["cost"];
@@ -380,7 +390,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		}
 	}
 
-	const base = { label, version, method, salt, libraries: libs, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost, ownership };
+	const base = { size, label, version, method, salt, libraries: libs, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost, ownership };
 	if (errors.length) return done(base);
 
 	const prepared: Prepared = {

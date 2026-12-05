@@ -14,6 +14,7 @@ import { globalConfigDir, globalEnvFile, readSettings, setGlobalEnv, writeSettin
 import { ensNamer, ensResolver } from "./ens.ts";
 import { librarySlots } from "./link.ts";
 import { storageLayout } from "./storage.ts";
+import { byteLength } from "./codesize.ts";
 import { allowedPath, fileManager, isLocalClient, reveal } from "./reveal.ts";
 import type { ExportFormat } from "./export.ts";
 import { exportFilename, FORMATS, renderExport } from "./export.ts";
@@ -145,6 +146,8 @@ function contractInfo(c: Contract, deployments: number) {
 		deployable: c.deployable,
 		library: c.library,
 		links: c.links,
+		/** bytes of code on chain (linking and immutables don't change it) */
+		codeSize: byteLength(c.deployedBytecode),
 		ctor: c.ctor ?? null,
 		compiler: c.compiler.version,
 		optimizer: c.compiler.optimizer,

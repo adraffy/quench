@@ -8,6 +8,7 @@ import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
 import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
+import { byteLength, CODE_LIMIT, INITCODE_LIMIT, NEAR_LIMIT } from "../../src/codesize.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
@@ -214,6 +215,14 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						{" · "}{contract.optimizer.enabled ? `optimizer ${contract.optimizer.runs.toLocaleString("en-US")} runs` : "optimizer off"}
 						{contract.viaIR && " · via-IR"}
 						{contract.evmVersion && ` · ${contract.evmVersion}`}
+						{contract.codeSize > 0 && (
+							<>
+								{" · "}
+								<span className={sizeTone(contract.codeSize / CODE_LIMIT)} title={`the code it would have on chain; the limit is ${CODE_LIMIT.toLocaleString("en-US")} bytes (EIP-170)`}>
+									{contract.codeSize.toLocaleString("en-US")} bytes
+								</span>
+							</>
+						)}
 					</div>
 				</div>
 
@@ -306,6 +315,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						price={price}
 					/>
 					<SectionDivider />
+					{preview?.tx && phase.kind !== "done" && (
+						<div className="flex justify-end"><Downloads contract={contract} preview={preview} /></div>
+					)}
 					<Action
 						phase={phase}
 						ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account}
@@ -466,18 +478,31 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				<Row label="Value"><span className="text-mint">{fmtNative(p.tx.value, sym)}</span>{usd !== undefined && <span className="text-muted-foreground"> · <span className="text-usd">{fmtUsd(p.tx.value, usd)}</span></span>}</Row>
 			)}
 			{p.tx && (
-				<Row label="Calldata">
-					<span className="inline-flex items-center gap-2">
-						{(p.tx.data.length - 2) / 2} bytes <Downloads contract={contract} preview={p} />
-					</span>
-				</Row>
+				<Row label="Calldata">{byteLength(p.tx.data).toLocaleString("en-US")} bytes</Row>
 			)}
+			{p.size && <Row label="Code size"><CodeSize size={p.size} /></Row>}
 			{p.warnings.map((x, i) => (
 				<div key={i} className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {x}</div>
 			))}
 			{simulatedWithoutWallet && p.ok && !noWallet && <p className="text-xs text-muted-foreground">Simulated without a wallet; connect one to deploy.</p>}
 			{previewing && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" /> Updating…</p>}
 		</div>
+	);
+}
+
+/** amber near a size limit, red over it */
+const sizeTone = (share: number) => (share > 1 ? "text-destructive" : share >= NEAR_LIMIT ? "text-warning" : undefined);
+
+/** "4,321 bytes of 24,576", and the init code when it's near its own limit. */
+function CodeSize({ size }: { size: { code: number; initcode: number } }) {
+	const n = (x: number) => x.toLocaleString("en-US");
+	const initShare = size.initcode / INITCODE_LIMIT;
+	return (
+		<span title={`code on chain: ${n(size.code)} of ${n(CODE_LIMIT)} bytes (EIP-170)\ninit code: ${n(size.initcode)} of ${n(INITCODE_LIMIT)} bytes (EIP-3860)`}>
+			<span className={sizeTone(size.code / CODE_LIMIT)}>{n(size.code)} bytes</span>
+			<span className="text-muted-foreground"> of {n(CODE_LIMIT)}</span>
+			{initShare >= NEAR_LIMIT && <span className={sizeTone(initShare)}> · init {n(size.initcode)} of {n(INITCODE_LIMIT)}</span>}
+		</span>
 	);
 }
 
