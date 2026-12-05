@@ -212,7 +212,6 @@ Fixes and gaps:
 
 Features:
 - **Propose to the Safe directly** (Safe Transaction Service) instead of downloading a Transaction Builder file; needs an owner's signature in the browser.
-- **Show what a `call` changed** in the plan (decoded events from the simulation).
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
 - **A hardhat-deploy format for `quench export`**: the latest version per label in hardhat-deploy's layout (`deployments/<network>/<Name>.json`), for tools that read it.
 

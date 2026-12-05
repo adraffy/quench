@@ -151,6 +151,21 @@ describe("units", () => {
 		expect((await run("broke3", `.deploy("c", "src/Counter.sol:Counter", [2], { as: "BrokeCounter2" })`)).funds).toBeUndefined();
 	}, 60_000);
 
+	test("events: what each transaction emitted, decoded, in the plan and --dry", async () => {
+		const dead = "0x000000000000000000000000000000000000dEaD";
+		const p = await run("events", `
+			.deploy("t", "Token", ({ wallet }) => ["Ev", "EV", 18, 1000n, wallet], { as: "EvToken" })
+			.call("send", ({ t }) => t.transfer("${dead}", 5n))`);
+		expect(p.error).toBeUndefined();
+		const [deploy, send] = p.units.flatMap((u) => u.steps);
+		// the constructor's Transfer comes from the address being deployed
+		expect(deploy!.events).toMatchObject([{ address: deploy!.address, contract: "EvToken", name: "Transfer", args: ["0x0000000000000000000000000000000000000000", p.sender, "1000"] }]);
+		expect(send!.events).toMatchObject([{ contract: "EvToken", name: "Transfer", signature: "Transfer(address,address,uint256)", args: [p.sender, dead, "5"] }]);
+		const text = formatPlan(p);
+		expect(text).toContain("EvToken.Transfer(from=0x0000…0000, to=sender, amount=1000)");
+		expect(text).toContain("EvToken.Transfer(from=sender, to=0x0000…dEaD, amount=5)");
+	}, 60_000);
+
 	test("labels: the same contract twice with as:, and use()", async () => {
 		const plan = await run("labels", `
 			.deploy("usdc", "Token", ({ wallet }) => ["USD Coin", "USDC", 6, 1n, wallet], { as: "USDC" })

@@ -62,6 +62,7 @@ src/
     journal.ts        deployments/<chainId>/.runs/ (resume without re-sending)
     batch.ts          whether an atomic EIP-5792 batch fits in one transaction (shared with the UI)
     plan.ts           --dry text table and --json
+    events.ts         a step's events, decoded (the emitter's ABI, else the build's by selector)
     typegen.ts        .quench/quench.d.ts for editors
     scaffold.ts       quench new
 ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup

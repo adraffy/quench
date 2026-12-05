@@ -2,7 +2,7 @@
 
 import { fmtNative } from "../../ui/lib/format.ts";
 import { c } from "../color.ts";
-import type { Plan, UnitPlan } from "./engine.ts";
+import type { Plan, Step, UnitPlan } from "./engine.ts";
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
@@ -15,6 +15,35 @@ function fmtGas(g: string | undefined) {
 function fmtValue(v: unknown, max = 42) {
 	const s = typeof v === "string" ? (v.startsWith("0x") ? v : JSON.stringify(v)) : v === undefined ? "" : JSON.stringify(v);
 	return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/** Events shown per step; the rest are counted. */
+const EVENTS_SHOWN = 10;
+
+/** The sender and the plan's deployments by address (lowercase), to name them in events. */
+function planNames(plan: Plan) {
+	const names = new Map<string, string>([[plan.sender.toLowerCase(), "sender"]]);
+	for (const u of plan.units) {
+		if (!u.address) continue;
+		names.set(u.address.toLowerCase(), (u.kind === "deploy" || u.kind === "use") && u.label ? `${u.label} v${u.version}` : u.key);
+	}
+	return names;
+}
+
+/** "⚡ Token.Transfer(from=0x0000…0000, to=Vault v1, value=100)", one line per event. */
+function eventLines(s: Step, names: Map<string, string>): string[] {
+	const events = s.events ?? [];
+	const value = (v: unknown, type = "") =>
+		typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) ? (names.get(v.toLowerCase()) ?? short(v)) : /^u?int\d*$/.test(type) ? String(v) : fmtValue(v, 34);
+	const lines = events.slice(0, EVENTS_SHOWN).map((e) => {
+		const who = e.contract ?? short(e.address);
+		if (!e.name) return c.gray(`⚡ ${who}: ${e.topic ? `event ${e.topic.slice(0, 10)}… (no ABI for it)` : "anonymous event"}`);
+		const args = (e.args ?? []).map((a, i) => `${e.params?.[i]?.name || i}=${value(a, e.params?.[i]?.type)}`).join(", ");
+		return `${c.cyan("⚡")} ${who}.${e.name}${c.gray(`(${args})`)}`;
+	});
+	const more = events.length - Math.min(events.length, EVENTS_SHOWN) + (s.moreEvents ?? 0);
+	if (more > 0) lines.push(c.gray(`… ${more} more event${more === 1 ? "" : "s"}`));
+	return lines;
 }
 
 /** What the unit is: "Token v1", "prompt uint256", "call", … */
@@ -87,6 +116,7 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 	const resW = Math.max(6, ...plan.units.map((u) => Math.min(48, width(result(u, plan)))));
 	out.push(c.gray(`  ${padStart("#", 3)}  ${pad("unit", keyW)}  ${pad("what", whatW)}  ${pad("result", resW)}  ${pad("address", 13)}  ${padStart("gas", 7)}  cost`));
 
+	const names = planNames(plan);
 	for (const u of plan.units) {
 		const single = u.kind === "deploy" && u.steps.length === 1;
 		out.push(
@@ -94,12 +124,14 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 				`${pad(u.address ? short(u.address) : "", 13)}  ${padStart(single ? fmtGas(u.gas) : "", 7)}  ${single ? cost(u.gas) : ""}`,
 		);
 		if (u.deps.length) out.push(c.gray(`       depends on ${u.deps.join(", ")}`));
+		if (single) for (const l of eventLines(u.steps[0]!, names)) out.push(`       ${l}`);
 		if (u.kind === "call") {
 			for (const s of u.steps) {
 				out.push(
 					`       ${pad(c.gray(`↳ ${s.label ?? s.contract}.${s.fn?.split("(")[0]}`), keyW + whatW + resW + 4)}  ${pad(short(s.address), 13)}  ${padStart(fmtGas(s.gas), 7)}  ${cost(s.gas)}` +
 						(s.value && s.value !== "0" ? c.gray(`  value ${fmtNative(BigInt(s.value), symbol)}`) : ""),
 				);
+				for (const l of eventLines(s, names)) out.push(`         ${l}`);
 			}
 		}
 		for (const l of u.logs) out.push(`       ${c.magenta("›")} ${l}`);

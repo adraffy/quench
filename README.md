@@ -137,7 +137,7 @@ quench types                                    # regenerate editor types
 ```
 
 - **Simulate.** quench first runs the plan on an anvil fork of the target chain, so nothing is sent. Errors (a version mismatch, a revert, a bad argument) stop with the unit and line, and quench exits without opening the browser. A sender without enough ether is still simulated; the plan says how much it has and about how much it needs.
-- **Review.** The page shows each unit, what it deploys or sends, gas and cost, and a graph of which units feed which. Prompts are a form; changing one, or connecting a wallet, simulates again.
+- **Review.** The page shows each unit, what it deploys or sends, what each transaction emitted in the simulation (its events, decoded), gas and cost, and a graph of which units feed which. Prompts are a form; changing one, or connecting a wallet, simulates again.
 - **Execute.** Each transaction goes to your wallet in order, and is checked against the plan you reviewed before you're asked to sign. Deployments are recorded as they confirm. A wallet that supports [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) can take the whole plan as one batch.
 - **Resume.** If a run stops part-way, the next run doesn't send what was already sent.
 - **Versions.** A `deploy` is reused when the recorded version has the same code and arguments; if they differ, the plan stops and says what changed. Bump `version` in the plan to deploy a new one, or click **Deploy as v2** in the page (also offered on a reused deploy, to deploy a fresh one); a version set in the page lasts until quench exits.
