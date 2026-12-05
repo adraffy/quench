@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Contract } from "../src/artifacts.ts";
 import { loadArtifacts } from "../src/artifacts.ts";
@@ -107,6 +107,7 @@ describe("quench new", () => {
 		const p = tempProject(EXAMPLE);
 		try {
 			writeFileSync(join(p.dir, ".gitignore"), "out/\n");
+			rmSync(join(p.dir, "tsconfig.json")); // the example has one, for its own plans
 			const r = scaffold(p.dir, join(p.dir, "deploy", "new.ts"), contracts.find((c) => c.name === "Token"));
 			expect(r).toEqual({ plan: join(p.dir, "deploy", "new.ts"), tsconfig: "created", gitignore: "added" });
 			expect(readFileSync(join(p.dir, "deploy", "new.ts"), "utf8")).toContain("quench deploy/new.ts --dry");
