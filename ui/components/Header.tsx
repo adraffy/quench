@@ -2,6 +2,8 @@ import { ChevronDown, FlaskConical, Layers, ListChecks, Loader2, LogOut, Moon, R
 import type { Address } from "viem";
 import { isUserRejection } from "../wallet.ts";
 import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
+import { useState } from "react";
+import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
 import { QuenchIcon } from "./QuenchIcon.tsx";
 import { AboutButton } from "./AboutDialog.tsx";
@@ -24,9 +26,7 @@ export function Header({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 	return (
 		<header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
 			<div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
-				<div className="flex min-w-0 items-center gap-2 text-base font-bold tracking-tight" title={`quench · ${session.project.name}`}>
-					<QuenchIcon className="size-6 shrink-0" /> <span className="truncate">{session.project.name}</span>
-				</div>
+				<ProjectName />
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<Badge
@@ -191,5 +191,34 @@ function ThemeToggle() {
 		<Button variant="ghost" size="icon-sm" title={`Switch to ${next} mode`} aria-label={`Switch to ${next} mode`} onClick={() => setTheme(next)}>
 			{theme === "dark" ? <Sun /> : <Moon />}
 		</Button>
+	);
+}
+
+/**
+ * The quench icon and the project's folder name. For a browser on quench's machine it's a button
+ * that shows the folder in Finder (or Explorer, or the file manager), like Show file.
+ */
+function ProjectName() {
+	const { session } = useApp();
+	const [error, setError] = useState<string>();
+	const inner = (
+		<>
+			<QuenchIcon className="size-6 shrink-0" /> <span className="truncate">{session.project.name}</span>
+		</>
+	);
+	const look = "flex min-w-0 items-center gap-2 text-base font-bold tracking-tight";
+	if (!session.reveal) return <div className={look} title={`quench · ${session.project.name}`}>{inner}</div>;
+	return (
+		<button
+			type="button"
+			className={cn(look, "-mx-1.5 rounded-md px-1.5 py-0.5 hover:bg-accent", error && "text-destructive")}
+			title={error ?? `Show the project folder in ${session.reveal}`}
+			onClick={() => {
+				setError(undefined);
+				api("/api/reveal", { path: "." }).catch((e) => setError(e instanceof ApiError ? e.message : (e as Error).message));
+			}}
+		>
+			{inner}
+		</button>
 	);
 }
