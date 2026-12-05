@@ -37,12 +37,11 @@ const loadDetail = (id: string) => {
 	return p;
 };
 
-/** "Show file" (on quench's machine), then "Source", "ABI" and "Storage" buttons that open the dialog on that tab. */
+/** "Source", "ABI" and "Storage" buttons that open the dialog on that tab. */
 export function ContractButtons({ contract }: { contract: ContractInfo }) {
 	const [tab, setTab] = useState<ContractTab>();
 	return (
 		<>
-			<ShowFile path={contract.path} />
 			<Button variant="outline" size="xs" onClick={() => setTab("source")}><FileCode2 /> Source</Button>
 			<Button variant="outline" size="xs" onClick={() => setTab("abi")}><Braces /> ABI</Button>
 			<Button variant="outline" size="xs" onClick={() => setTab("storage")}><Database /> Storage</Button>
