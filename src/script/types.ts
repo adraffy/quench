@@ -10,6 +10,11 @@ export type DeployOpts = TxOpts & {
 	version?: number;
 	salt?: Hex;
 	method?: "create2" | "create";
+	/**
+	 * the libraries it links, by name ("Stats") or fully qualified name: an address or a handle.
+	 * Any left out are found as in the picker: deployed at salt 0 (by an earlier unit, say), or recorded with this code.
+	 */
+	libraries?: Record<string, Address | { readonly address: Address }>;
 };
 
 export type Receipt = { hash: Hex; gasUsed: bigint; status: "success" | "reverted"; block: bigint };

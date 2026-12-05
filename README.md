@@ -10,7 +10,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 
 - No private keys on the command line: your browser wallet signs.
 - Typed constructor forms generated from the ABI, with NatSpec beside each field and a live preview of the predicted address, gas, cost (optionally in USD) and code size.
-- Linked libraries handled for you: deployed where `forge script` puts them, and linked in the picker.
+- Linked libraries handled for you: deployed where `forge script` puts them, and linked in the picker and in plans.
 - Each contract's source, ABI and storage layout one click away.
 - ENS names wherever an address goes (`vitalik.eth`), in the form, in prompts and in plan arguments.
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
@@ -145,8 +145,8 @@ A contract that calls a library's `external` or `public` functions is linked to 
 - **Deploying a library** works like any contract, but it goes where `forge script` puts libraries: CREATE2 with salt 0. Its address depends only on its code, so it's the same on every chain, and a library someone else deployed that way is found too.
 - **A contract that links libraries** gets a *Libraries* section with one choice per library: the address it would have at salt 0 (with **Deploy** when it isn't on this chain yet, which then links it), each recorded deployment of it (flagged when it was built from other code than the current build), or any other address. The default is the salt-0 address once it has code, else the newest record built from the same code that's on this chain.
 - The record lists the libraries linked in (`"libraries": { "src/libraries/Stats.sol:Stats": "0x…" }`), and verification passes them to `forge verify-contract --libraries`.
-- A library that links other libraries is handled the same way: deploy the inner one first.
-- Plans can't link libraries yet; deploy those contracts from the picker.
+- **Deploy all**, when more than one is missing (or one needs another that's missing), deploys them all: as one batch when the wallet supports it ([EIP-5792](https://eips.ethereum.org/EIPS/eip-5792)), else one by one. A library that links other libraries is handled the same way, the inner ones first.
+- **In a plan**, deploy the library as a unit, then the contract that links it: `.deploy("stats", "Stats").deploy("ledger", "Ledger", [250])`. The library goes to salt 0 and the next unit finds it there (and depends on it). `{ libraries: { Stats: address or handle } }` names one explicitly.
 
 ### Source, ABI and storage
 
@@ -326,6 +326,7 @@ bun run try --anvil              # run your checkout on the example project, on 
 bun run try --chain sepolia      # …or on a real chain, with your browser wallet
 bun run try test/example/deploy/example.ts --anvil         # the example plan, executed from the browser
 bun run try test/example/deploy/example.ts --anvil --dry   # …or just simulated
+bun run try test/example/deploy/libraries.ts --anvil --dry # a plan that deploys a library and links it
 bun test                         # unit + anvil integration tests (needs forge and anvil)
 bun run check                    # typecheck
 ```

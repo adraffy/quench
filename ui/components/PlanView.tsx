@@ -15,7 +15,7 @@ import { batchSupport, callsStatus, isUserRejection, sendCalls, sendTransaction,
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { oversizedBatch } from "../../src/script/batch.ts";
 import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
-import { CopyButton, Hex, Row, Ver } from "./common.tsx";
+import { ContractIcon, CopyButton, Hex, Row, Ver } from "./common.tsx";
 import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import type { NodeInfo } from "./PlanGraph.tsx";
 import { PlanGraph } from "./PlanGraph.tsx";
@@ -1092,6 +1092,18 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 					</div>
 				)}
 				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} known={known} onPick={onPick} />}
+				{shown.kind === "deploy" && shown.libraries && (
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+						links
+						{Object.entries(shown.libraries).map(([name, a]) => (
+							<span key={name} className="inline-flex items-center gap-1.5">
+								<ContractIcon library className="size-3.5" />
+								<span className="text-foreground">{name}</span>
+								<Hex value={a} short />
+							</span>
+						))}
+					</div>
+				)}
 				{shown.kind === "deploy" && single && <Events step={single} known={known} onPick={onPick} />}
 				{onVersion && !run && u.status === "reused" && u.nextVersion && (
 					<div className="text-muted-foreground">

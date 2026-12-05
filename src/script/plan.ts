@@ -124,6 +124,7 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 				`${pad(u.address ? short(u.address) : "", 13)}  ${padStart(single ? fmtGas(u.gas) : "", 7)}  ${single ? cost(u.gas) : ""}`,
 		);
 		if (u.deps.length) out.push(c.gray(`       depends on ${u.deps.join(", ")}`));
+		if (u.libraries) out.push(c.gray(`       links ${Object.entries(u.libraries).map(([n, a]) => `${n} ${short(a)}`).join(", ")}`));
 		if (single) for (const l of eventLines(u.steps[0]!, names)) out.push(`       ${l}`);
 		if (u.kind === "call") {
 			for (const s of u.steps) {

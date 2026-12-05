@@ -83,7 +83,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/
-  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Ledger linking the Stats library and inlining Percent; test/mocks/Rejector, a helper in a second top folder)
+  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Ledger linking the Stats library and inlining Percent; test/mocks/Rejector, a helper in a second top folder; deploy/example.ts and deploy/libraries.ts plans)
   fixtures/project/   a minimal Foundry project (tempProject's default)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
 ```
@@ -95,7 +95,7 @@ test/
 - **Polling.** viem polls for receipts every 4s; a client for a node on this machine (`isLocalRpc` in `src/chain.ts`: `--anvil`, a plan's fork, the tests' anvils) polls every 100ms, since anvil mines at once.
 - **Anvil** (`--anvil`, or an `--rpc` that answers `anvil_nodeInfo`): built-in wallet over `/api/dev/rpc`, records in a temp store (`ephemeral`), verification off. On a fork, real records are shown read-only.
 - **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`, or 0 for a library (where `forge script` puts it).
-- **Libraries** are linked in `prepare`: the record holds the linked code and `libraries`; anything comparing a record with the build links the build first (`sameCode`). Plans refuse linked contracts for now.
+- **Libraries** are linked in `prepare`: the record holds the linked code and `libraries`; anything comparing a record with the build links the build first (`sameCode`). Plans link the same way (`Runner.libraries` resolves them, then `prepare`).
 - **Artifacts are loaded once.** `ctx.contracts` is the build quench loaded; `OutWatch` compares `out/` with it on a timer, and only `/api/rebuild` replaces it (a plan simulated before that can't run).
 - **Plans run twice**: simulated, then live. A live run compares every transaction with the reviewed simulation before asking for a signature, and journals what it sent.
 
