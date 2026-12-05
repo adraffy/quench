@@ -149,7 +149,7 @@ export function Revealable({ path, what, className, children }: { path: string; 
 	return (
 		<button
 			type="button"
-			className={cn(className, "-mx-3 -my-2 rounded-lg px-3 py-2 text-left hover:bg-accent", error && "text-destructive")}
+			className={cn(className, "-mx-2.5 -my-1.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-accent", error && "text-destructive")}
 			title={error ?? `Show ${what} in ${session.reveal}`}
 			onClick={() => {
 				setError(undefined);
