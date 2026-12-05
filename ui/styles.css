@@ -33,6 +33,9 @@
 	--value: oklch(0.5 0.1 230);
 	/* plan unit names */
 	--unit: oklch(0.55 0.17 350);
+	/* contract and library icons: quiet tints, so they don't read as amounts (gas, values) */
+	--contract: oklch(0.5 0.11 250);
+	--library: oklch(0.5 0.08 60);
 }
 
 .dark {
@@ -62,6 +65,8 @@
 	--usd: oklch(0.74 0.14 150);
 	--value: oklch(0.8 0.09 230);
 	--unit: oklch(0.78 0.13 350);
+	--contract: oklch(0.78 0.09 250);
+	--library: oklch(0.76 0.08 65);
 }
 
 @theme inline {
@@ -95,6 +100,8 @@
 	--color-usd: var(--usd);
 	--color-value: var(--value);
 	--color-unit: var(--unit);
+	--color-contract: var(--contract);
+	--color-library: var(--library);
 	--font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 

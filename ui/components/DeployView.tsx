@@ -205,7 +205,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				<div className="grid gap-1">
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
 						<h1 className="flex items-center gap-2 text-xl font-semibold">
-							{contract.library ? <BookMarked className="size-5 text-muted-foreground" aria-label="library" /> : <FileCode2 className="size-5 text-muted-foreground" />} {contract.name}
+							{contract.library ? <BookMarked className="size-5 text-library" aria-label="library" /> : <FileCode2 className="size-5 text-contract" />} {contract.name}
 						</h1>
 						<div className="flex gap-1.5"><ContractButtons contract={contract} /></div>
 					</div>

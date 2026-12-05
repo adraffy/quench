@@ -1,4 +1,4 @@
-import { BookMarked, FileCode2, Loader2, Search } from "lucide-react";
+import { BookMarked, ChevronRight, File, FileCode2, FolderClosed, FolderOpen, FolderTree, List, Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candidates, ContractInfo, Deployment, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 import { api, hasToken } from "./api.ts";
@@ -10,6 +10,7 @@ import { Header } from "./components/Header.tsx";
 import { OutBanner } from "./components/OutBanner.tsx";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { Badge } from "./components/ui/badge.tsx";
+import { Button } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
 import type { AppCtx } from "./context.ts";
 import { AppContext, useApp } from "./context.ts";
@@ -242,13 +243,45 @@ export function App() {
 	);
 }
 
+type ListView = "flat" | "tree";
+
+/** A folder of the tree view: its subfolders and its files (each file's contracts), by name. */
+type Folder = { path: string; folders: Map<string, Folder>; files: Map<string, ContractInfo[]> };
+
+function folderTree(list: readonly ContractInfo[]): Folder {
+	const root: Folder = { path: "", folders: new Map(), files: new Map() };
+	for (const c of list) {
+		const parts = c.path.split("/");
+		const file = parts.pop()!;
+		let dir = root;
+		for (const p of parts) {
+			let next = dir.folders.get(p);
+			if (!next) dir.folders.set(p, (next = { path: dir.path ? `${dir.path}/${p}` : p, folders: new Map(), files: new Map() }));
+			dir = next;
+		}
+		dir.files.set(file, [...(dir.files.get(file) ?? []), c]);
+	}
+	return root;
+}
+
+const byName = <T,>(m: Map<string, T>) => [...m].sort(([a], [b]) => a.localeCompare(b));
+
+/** Tree indent (rem): one step is a chevron and its gap, so a row's icon sits under its folder's icon. */
+const STEP = 1.125;
+const folderIndent = (depth: number) => 0.5 + depth * STEP;
+const itemIndent = (depth: number) => folderIndent(depth) + STEP;
+
 function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: string): void }) {
 	const { contracts } = useApp();
 	const [query, setQuery] = useState(() => storage.get<string>("query") ?? "");
 	const [cats, setCats] = useState<Set<Category>>(() => new Set(storage.get<Category[]>("categories") ?? ["src"]));
-	const present = new Set(contracts.filter((c) => c.deployable).map((c) => c.category));
+	const [view, setView] = useState<ListView>(() => storage.get<ListView>("listView") ?? "flat");
+	const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(storage.get<string[]>("collapsedFolders") ?? []));
+	const present = CATS.filter((c) => contracts.some((x) => x.deployable && x.category === c));
+	// with one category there's nothing to filter (and a saved filter that excludes it mustn't hide everything)
+	const filtering = present.length > 1;
 	const q = query.toLowerCase();
-	const list = contracts.filter((c) => c.deployable && cats.has(c.category) && (!q || c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q)));
+	const list = contracts.filter((c) => c.deployable && (!filtering || cats.has(c.category)) && (!q || c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q)));
 	const groups = new Map<string, ContractInfo[]>();
 	for (const c of list) groups.set(c.path, [...(groups.get(c.path) ?? []), c]);
 
@@ -259,54 +292,125 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 		setCats(next);
 		storage.set("categories", [...next]);
 	};
+	const show = (v: ListView) => {
+		setView(v);
+		storage.set("listView", v);
+	};
+	const fold = (path: string) => {
+		const next = new Set(collapsed);
+		if (next.has(path)) next.delete(path);
+		else next.add(path);
+		setCollapsed(next);
+		storage.set("collapsedFolders", [...next]);
+	};
+
+	const row = (c: ContractInfo, indent = 0.5) => <ContractRow key={c.id} c={c} indent={indent} selected={c.id === selected} onSelect={onSelect} />;
+
+	// a search shows every match, so folders open while searching
+	const folder = (f: Folder, depth: number): React.ReactNode => (
+		<>
+			{byName(f.folders).map(([name, sub]) => {
+				const open = !!q || !collapsed.has(sub.path);
+				return (
+					<div key={sub.path}>
+						<button
+							type="button"
+							onClick={() => fold(sub.path)}
+							className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left font-mono text-xs text-muted-foreground hover:bg-accent"
+							style={{ paddingLeft: `${folderIndent(depth)}rem` }}
+							title={sub.path}
+							aria-expanded={open}
+						>
+							<ChevronRight className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")} />
+							{open ? <FolderOpen className="size-3.5 shrink-0" /> : <FolderClosed className="size-3.5 shrink-0" />}
+							<span className="truncate">{name}</span>
+						</button>
+						{open && folder(sub, depth + 1)}
+					</div>
+				);
+			})}
+			{byName(f.files).map(([file, cs]) =>
+				// a file holding one contract of the same name is one row; otherwise the file, then its contracts
+				cs.length === 1 && file === `${cs[0]!.name}.sol` ? (
+					row(cs[0]!, itemIndent(depth))
+				) : (
+					<div key={`${f.path}/${file}`}>
+						<div className="flex items-center gap-2 py-1 pr-2 font-mono text-xs text-muted-foreground" style={{ paddingLeft: `${itemIndent(depth)}rem` }} title={cs[0]!.path}>
+							<File className="size-3.5 shrink-0" />
+							<span className="truncate">{file}</span>
+						</div>
+						{cs.map((c) => row(c, itemIndent(depth + 1)))}
+					</div>
+				),
+			)}
+		</>
+	);
 
 	return (
 		<aside className="border-b bg-card p-3 md:sticky md:top-[53px] md:h-[calc(100vh-53px)] md:overflow-auto md:border-r md:border-b-0">
-			<div className="relative">
-				<Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-				<Input
-					className="pl-8"
-					placeholder="Search contracts"
-					value={query}
-					onChange={(e) => {
-						setQuery(e.target.value);
-						storage.set("query", e.target.value);
-					}}
-				/>
+			<div className="flex gap-2">
+				<div className="relative min-w-0 flex-1">
+					<Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+					<Input
+						className="pl-8"
+						placeholder="Search contracts"
+						value={query}
+						onChange={(e) => {
+							setQuery(e.target.value);
+							storage.set("query", e.target.value);
+						}}
+					/>
+				</div>
+				<div className="flex shrink-0 rounded-md border p-0.5" role="group" aria-label="List view">
+					<Button type="button" size="icon-sm" variant={view === "flat" ? "secondary" : "ghost"} className="size-7" title="By file" aria-pressed={view === "flat"} onClick={() => show("flat")}>
+						<List />
+					</Button>
+					<Button type="button" size="icon-sm" variant={view === "tree" ? "secondary" : "ghost"} className="size-7" title="By folder" aria-pressed={view === "tree"} onClick={() => show("tree")}>
+						<FolderTree />
+					</Button>
+				</div>
 			</div>
-			<div className="my-3 flex flex-wrap gap-1.5">
-				{CATS.filter((c) => present.has(c)).map((c) => (
-					<button key={c} type="button" onClick={() => toggle(c)}>
-						<Badge variant={cats.has(c) ? "default" : "outline"} className={cn("cursor-pointer", !cats.has(c) && "text-muted-foreground")}>{c}</Badge>
-					</button>
-				))}
-			</div>
-			<div className="grid max-h-[40vh] gap-3 overflow-auto md:max-h-none">
+			{filtering && (
+				<div className="mt-3 flex flex-wrap gap-1.5">
+					{present.map((c) => (
+						<button key={c} type="button" onClick={() => toggle(c)}>
+							<Badge variant={cats.has(c) ? "default" : "outline"} className={cn("cursor-pointer", !cats.has(c) && "text-muted-foreground")}>{c}</Badge>
+						</button>
+					))}
+				</div>
+			)}
+			<div className={cn("mt-3 grid max-h-[40vh] overflow-auto md:max-h-none", view === "flat" && "gap-3")}>
 				{list.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">{contracts.length ? "No matching contracts" : "No contracts built"}</p>}
-				{[...groups].map(([path, cs]) => (
-					<div key={path}>
-						<div className="truncate px-2 py-1 font-mono text-[11px] text-muted-foreground" title={path}>{path}</div>
-						{cs.map((c) => (
-							<button
-								key={c.id}
-								type="button"
-								title={c.blocked ?? (c.library ? `${c.id} (library)` : c.links?.length ? `${c.id}\nlinks ${c.links.map((l) => l.split(":").at(-1)).join(", ")}` : c.id)}
-								onClick={() => onSelect(c.id)}
-								className={cn(
-									"flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent",
-									c.id === selected && "bg-primary/10 font-medium text-foreground",
-									c.blocked && "text-muted-foreground",
-								)}
-							>
-								{c.library ? <BookMarked className="size-3.5 shrink-0 text-muted-foreground" /> : <FileCode2 className="size-3.5 shrink-0 text-muted-foreground" />}
-								<span className="truncate">{c.name}</span>
-								{c.deployments > 0 && <Badge variant="secondary" className="ml-auto h-5 px-1.5 text-[11px]">{c.deployments}</Badge>}
-							</button>
-						))}
-					</div>
-				))}
+				{view === "tree"
+					? folder(folderTree(list), 0)
+					: [...groups].map(([path, cs]) => (
+						<div key={path}>
+							<div className="truncate px-2 py-1 font-mono text-[11px] text-muted-foreground" title={path}>{path}</div>
+							{cs.map((c) => row(c))}
+						</div>
+					))}
 			</div>
 		</aside>
+	);
+}
+
+function ContractRow({ c, indent, selected, onSelect }: { c: ContractInfo; indent: number; selected: boolean; onSelect(id: string): void }) {
+	return (
+		<button
+			type="button"
+			title={c.blocked ?? (c.library ? `${c.id} (library)` : c.links?.length ? `${c.id}\nlinks ${c.links.map((l) => l.split(":").at(-1)).join(", ")}` : c.id)}
+			onClick={() => onSelect(c.id)}
+			className={cn(
+				"flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-sm hover:bg-accent",
+				selected && "bg-primary/10 font-medium text-foreground",
+				c.blocked && "text-muted-foreground",
+			)}
+			style={{ paddingLeft: `${indent}rem` }}
+		>
+			{c.library ? <BookMarked className="size-3.5 shrink-0 text-library" /> : <FileCode2 className="size-3.5 shrink-0 text-contract" />}
+			<span className="truncate">{c.name}</span>
+			{c.deployments > 0 && <Badge variant="secondary" className="ml-auto h-5 px-1.5 text-[11px]">{c.deployments}</Badge>}
+		</button>
 	);
 }
 
