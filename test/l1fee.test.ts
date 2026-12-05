@@ -105,7 +105,7 @@ const fakeLinea = ({ chainId = 59144, extraData = LINEA_EXTRA, estimate }: { cha
 				if (method === "linea_estimateGas" && estimate) return { baseFeePerGas: "0x7", ...estimate };
 				throw new Error(`${method} not supported`);
 			},
-		}),
+		}, { retryCount: 0 }), // a fake has nothing to retry (viem would back off ~1s per refusal)
 	}) as PublicClient;
 
 describe("Linea", () => {
@@ -141,7 +141,7 @@ describe("Linea", () => {
 					if (method === "linea_estimateGas" && !(params?.[0] as { from?: string }).from) return { baseFeePerGas: "0x7", gasLimit: "0x5208", priorityFeePerGas: "0x24c3b02" };
 					throw new Error("transaction up-front gas cost exceeds transaction sender account balance");
 				},
-			}),
+			}, { retryCount: 0 }),
 		}) as PublicClient;
 		expect(await l1Fee(refused, { to: ALICE, data: "0x", from: ALICE }, 1n)).toEqual({ wei: 2_550_274n * 21_000n, kind: "linea" });
 		expect(small?.kind).toBe("linea");

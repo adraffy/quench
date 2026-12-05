@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findChain, NAMED_CHAINS, redact, rpcFromFoundry } from "../src/chain.ts";
+import { findChain, isLocalRpc, NAMED_CHAINS, redact, rpcFromFoundry } from "../src/chain.ts";
 
 describe("findChain", () => {
 	test.each([
@@ -79,4 +79,9 @@ describe("RPC resolution", () => {
 			b.stop();
 		}
 	}, 30_000);
+});
+
+test("a node on this machine (polled every 100ms, not viem's 4s)", () => {
+	for (const url of ["http://127.0.0.1:8545", "http://localhost:8545/", "http://[::1]:8545", "ws://127.0.0.2:8546"]) expect(isLocalRpc(url)).toBe(true);
+	for (const url of ["https://eth.llamarpc.com", "http://192.168.1.20:8545", "not a url"]) expect(isLocalRpc(url)).toBe(false);
 });

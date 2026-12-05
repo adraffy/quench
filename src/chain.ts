@@ -134,9 +134,24 @@ export async function resolveChain(opts: {
 		nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
 		rpcUrls: { default: { http: [rpcUrl] } },
 	});
-	const client = createPublicClient({ chain, transport: http(rpcUrl) }) as PublicClient;
+	// viem polls for receipts every 4s; a node on this machine (anvil, a plan's fork) mines at once,
+	// so waiting for the next poll would only stall
+	const client = createPublicClient({ chain, transport: http(rpcUrl), ...(isLocalRpc(rpcUrl) ? { pollingInterval: LOCAL_POLLING_MS } : {}) }) as PublicClient;
 	const code = await client.getCode({ address: CREATE2_FACTORY });
 	return { chain, rpcUrl, rpcSource, client, create2: !!code && code !== "0x" };
+}
+
+/** How often to poll a node on this machine (for receipts, new blocks). */
+export const LOCAL_POLLING_MS = 100;
+
+/** Whether `url` is a node on this machine (loopback). */
+export function isLocalRpc(url: string): boolean {
+	try {
+		const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+		return host === "localhost" || host === "::1" || /^127\./.test(host);
+	} catch {
+		return false;
+	}
 }
 
 /** Hide likely API keys in RPC URLs for display. */

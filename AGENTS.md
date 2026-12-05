@@ -92,6 +92,7 @@ test/
 
 - **No build step.** TypeScript runs directly on Bun. The UI is bundled with `Bun.build` when the server starts, so restart quench after editing `ui/`. CSS is compiled with `@tailwindcss/node` in `src/ui-css.ts` (the Bun Tailwind plugin skips files under `~/.bun`, i.e. global installs).
 - **The server is authoritative.** The page prepares through `/api/prepare` and signs; the server waits for receipts, checks them, and writes records, so the page can reload or navigate mid-deploy. In a plan run the server drives: the page polls `/api/run` and signs the `request` it finds.
+- **Polling.** viem polls for receipts every 4s; a client for a node on this machine (`isLocalRpc` in `src/chain.ts`: `--anvil`, a plan's fork, the tests' anvils) polls every 100ms, since anvil mines at once.
 - **Anvil** (`--anvil`, or an `--rpc` that answers `anvil_nodeInfo`): built-in wallet over `/api/dev/rpc`, records in a temp store (`ephemeral`), verification off. On a fork, real records are shown read-only.
 - **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`, or 0 for a library (where `forge script` puts it).
 - **Libraries** are linked in `prepare`: the record holds the linked code and `libraries`; anything comparing a record with the build links the build first (`sameCode`). Plans refuse linked contracts for now.
@@ -126,6 +127,7 @@ test/
 
 - `bun test` spins up anvil instances on random ports and copies `test/example` to temp dirs; tests must not touch the real `~/.config/quench` (set `QUENCH_CONFIG_DIR`) or the repo's `test/example/deployments/`.
 - Prefer integration tests against anvil over mocks: real `forge build` output, real transactions.
+- A fake viem transport (`custom(...)`) that refuses a method should pass `{ retryCount: 0 }`: viem otherwise retries it with backoff, about 1s per refusal.
 - CLI behavior is tested by spawning `src/cli.ts` (`test/cli.test.ts`); keep messages there in sync with the code.
 - CI (`.github/workflows/ci.yml`: `bun run check` and `bun test` on Ubuntu, pinned Bun and Foundry) has no public RPCs to rely on: tests use local anvil only. A test that needs a real chain must skip unless `QUENCH_NETWORK_TESTS=1`. (forge still downloads solc and its release list, which CI allows.)
 
