@@ -3,6 +3,7 @@ import { isAbsolute, join, relative } from "node:path";
 import type { Abi, Address, Hex } from "viem";
 import { selectorsOf } from "./artifacts.ts";
 import type { ProxyInfo } from "./proxy.ts";
+import type { UpgradeRecord } from "./proxyupgrade.ts";
 import { QuenchError } from "./errors.ts";
 import { toJSON } from "./json.ts";
 
@@ -47,6 +48,8 @@ export type DeploymentRecord = {
 	libraries?: Record<string, Address>;
 	/** an ERC-1967 proxy: `abi` is its implementation's, and this says which (and the call it was deployed with) */
 	proxy?: ProxyInfo;
+	/** a proxy's upgrades, oldest first (the record keeps its address and version; `abi` and `proxy` follow the latest) */
+	upgrades?: UpgradeRecord[];
 	codeHash: Hex;
 	argsEncoded: Hex;
 	compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };
@@ -132,10 +135,11 @@ export class Store {
 	}
 
 	reload() {
-		const records = [
-			...this.baseDirs.flatMap((d) => this.load(d, { readonly: true })),
-			...this.load(this.dir, this.ephemeral ? { ephemeral: true } : {}),
-		];
+		const own = this.load(this.dir, this.ephemeral ? { ephemeral: true } : {});
+		const key = (r: StoredDeployment) => `${r.label}@${r.version}`;
+		const mine = new Set(own.map(key));
+		// a base record updated here (a proxy upgraded on a fork) is overridden by its copy in `dir`
+		const records = [...this.baseDirs.flatMap((d) => this.load(d, { readonly: true })).filter((r) => !mine.has(key(r))), ...own];
 		records.sort((a, b) => a.block - b.block || a.txIndex - b.txIndex || a.label.localeCompare(b.label) || a.version - b.version);
 		this.records = records;
 	}
@@ -202,17 +206,22 @@ export class Store {
 		return this.get(record.label, record.version)!;
 	}
 
-	/** Update fields of an existing record (only used for verification status). */
-	update(label: string, version: number, patch: Partial<Pick<DeploymentRecord, "verified">>) {
+	/**
+	 * Update fields of an existing record: its verification, or a proxy's upgrade. On a throwaway
+	 * chain (a fork), a read-only record from the real chain is updated as a copy in `dir`.
+	 */
+	update(label: string, version: number, patch: Partial<Pick<DeploymentRecord, "verified" | "abi" | "proxy" | "upgrades">>) {
 		const r = this.get(label, version);
 		if (!r) throw new QuenchError(`no record for ${label} v${version}`);
-		if (r.readonly) throw new QuenchError(`${label} v${version} is read-only here`);
+		if (r.readonly && !this.ephemeral) throw new QuenchError(`${label} v${version} is read-only here`);
 		const file = isAbsolute(r.file) ? r.file : join(this.root, r.file);
 		const data: DeploymentRecord = JSON.parse(readFileSync(file, "utf8"));
 		Object.assign(data, patch);
-		const tmp = `${file}.${process.pid}.tmp`;
+		const dest = r.readonly ? join(this.dir, label, `v${version}.json`) : file;
+		mkdirSync(join(dest, ".."), { recursive: true });
+		const tmp = `${dest}.${process.pid}.tmp`;
 		writeFileSync(tmp, toJSON(data, 2) + "\n");
-		renameSync(tmp, file);
+		renameSync(tmp, dest);
 		this.reload();
 	}
 }

@@ -187,7 +187,9 @@ function checkLine(x: CheckResult, width: number) {
 		: x.build === "gone" ? c.gray(` · ${contract} isn't in the build anymore`)
 		: "";
 	switch (x.code) {
-		case "ok": return `${x.build === "changed" ? c.yellow("!") : c.green("✓")} ${name}  ${c.gray(x.address)}  on chain${build}`;
+		case "ok":
+			if (x.implementation) return `${c.red("✗")} ${name}  ${c.gray(x.address)}  on chain · ${c.red(`points at ${x.implementation}, not the recorded implementation`)}${build}`;
+			return `${x.build === "changed" ? c.yellow("!") : c.green("✓")} ${name}  ${c.gray(x.address)}  on chain${build}`;
 		case "missing": return `${c.red("✗")} ${name}  ${c.gray(x.address)}  ${c.red("no code at this address")}${build}`;
 		case "different": return `${c.red("✗")} ${name}  ${c.gray(x.address)}  ${c.red("different code at this address")}${build}`;
 		case "error": return `${c.red("✗")} ${name}  ${c.gray(x.address)}  ${c.red(`couldn't read its code: ${x.error}`)}`;

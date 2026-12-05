@@ -27,8 +27,24 @@ export type ProxyOpts = {
 	/** the function the proxy calls once, by name or signature (default: initialize; "" for none) */
 	initializer?: string;
 	args?: readonly unknown[];
-	/** the implementation's record (default: `<label>Impl`, version 1) */
+	/** the implementation's record (default: `<label>Impl`, the version recorded with this code, else the next) */
 	implementation?: { as?: string; version?: number };
+};
+
+export type UpgradeOpts = TxOpts & {
+	/** the proxy's version (default: its latest) */
+	version?: number;
+	/** a function to call on the new implementation as the proxy switches to it (a reinitializer), by name or signature */
+	call?: string;
+	/** its arguments */
+	args?: readonly unknown[];
+	/**
+	 * the new implementation's record (default: `<label>Impl`, the version recorded with this code,
+	 * else the next) and its constructor's arguments
+	 */
+	implementation?: { as?: string; version?: number; args?: readonly unknown[] };
+	method?: "create2" | "create";
+	libraries?: DeployOpts["libraries"];
 };
 
 export type Receipt = { hash: Hex; gasUsed: bigint; status: "success" | "reverted"; block: bigint };
@@ -71,7 +87,7 @@ export type PromptOpts<T = unknown> = {
 	default?: T;
 };
 
-export type UnitKind = "prompt" | "deploy" | "use" | "at" | "call" | "compute";
+export type UnitKind = "prompt" | "deploy" | "use" | "at" | "call" | "compute" | "upgrade";
 
 /** One unit of a plan, as declared. */
 export type UnitDef = {
@@ -80,11 +96,11 @@ export type UnitDef = {
 	// prompt
 	type?: string;
 	prompt?: PromptOpts;
-	// deploy / at
+	// deploy / at / upgrade
 	contract?: string;
 	args?: Arg<any, unknown[] | null>;
-	opts?: Arg<any, DeployOpts>;
-	// use
+	opts?: Arg<any, DeployOpts | UpgradeOpts>;
+	// use / upgrade
 	label?: string;
 	version?: number;
 	// at
@@ -105,6 +121,12 @@ export interface Plan<E = Builtins> {
 	deploy<K extends string>(key: K, contract: string, args?: Arg<E, unknown[] | null>, opts?: Arg<E, DeployOpts>): Plan<E & { [P in K]: AnyHandle }>;
 	/** An existing deployment from the records (latest version, or `{ version }`). */
 	use<K extends string>(key: K, label: string, opts?: { version?: number }): Plan<E & { [P in K]: AnyHandle }>;
+	/**
+	 * Upgrade the ERC-1967 (UUPS) proxy recorded as `label` to `contract`: the new implementation is
+	 * deployed or reused as `<label>Impl`, then the proxy's upgradeToAndCall is sent. Nothing is sent
+	 * if the proxy already points at it. The value is the proxy, with the new implementation's functions.
+	 */
+	upgrade<K extends string>(key: K, label: string, contract: string, opts?: Arg<E, UpgradeOpts>): Plan<E & { [P in K]: AnyHandle }>;
 	/** Any contract by artifact name (ABI) and address. */
 	at<K extends string>(key: K, artifact: string, address: Arg<E, string>): Plan<E & { [P in K]: AnyHandle }>;
 	/** Transactions: the function calls contract methods; each transaction is a step. */

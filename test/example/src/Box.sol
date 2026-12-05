@@ -49,3 +49,22 @@ contract Box {
         }
     }
 }
+
+/// @notice Box, upgraded: `increment` adds `step` to the value. Upgrade a Box proxy to it with
+/// `migrate` as the call, which sets `step` once (the proxy's storage is Box's, plus `step`).
+contract BoxV2 is Box {
+    uint256 public step;
+
+    error AlreadyMigrated();
+
+    /// @param step_ What `increment` adds.
+    function migrate(uint256 step_) external {
+        if (msg.sender != owner) revert NotOwner();
+        if (step != 0) revert AlreadyMigrated();
+        step = step_;
+    }
+
+    function increment() external {
+        value += step;
+    }
+}

@@ -1,9 +1,10 @@
 // `quench check` and the Deployments tab's Status column: does each record still match the chain,
 // and has the build moved on since each label's latest version was deployed?
 
-import type { Hex, PublicClient } from "viem";
+import type { Address, Hex, PublicClient } from "viem";
 import type { Contract } from "./artifacts.ts";
 import { sameCode } from "./link.ts";
+import { implementationOf } from "./proxy.ts";
 import type { StoredDeployment } from "./store.ts";
 
 /** ok: the recorded code is at the address · missing: no code there · different: other code there · error: the RPC failed */
@@ -19,6 +20,8 @@ export type CheckResult = {
 	code: CodeStatus;
 	error?: string;
 	build?: BuildStatus;
+	/** a proxy whose ERC-1967 slot holds another implementation than its record says (upgraded some other way) */
+	implementation?: string;
 };
 
 /**
@@ -59,6 +62,10 @@ export async function checkRecords(client: PublicClient, records: readonly Store
 		try {
 			const code = await client.getCode({ address: r.address });
 			const status: CodeStatus = !code || code === "0x" ? "missing" : codeMatches(code, r.deployedBytecode) ? "ok" : "different";
+			if (status === "ok" && r.proxy) {
+				const now = await implementationOf(client, r.address as Address);
+				if (now && now.toLowerCase() !== r.proxy.implementation.toLowerCase()) return { ...base, code: status, implementation: now, ...build };
+			}
 			return { ...base, code: status, ...build };
 		} catch (err) {
 			return { ...base, code: "error", error: (err as Error).message.split("\n")[0], ...build };
@@ -77,4 +84,4 @@ export async function checkRecords(client: PublicClient, records: readonly Store
 }
 
 /** Results that should fail CI: code missing or different, the RPC failing, and with `strict` a build that moved on. */
-export const isProblem = (r: CheckResult, strict = false) => r.code !== "ok" || (strict && r.build === "changed");
+export const isProblem = (r: CheckResult, strict = false) => r.code !== "ok" || !!r.implementation || (strict && r.build === "changed");
