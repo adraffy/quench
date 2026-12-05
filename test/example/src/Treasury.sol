@@ -8,6 +8,7 @@ contract Treasury {
     address public owner;
 
     error NotOwner();
+    error PaymentFailed();
 
     constructor() {
         owner = msg.sender;
@@ -17,6 +18,7 @@ contract Treasury {
 
     function withdraw(address payable to, uint256 amount) external {
         if (msg.sender != owner) revert NotOwner();
-        to.transfer(amount);
+        (bool ok,) = to.call{value: amount}("");
+        if (!ok) revert PaymentFailed();
     }
 }
