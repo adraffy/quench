@@ -44,7 +44,7 @@ afterAll(async () => {
 });
 
 test("every example contract is deployable", async () => {
-	const { data } = await api<{ id: string; name: string; deployable: boolean }[]>("/api/contracts");
+	const { data } = await api<{ id: string; name: string; deployable: boolean; category: string }[]>("/api/contracts");
 	const deployable = data.filter((c) => c.deployable).map((c) => c.id).sort();
 	expect(deployable).toEqual([
 		"src/Counter.sol:Counter",
@@ -58,7 +58,10 @@ test("every example contract is deployable", async () => {
 		"src/legacy/Counter.sol:Counter",
 		// Percent, a library of internal functions only, is copied into Ledger: nothing to deploy
 		"src/libraries/Stats.sol:Stats",
+		// a test helper, so the example has a second top folder
+		"test/mocks/Rejector.sol:Rejector",
 	]);
+	expect(data.find((c) => c.name === "Rejector")?.category).toBe("test");
 });
 
 test("Treasury: owner = msg.sender is flagged with CREATE2, not with CREATE", async () => {
