@@ -21,7 +21,7 @@ import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
 import { chosenLibraries, LibrariesSection } from "./Libraries.tsx";
 import type { ProxyDraft } from "./ProxySection.tsx";
-import { CallSection, chosenInitializer, ProxyStep, useImplementation, useWrites } from "./ProxySection.tsx";
+import { CallSection, chosenInitializer, ProxyMode, ProxyStep, upgradable, useImplementation, useWrites } from "./ProxySection.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
@@ -106,12 +106,17 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 
 	// behind a proxy: the implementation (`<label>Impl`) first, unless one with this code is on chain; then the proxy
 	const proxyOn = !!draft.proxy?.on;
-	const baseLabel = draft.label.trim() || contract.name;
+	// the proxies on record it could upgrade; with no label typed, one whose name it extends (Box for BoxV2) is the default
+	const proxies = useMemo(() => upgradable(app.deployments, contract.name), [app.deployments, contract.name]);
+	const kin = proxyOn && !draft.label.trim() && draft.proxy?.mode === undefined ? proxies.find((p) => p.label !== contract.name && contract.name.startsWith(p.label)) : undefined;
+	const baseLabel = draft.label.trim() || kin?.label || contract.name;
 	const impl = useImplementation(contract, baseLabel, proxyOn);
 	const writes = useWrites(contract);
 	// the label is already a proxy: upgrade it (unless a new proxy was chosen), calling nothing by default
 	const target = proxyOn && impl?.existing && draft.proxy?.mode !== "new" ? impl.existing : undefined;
-	const initFn = !proxyOn ? undefined : target ? (draft.proxy?.call ? writes?.find((f) => toFunctionSignature(f) === draft.proxy?.call) : undefined) : chosenInitializer(writes, draft.proxy?.initializer);
+	// the label picks the proxy (known before /api/implementation answers)
+	const upgradeChosen = proxyOn && draft.proxy?.mode !== "new" && proxies.some((p) => p.label === baseLabel);
+	const initFn = !proxyOn ? undefined : target ? (draft.proxy?.call ? writes?.fns.find((f) => toFunctionSignature(f) === draft.proxy?.call) : undefined) : chosenInitializer(writes?.fns, draft.proxy?.initializer);
 	const initParams = (initFn?.inputs ?? []) as readonly Param[];
 	const given = target ? draft.proxy?.callArgs : draft.proxy?.args;
 	const initArgs = given?.length === initParams.length ? given : defaultValues(initParams);
@@ -194,7 +199,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			setPreviewing(false);
 		}, 300);
 		return () => clearTimeout(t);
-	}, [JSON.stringify(draft), w.account, contract.id, app.refreshKey, localErrors.length, proxyOn && impl ? `${impl.record?.address}:${impl.existing?.implementation}` : "", upToDate, JSON.stringify(writes?.length)]);
+	}, [JSON.stringify(draft), w.account, contract.id, app.refreshKey, localErrors.length, proxyOn && impl ? `${impl.record?.address}:${impl.existing?.implementation}` : "", upToDate, JSON.stringify(writes?.fns.length)]);
 
 	const serverErrors = useMemo(() => new Map((preview?.errors ?? []).filter((e) => e.path).map((e) => [e.path!, e.message])), [preview]);
 
@@ -310,7 +315,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 					<CallSection
 						title="Call on upgrade"
 						blurb={`Optional: a function the proxy calls on the new implementation as it switches to it (a reinitializer, say), with upgradeToAndCall.`}
-						fns={writes}
+						fns={writes.fns}
+						docs={writes.docs}
 						fn={initFn}
 						args={initArgs}
 						onChange={(call, callArgs) => setProxy({ call: call || undefined, callArgs })}
@@ -320,7 +326,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 					<CallSection
 						title="Initializer"
 						blurb="The proxy calls this once, as it's deployed, in place of a constructor."
-						fns={writes}
+						fns={writes.fns}
+						docs={writes.docs}
 						fn={initFn}
 						args={initArgs}
 						onChange={(initializer, args) => setProxy({ initializer, args })}
@@ -333,7 +340,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						<div className="grid grid-cols-[1fr_6rem] gap-3">
 							<div className="grid gap-1.5">
 								<Label>Label</Label>
-								<Input placeholder={contract.name} value={draft.label} onChange={(e) => setDraft({ label: e.target.value })} />
+								<Input placeholder={kin?.label ?? contract.name} value={draft.label} onChange={(e) => setDraft({ label: e.target.value })} />
 							</div>
 							<div className="grid gap-1.5">
 								<Label>Version</Label>
@@ -373,23 +380,15 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								</span>
 							</span>
 						</label>
-						{proxyOn && impl?.existing && (
-							<div className="-mt-1 grid gap-2 pl-6 text-sm">
-								<label className="flex items-start gap-2">
-									<input type="radio" className="mt-1" name="proxy-mode" checked={!!target} onChange={() => setProxy({ mode: "upgrade" })} />
-									<span>
-										Upgrade {impl.existing.label} <Ver n={impl.existing.version} />
-										<span className="block text-xs text-muted-foreground">Point it at this build's {contract.name}; it keeps its address and record.</span>
-									</span>
-								</label>
-								<label className="flex items-start gap-2">
-									<input type="radio" className="mt-1" name="proxy-mode" checked={!target} onChange={() => setProxy({ mode: "new" })} />
-									<span>
-										Deploy a new proxy
-										<span className="block text-xs text-muted-foreground">{baseLabel} at the next version, with its own address and initializer.</span>
-									</span>
-								</label>
-							</div>
+						{proxyOn && proxies.length > 0 && (
+							<ProxyMode
+								proxies={proxies}
+								upgrading={upgradeChosen}
+								label={baseLabel}
+								contract={contract.name}
+								onUpgrade={(label) => setDraft({ label, proxy: { on: true, args: [], ...draft.proxy, mode: "upgrade" } })}
+								onNew={() => setProxy({ mode: "new" })}
+							/>
 						)}
 						<SectionDivider title="Creation Method" />
 						<div className="grid gap-1.5">
