@@ -414,7 +414,7 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 					<Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
 					<Input
 						className="pl-8"
-						placeholder="Search contracts"
+						placeholder="Search"
 						value={query}
 						onChange={(e) => {
 							setQuery(e.target.value);

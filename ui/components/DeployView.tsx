@@ -317,24 +317,27 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						price={price}
 					/>
 					<SectionDivider />
-					{preview?.tx && phase.kind !== "done" && (
-						<div className="flex justify-end"><Downloads contract={contract} preview={preview} /></div>
-					)}
-					<Action
-						phase={phase}
-						ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account}
-						label={preview?.label ? `${preview.label} v${preview.version}` : undefined}
-						onDeploy={deploy}
-						onChain={!!preview?.onChain && !previewing}
-						onRecord={record}
-						onAgain={() => {
-							if ((phase.kind === "done" || phase.kind === "error") && phase.id) app.dismiss(phase.id);
-							setPhase({ kind: "idle" });
-							setDraft({ version: "" });
-						}}
-						onShowErrors={() => setShowAll(true)}
-						hasLocalErrors={localErrors.length > 0}
-					/>
+					{/* Download and the action button: the same 16px from the divider and from each other */}
+					<div className="mt-1 grid gap-4">
+						{preview?.tx && phase.kind !== "done" && (
+							<div className="flex justify-end"><Downloads contract={contract} preview={preview} /></div>
+						)}
+						<Action
+							phase={phase}
+							ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account}
+							label={preview?.label ? `${preview.label} v${preview.version}` : undefined}
+							onDeploy={deploy}
+							onChain={!!preview?.onChain && !previewing}
+							onRecord={record}
+							onAgain={() => {
+								if ((phase.kind === "done" || phase.kind === "error") && phase.id) app.dismiss(phase.id);
+								setPhase({ kind: "idle" });
+								setDraft({ version: "" });
+							}}
+							onShowErrors={() => setShowAll(true)}
+							hasLocalErrors={localErrors.length > 0}
+						/>
+					</div>
 				</div>
 			</Section>
 		</div>
@@ -386,7 +389,11 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	if (localErrors.length) {
 		return (
 			<div className="grid gap-2 text-sm">
-				{missing.length > 0 && <p className="text-destructive">Needs {missing.join(", ")}</p>}
+				{missing.length > 0 && (
+					<p className="text-destructive">
+						Needs {missing.map((m, i) => <span key={m}>{i > 0 && ", "}<code className="font-mono text-[0.92em]">{m}</code></span>)}
+					</p>
+				)}
 				{invalid.slice(0, 4).map((e) => <p key={e.path} className="rounded-md bg-destructive/10 px-3 py-2 text-destructive [overflow-wrap:anywhere]">{e.path}: {e.message}</p>)}
 			</div>
 		);
@@ -628,7 +635,7 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 		);
 	}
 	return (
-		<div className="mt-2 grid gap-2">
+		<div className="grid gap-2">
 			{main}
 			{phase.kind === "error" && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{phase.message}</p>}
 		</div>
