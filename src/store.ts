@@ -27,6 +27,8 @@ export type DeploymentRecord = {
 	deployedBytecode: Hex;
 	metadata: string;
 	// quench
+	/** the quench version that wrote the record (absent on records written before quench stamped it) */
+	quench?: string;
 	label: string;
 	version: number;
 	artifact: string;

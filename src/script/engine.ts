@@ -33,7 +33,7 @@ import { ensResolver, resolveNames, resolveValue } from "../ens.ts";
 import { coerceArgs, coerceValue, looksLikeName, parseInteger, ValueError } from "../values.ts";
 import type { JournalStep, SentStep } from "./journal.ts";
 import { Journal, sameTx, sentStep } from "./journal.ts";
-import { l1Fee } from "../l1fee.ts";
+import { l1Fee, lineaGasPrice } from "../l1fee.ts";
 import type { SafeInfo } from "../safe.ts";
 import { findExecution, safeInfo } from "../safe.ts";
 import { oversizedBatch, TX_GAS_CAP } from "./batch.ts";
@@ -378,11 +378,14 @@ export async function simulate(target: Context, scriptPath: string, opts: Simula
 		try {
 			const real = target.chain.client;
 			const [block, tip] = await Promise.all([real.getBlock(), real.estimateMaxPriorityFeePerGas().catch(() => 0n)]);
-			const price = block.baseFeePerGas !== null && block.baseFeePerGas !== undefined ? block.baseFeePerGas + tip : await real.getGasPrice();
+			const base = block.baseFeePerGas ?? undefined;
+			// Linea: without the L1 data part of its priority fee, which is each step's l1Fee
+			const linea = await lineaGasPrice(real, base ?? 0n);
+			const price = linea ?? (base !== undefined ? base + tip : await real.getGasPrice());
 			plan.gasPrice = price.toString();
 			// rollups: each unsent transaction's L1 data fee, which the fork's gasUsed leaves out
 			const steps = plan.units.flatMap((u) => u.steps).filter((s) => !s.replayed);
-			const fees = await Promise.all(steps.map((s) => l1Fee(real, { to: s.tx.to, data: s.tx.data, value: BigInt(s.tx.value), gas: BigInt(s.gas) }, price)));
+			const fees = await Promise.all(steps.map((s) => l1Fee(real, { to: s.tx.to, data: s.tx.data, value: BigInt(s.tx.value), gas: BigInt(s.gas), from: plan.sender }, price)));
 			let l1 = 0n;
 			fees.forEach((f, i) => {
 				if (!f) return;

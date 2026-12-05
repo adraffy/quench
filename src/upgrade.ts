@@ -136,12 +136,22 @@ export async function upgrade() {
 	console.log(c.gray("  restart quench to use the new version"));
 }
 
-/** Which quench this is: package version, commit, and how it was installed. */
-export async function versionInfo(pkgRoot = PKG_ROOT): Promise<{ version: string; commit?: string; how: string; dir: string }> {
+let ownVersion: string | undefined;
+
+/** quench's package version ("?" if package.json can't be read). */
+export function quenchVersion(pkgRoot = PKG_ROOT): string {
+	if (pkgRoot === PKG_ROOT && ownVersion) return ownVersion;
 	let version = "?";
 	try {
 		version = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8")).version;
 	} catch {}
+	if (pkgRoot === PKG_ROOT) ownVersion = version;
+	return version;
+}
+
+/** Which quench this is: package version, commit, and how it was installed. */
+export async function versionInfo(pkgRoot = PKG_ROOT): Promise<{ version: string; commit?: string; how: string; dir: string }> {
+	const version = quenchVersion(pkgRoot);
 	const how = detectInstall(pkgRoot);
 	if (how.kind === "bun-global") {
 		const v = installedVersion(how.globalDir);

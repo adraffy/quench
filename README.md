@@ -179,7 +179,7 @@ Type an ENS name where an address goes, and quench shows the address it resolves
 
 ## Deployments
 
-Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (label, version, salt, method, code hash, compiler settings, verification status).
+Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (the quench version that wrote it, label, version, salt, method, code hash, compiler settings, verification status).
 
 - **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
 - Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available too (under *Creation Method* in the *Record* section), for EOA wallets.
@@ -250,7 +250,7 @@ Any variable in those `.env` files is available to quench and forge, so the glob
 
 Previews and plans also show the cost in USD, for ETH and the other common gas tokens (POL, CELO, BNB, AVAX, xDAI, MNT). Prices come from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. Testnets and anvil use the mainnet token's price. Turn it off in **Settings**; then quench makes no price requests.
 
-Costs are gas × the current fee, plus the L1 data fee on rollups: what the rollup charges for posting the transaction to Ethereum. quench recognizes OP-stack chains (Base, OP, Celo, …) and Arbitrum chains by the fee contract each keeps at a fixed address, so this works on any of them, not only the named ones. (On an anvil fork of Arbitrum it can't be estimated, since anvil doesn't run Arbitrum's built-in contracts.)
+Costs are gas × the current fee, plus the L1 data fee on rollups: what the rollup charges for posting the transaction to Ethereum. quench recognizes OP-stack chains (Base, OP, Celo, …) and Arbitrum chains by the fee contract each keeps at a fixed address, so this works on any of them, not only the named ones. (On an anvil fork of Arbitrum it can't be estimated, since anvil doesn't run Arbitrum's built-in contracts.) On Linea, the data cost is part of the priority fee, which grows with the transaction's compressed size; quench shows it the same way, as Linea's own estimate (`linea_estimateGas`) where the transaction can run on the chain as it is, and otherwise estimated from the transaction's size.
 
 ## Source and ABI
 

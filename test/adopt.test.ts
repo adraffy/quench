@@ -2,7 +2,7 @@
 // arguments, so quench records it instead of failing (or sending it again).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Address, Hex } from "viem";
 import type { AppContext } from "../src/app.ts";
@@ -46,6 +46,7 @@ describe("adopting", () => {
 		expect(result.errors).toEqual([]);
 		const r = await adopt(ctx, prepared!);
 		expect(r).toMatchObject({ address, label: "Owned", version: 1, adopted: true, transactionHash: hash, deployer: bob, method: "create2" });
+		expect(r.quench).toBe(JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")).version);
 		expect(ctx.store.get("Owned", 1)?.address).toBe(address);
 		// now it's recorded: the next prepare is the next version
 		expect((await prepare(ctx, { contract: "Owned", label: "Owned", from: alice })).result.version).toBe(2);

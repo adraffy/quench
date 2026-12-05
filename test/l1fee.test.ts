@@ -6,11 +6,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Address, Hex, PublicClient } from "viem";
-import { createPublicClient, http } from "viem";
+import { createPublicClient, custom, http } from "viem";
+import { linea } from "viem/chains";
 import { createContext } from "../src/app.ts";
 import type { AppContext } from "../src/app.ts";
 import { prepare } from "../src/deploy.ts";
-import { l1Fee, rollupKind } from "../src/l1fee.ts";
+import { l1Fee, lineaCosts, lineaGasPrice, rollupKind } from "../src/l1fee.ts";
 import { simulate } from "../src/script/engine.ts";
 import { EXAMPLE, startAnvil, tempProject } from "./helpers.ts";
 
@@ -86,5 +87,65 @@ export default plan()
 		expect(steps.map((s) => s.l1Fee)).toEqual(["1000", "1000"]);
 		expect(p.l1Fee).toBe("2000");
 		expect(BigInt(p.cost!)).toBe(BigInt(p.gas) * BigInt(p.gasPrice!) + 2000n);
+	});
+});
+
+// Linea publishes its costs in each block's extraData (here as on mainnet: 0.03 gwei fixed,
+// 1.394682 gwei per compressed byte) and prices a transaction with linea_estimateGas.
+const LINEA_EXTRA = `0x01${"00007530"}${"001547fa"}${"0000b60b"}${"00".repeat(19)}` as Hex;
+
+const fakeLinea = ({ chainId = 59144, extraData = LINEA_EXTRA, estimate }: { chainId?: number; extraData?: Hex; estimate?: { gasLimit: Hex; priorityFeePerGas: Hex } } = {}) =>
+	createPublicClient({
+		chain: { ...linea, id: chainId },
+		transport: custom({
+			async request({ method }: { method: string }) {
+				if (method === "eth_chainId") return `0x${chainId.toString(16)}`;
+				if (method === "eth_getCode") return "0x";
+				if (method === "eth_getBlockByNumber") return { number: "0x10", hash: `0x${"11".repeat(32)}`, baseFeePerGas: "0x7", extraData, timestamp: "0x1", transactions: [] };
+				if (method === "linea_estimateGas" && estimate) return { baseFeePerGas: "0x7", ...estimate };
+				throw new Error(`${method} not supported`);
+			},
+		}),
+	}) as PublicClient;
+
+describe("Linea", () => {
+	test("its costs come from the block's extraData", () => {
+		expect(lineaCosts(LINEA_EXTRA)).toEqual({ fixed: 30_000_000n, variable: 1_394_682_000n });
+		expect(lineaCosts("0x")).toBeUndefined();
+		expect(lineaCosts(`0xd883010e0c846765746888676f312e32322e34856c696e7578` as Hex)).toBeUndefined(); // geth's vanity data
+	});
+
+	test("recognized by chain id and extraData; the gas price is the base fee plus the fixed cost", async () => {
+		expect(await rollupKind(fakeLinea())).toBe("linea");
+		expect(await rollupKind(fakeLinea({ chainId: 1 }))).toBeNull();
+		expect(await rollupKind(fakeLinea({ extraData: "0x" }))).toBeNull(); // an anvil fork of Linea
+		expect(await lineaGasPrice(fakeLinea(), 7n)).toBe(7n + 36_000_000n);
+		expect(await lineaGasPrice(fakeLinea({ chainId: 1 }), 7n)).toBeUndefined();
+	});
+
+	test("L1 data: Linea's own figure for a transaction it can estimate, otherwise from the compressed size", async () => {
+		// linea_estimateGas: 38,550,274 wei per gas over 21,000 gas, of which 36,000,000 is the fixed cost
+		const exact = fakeLinea({ estimate: { gasLimit: "0x5208", priorityFeePerGas: "0x24c3b02" } });
+		expect(await l1Fee(exact, { to: ALICE, data: "0x", from: ALICE }, 1n)).toEqual({ wei: 2_550_274n * 21_000n, kind: "linea" });
+		// Linea can't run it (e.g. it calls a contract an earlier step deploys): 1.2 × the variable cost × the deflated transaction
+		const small = await l1Fee(fakeLinea(), { to: ALICE, data: "0x" }, 1n);
+		const big = await l1Fee(fakeLinea(), { to: ALICE, data: `0x${crypto.getRandomValues(new Uint8Array(2000)).toHex()}` as Hex, from: ALICE }, 1n);
+		// a sender Linea refuses (no ether for gas): asked again without one
+		const refused = createPublicClient({
+			chain: linea,
+			transport: custom({
+				async request({ method, params }: { method: string; params?: unknown[] }) {
+					if (method === "eth_chainId") return "0xe708";
+					if (method === "eth_getCode") return "0x";
+					if (method === "eth_getBlockByNumber") return { number: "0x10", hash: `0x${"11".repeat(32)}`, baseFeePerGas: "0x7", extraData: LINEA_EXTRA, timestamp: "0x1", transactions: [] };
+					if (method === "linea_estimateGas" && !(params?.[0] as { from?: string }).from) return { baseFeePerGas: "0x7", gasLimit: "0x5208", priorityFeePerGas: "0x24c3b02" };
+					throw new Error("transaction up-front gas cost exceeds transaction sender account balance");
+				},
+			}),
+		}) as PublicClient;
+		expect(await l1Fee(refused, { to: ALICE, data: "0x", from: ALICE }, 1n)).toEqual({ wei: 2_550_274n * 21_000n, kind: "linea" });
+		expect(small?.kind).toBe("linea");
+		expect(small!.wei % ((1_394_682_000n * 12n) / 10n)).toBe(0n);
+		expect(big!.wei / ((1_394_682_000n * 12n) / 10n)).toBeGreaterThan(2000n);
 	});
 });
