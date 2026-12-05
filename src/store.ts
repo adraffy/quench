@@ -42,6 +42,8 @@ export type DeploymentRecord = {
 	method: "create2" | "create";
 	salt?: Hex;
 	value?: string;
+	/** the libraries linked into the code, by fully qualified name ("src/Lib.sol:Lib") */
+	libraries?: Record<string, Address>;
 	codeHash: Hex;
 	argsEncoded: Hex;
 	compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };

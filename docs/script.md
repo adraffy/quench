@@ -22,7 +22,7 @@ quench deploy/ens.ts              # simulate, open the browser: review the plan,
 | Unit | |
 |---|---|
 | `.prompt(key, type, { label, default, description })` | A value from the form in the browser, or `--set key=…`. `type` is an ABI type (`uint256`, `address`, `string`, …). |
-| `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if that version is already recorded with the same code and arguments. If it differs, the plan stops and says what changed. `opts.salt` and `opts.method` (`"create2"` or `"create"`) override the defaults. `args` returning `null` skips the unit. |
+| `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if that version is already recorded with the same code and arguments. If it differs, the plan stops and says what changed. `opts.salt` and `opts.method` (`"create2"` or `"create"`) override the defaults. `args` returning `null` skips the unit. A contract that links libraries can't be deployed by a plan yet (the plan stops and says so); deploy it from the picker and `use` it. |
 | `.use(key, label, { version })` | A recorded deployment (default: the latest version), as-is. |
 | `.at(key, contract, address)` | Any contract, by its ABI and address. |
 | `.call(key, fn)` | Transactions: each state-changing method call in `fn` is one. |

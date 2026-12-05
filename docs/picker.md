@@ -68,8 +68,10 @@ type Contract = {
   name: string;          // "B"
   path: string;          // "src/A.sol"
   category: "src" | "lib" | "test" | "script" | "other";  // by path prefix, using forge config dirs
-  deployable: boolean;   // bytecode.object !== "0x" (abstract contracts & interfaces are "0x")
-  blocked?: string;      // e.g. "needs library linking" when linkReferences is non-empty
+  deployable: boolean;   // bytecode.object !== "0x" (abstract contracts & interfaces are "0x"); false for a library of internal functions only (empty ABI)
+  blocked?: string;      // why a deployable contract can't be deployed by quench yet
+  library?: true;        // code starts with call protection (PUSH20 0 ADDRESS EQ, legacy pipeline), the source declares `library Name` (via-IR has no call protection), or another contract links it
+  links?: string[];      // fully qualified names from bytecode + deployedBytecode linkReferences
   abi: Abi;
   ctor?: AbiConstructor;
   bytecode: Hex;
@@ -118,11 +120,11 @@ Once a transaction is submitted the server owns it: it waits for the receipt, ch
 
 ## Prepare (the core of the preview)
 
-1. Look up the contract; reject if not deployable / blocked.
+1. Look up the contract; reject if not deployable / blocked. Link its libraries (`src/link.ts`): each `links` entry gets the address the form chose, else its default (below). No code there is an error; code that isn't the build's library is a warning. The placeholders `__$<first 17 bytes of keccak256(fqn)>$__` in both bytecodes are replaced, and the linked copy is used from here on (initcode, record, code hash).
 2. Encode: `initcode = bytecode ++ abi.encode(ctorArgs)` via viem `encodeDeployData`. Encoding errors → `errors[]` with the param path (`cfg.c[2]`).
 3. Version rules: `version` must not exist for `label` and must be higher than all recorded versions → else `errors[]`.
 4. Tx + address:
-   - **CREATE2:** `salt = keccak256(abi.encode(label, version))` unless given. `to = 0x4e59b448…956C`, `data = salt ++ initcode`. Address via `getContractAddress({ opcode: "CREATE2", from: factory, salt, bytecode: initcode })`.
+   - **CREATE2:** `salt = keccak256(abi.encode(label, version))` unless given; for a library, salt 0 (as `forge script` deploys libraries, so the address is the same on every chain and matches forge's). `to = 0x4e59b448…956C`, `data = salt ++ initcode`. Address via `getContractAddress({ opcode: "CREATE2", from: factory, salt, bytecode: initcode })`.
    - **CREATE:** `to = null`, `data = initcode`, address from `from` + pending nonce. Only offered when `from` has no code (EOA, or EIP-7702 delegated EOA).
 5. Predicted address already has code: with CREATE2 it's this exact deployment (the address commits to salt + init code), so the result says `onChain` and the preview offers **Record Label vN** (`POST /api/adopt {prepareId, verify}` → `adopt()`: finds the creating transaction by binary search for the first block with code, then a transaction there to the factory with this data; without archive state, or when the factory was called from inside a contract, the record has no transaction). With CREATE it's an error.
 6. Simulate: `eth_call` the tx from `from`. Revert → decode against the contract's ABI errors → `errors[]`.
@@ -130,6 +132,16 @@ Once a transaction is submitted the server owns it: it waits for the receipt, ch
 8. CREATE2 ownership check (`src/owner.ts`): one `eth_call` runs a small probe contract, placed with a state override, that deploys through the factory and then reads `owner()` and `hasRole(DEFAULT_ADMIN_ROLE, factory)` on the new contract in the same call. If the factory would be the owner or admin, the preview warns (`ownership`, also in `warnings`). State overrides work on more RPCs than `eth_simulateV1`; if the RPC refuses them, there's no warning.
 
 The UI calls prepare (debounced) whenever the form becomes valid, so the preview stays live.
+
+## Libraries
+
+`GET /api/libraries?contract=<id>` lists, for each library the contract links, the choices (`librarySlots` in `src/link.ts`):
+
+- the build's library at salt 0 (`deterministic`), with the libraries it links at their own salt-0 addresses;
+- every record whose `artifact` is the library, grouped by address, each marked `sameCode` when the build linked to that record's own `libraries` hashes to its `codeHash`;
+- whether each has code on this chain.
+
+`default` is the salt-0 address if it has code, else the newest record with the same code that has code; with neither, prepare says to deploy the library first. The form's *Libraries* section shows the choices as radios plus an *Other address* field, and a **Deploy <Library>** button on the salt-0 choice when it isn't deployed (prepare + send + `/api/submitted`, like the main button, with the library's default label and version). The record keeps `libraries` (fqn → address); `buildStatus` and the Libraries choices compare code after linking the build to the record's libraries; verification adds `--libraries <fqn>:<address>` for each.
 
 ## Constructor form
 
@@ -200,7 +212,7 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 ## UI screens
 
 - **Header:** the project's folder name (with the quench icon), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet (its primary ENS name when it has one); banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
-- **Left:** contract list with search and `src` / `lib` / `test` / `script` filters. Badges: deployment count, "needs libraries". Abstract contracts and interfaces hidden.
+- **Left:** contract list with search and `src` / `lib` / `test` / `script` filters. Badges: deployment count; libraries have a library icon, and a contract's tooltip names the libraries it links. Abstract contracts, interfaces and internal-only libraries hidden.
 - **Main:** contract name, path and compiler, *Source* and *ABI* buttons → *Constructor* → *Record* (label, version, recorded versions + history; under a "Verify after deploy" divider, one checkbox per verifier; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata and downloads, warnings such as the CREATE2 ownership check, then Deploy below a divider).
 - **Deployments tab:** confirming deploys first, then records on this chain: label + version, contract, full address, date, method, status (on chain, no code, or different code, plus "build differs" on a label's latest version when the build has other code; the same check as `quench check`), verification (hidden on anvil); an **Export** menu (JSON, JSON with ABIs, TypeScript, Markdown) for this chain.
 

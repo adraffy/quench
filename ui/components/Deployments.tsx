@@ -61,7 +61,10 @@ export function Deployments() {
 										{d.adopted && <Badge variant="outline" className="ml-2" title="recorded from code already at its CREATE2 address, not deployed by quench">adopted</Badge>}
 
 									</td>
-									<td className="px-4 py-2.5 font-mono text-xs" title={d.artifact}>{d.artifact.split(":").at(-1)}</td>
+									<td className="px-4 py-2.5 font-mono text-xs" title={[d.artifact, ...Object.entries(d.libraries ?? {}).map(([l, a]) => `linked to ${l} at ${a}`)].join("\n")}>
+										{d.artifact.split(":").at(-1)}
+										{d.libraries && <span className="text-muted-foreground"> + {Object.keys(d.libraries).map((l) => l.split(":").at(-1)).join(", ")}</span>}
+									</td>
 									<td className="px-4 py-2.5"><Hex value={d.address} nowrap /></td>
 									<td className="px-4 py-2.5 whitespace-nowrap" title={`block ${d.block}`}>{new Date(d.timestamp).toLocaleString()}</td>
 									<td className="px-4 py-2.5 text-xs">{d.method.toUpperCase()}</td>

@@ -486,7 +486,7 @@ async function newCommand(path: string | undefined, values: Values) {
 	if (!path) throw new QuenchError("usage: quench new <plan.ts>   (e.g. quench new deploy/plan.ts)");
 	if (!/\.(ts|mts)$/.test(path)) throw new QuenchError(`a plan is a TypeScript file: ${path}.ts?`);
 	const { project, contracts } = await loadForTypes(values);
-	const pick = contracts.find((x) => x.deployable && !x.blocked && x.category === "src");
+	const pick = contracts.find((x) => x.deployable && !x.blocked && !x.library && !x.links && x.category === "src");
 	const r = scaffold(project.root, resolve(path), pick);
 	writeTypes(project.root, contracts);
 	const rel = (p: string) => relative(process.cwd(), p) || p;

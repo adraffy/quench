@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Address, Hex } from "viem";
+import { encodeFunctionData } from "viem";
 import { startApp } from "../src/app.ts";
 import "./helpers.ts"; // isolates the global config dir
 
@@ -48,12 +49,15 @@ test("every example contract is deployable", async () => {
 	expect(deployable).toEqual([
 		"src/Counter.sol:Counter",
 		"src/Counter.sol:CounterFactory",
+		"src/Ledger.sol:Ledger",
 		"src/Registry.sol:Registry",
 		"src/Splitter.sol:Splitter",
 		"src/Token.sol:Token",
 		"src/Treasury.sol:Treasury",
 		"src/Vault.sol:Vault",
 		"src/legacy/Counter.sol:Counter",
+		// Percent, a library of internal functions only, is copied into Ledger: nothing to deploy
+		"src/libraries/Stats.sol:Stats",
 	]);
 });
 
@@ -122,3 +126,47 @@ test("a contract's sources, NatSpec and ABI", async () => {
 	expect(abi.headers.get("content-disposition")).toContain("Vault.abi.json");
 	expect(JSON.parse(await abi.text())).toEqual(data.abi);
 });
+
+test("Ledger links the Stats library: deployed first (salt 0, like forge script), then linked by default", async () => {
+	const STATS = "src/libraries/Stats.sol:Stats";
+	const { data: contracts } = await api("/api/contracts");
+	const info = (id: string) => contracts.find((c: { id: string }) => c.id === id);
+	expect(info(STATS)).toMatchObject({ library: true, deployable: true });
+	expect(info("src/Ledger.sol:Ledger")).toMatchObject({ links: [STATS] });
+
+	// nothing to link to yet
+	const before = await api("/api/libraries?contract=src/Ledger.sol:Ledger");
+	expect(before.data).toMatchObject([{ fqn: STATS, name: "Stats", contract: STATS, choices: [{ deterministic: true, onChain: false, records: [] }] }]);
+	expect(before.data[0].default).toBeUndefined();
+	const blocked = await api("/api/prepare", { contract: "Ledger", args: ["250"], from });
+	expect(blocked.data.errors).toEqual([{ path: `libraries.${STATS}`, message: "Stats isn't deployed on Anvil: deploy it first, or give the address of one" }]);
+
+	const stats = await deploy("Stats", []);
+	expect(stats.address).toBe(before.data[0].choices[0].address);
+	const after = await api("/api/libraries?contract=src/Ledger.sol:Ledger");
+	expect(after.data[0]).toMatchObject({ default: stats.address, choices: [{ address: stats.address, onChain: true, records: [{ label: "Stats", version: 1, sameCode: true }] }] });
+
+	const ledger = (await deploy("Ledger", ["250"])) as { address: Address; libraries?: Record<string, Address> };
+	expect(ledger.libraries).toEqual({ [STATS]: stats.address });
+	const { client } = app.ctx.chain;
+	const abi = [
+		{ type: "function", name: "add", inputs: [{ name: "amount", type: "uint256" }], outputs: [], stateMutability: "nonpayable" },
+		{ type: "function", name: "average", inputs: [], outputs: [{ name: "", type: "uint256" }], stateMutability: "view" },
+	] as const;
+	for (const amount of [1000n, 3000n]) {
+		const hash = await client.request({ method: "eth_sendTransaction", params: [{ from, to: ledger.address, data: encodeFunctionData({ abi, functionName: "add", args: [amount] }) }] } as never);
+		await client.waitForTransactionReceipt({ hash: hash as Hex });
+	}
+	// less the 2.5% fee (Percent, inlined), averaged by Stats (linked)
+	expect(await client.readContract({ address: ledger.address, abi, functionName: "average" })).toBe(1950n);
+
+	const { data: checks } = await api("/api/check");
+	for (const label of ["Stats", "Ledger"]) expect(checks.find((c: { label: string }) => c.label === label)).toMatchObject({ code: "ok", build: "same" });
+
+	// another address: it must have code, and other code than the build's library is flagged
+	const none = await api("/api/prepare", { contract: "Ledger", args: ["250"], from, libraries: { [STATS]: from } });
+	expect(none.data.errors).toEqual([{ path: `libraries.${STATS}`, message: `no code at ${from}` }]);
+	const other = await api("/api/prepare", { contract: "Ledger", args: ["250"], from, libraries: { [STATS]: ledger.address } });
+	expect(other.data.warnings).toContain(`the Stats at ${ledger.address} isn't the Stats in this build`);
+	expect(other.data.libraries).toEqual({ [STATS]: ledger.address });
+}, 60_000);

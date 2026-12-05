@@ -67,6 +67,7 @@ export function verifyArgs(root: string, chainId: number, r: StoredDeployment, v
 	];
 	if (verifier === "blockscout" && opts.blockscout) args.push("--verifier-url", blockscoutApi(opts.blockscout));
 	if (r.argsEncoded && r.argsEncoded !== "0x") args.push("--constructor-args", r.argsEncoded);
+	for (const [fqn, address] of Object.entries(r.libraries ?? {})) args.push("--libraries", `${fqn}:${address}`);
 	if (r.compiler.optimizer.enabled) args.push("--num-of-optimizations", String(r.compiler.optimizer.runs));
 	if (r.compiler.evmVersion) args.push("--evm-version", r.compiler.evmVersion);
 	if (r.compiler.viaIR) args.push("--via-ir");

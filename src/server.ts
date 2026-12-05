@@ -12,6 +12,7 @@ import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { adopt, finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
+import { librarySlots } from "./link.ts";
 import type { ExportFormat } from "./export.ts";
 import { exportFilename, FORMATS, renderExport } from "./export.ts";
 import { QuenchError } from "./errors.ts";
@@ -117,6 +118,7 @@ function summarize(r: StoredDeployment) {
 		args: r.args,
 		deployer: r.deployer,
 		method: r.method,
+		libraries: r.libraries,
 		block: r.block,
 		timestamp: r.timestamp,
 		transactionHash: r.transactionHash,
@@ -138,6 +140,8 @@ function contractInfo(c: Contract, deployments: number) {
 		category: c.category,
 		deployable: c.deployable,
 		blocked: c.blocked,
+		library: c.library,
+		links: c.links,
 		ctor: c.ctor ?? null,
 		compiler: c.compiler.version,
 		optimizer: c.compiler.optimizer,
@@ -548,6 +552,16 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const code = await ctx.chain.client.getCode({ address });
 			// EIP-7702 delegated EOAs (0xef0100…) still sign as EOAs
 			return json({ contract: !!code && code !== "0x" && !code.toLowerCase().startsWith("0xef0100") });
+		}
+		if (method === "GET" && path === "/api/libraries") {
+			const c = ctx.contracts.find((x) => x.id === new URL(req.url).searchParams.get("contract"));
+			if (!c) return fail(404, "no such contract");
+			ctx.store.reload();
+			const hasCode = async (address: Address) => {
+				const code = await ctx.chain.client.getCode({ address });
+				return !!code && code !== "0x";
+			};
+			return json(await librarySlots(ctx.contracts, ctx.store.all(), c, hasCode));
 		}
 		if (method === "GET" && path === "/api/candidates") {
 			const type = new URL(req.url).searchParams.get("type");

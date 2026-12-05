@@ -1,4 +1,4 @@
-import { FileCode2, Loader2, Search } from "lucide-react";
+import { FileCode2, Library, Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candidates, ContractInfo, Deployment, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 import { api, hasToken } from "./api.ts";
@@ -290,7 +290,7 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 							<button
 								key={c.id}
 								type="button"
-								title={c.blocked ?? c.id}
+								title={c.blocked ?? (c.library ? `${c.id} (library)` : c.links?.length ? `${c.id}\nlinks ${c.links.map((l) => l.split(":").at(-1)).join(", ")}` : c.id)}
 								onClick={() => onSelect(c.id)}
 								className={cn(
 									"flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent",
@@ -298,7 +298,7 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 									c.blocked && "text-muted-foreground",
 								)}
 							>
-								<FileCode2 className="size-3.5 shrink-0 text-muted-foreground" />
+								{c.library ? <Library className="size-3.5 shrink-0 text-muted-foreground" /> : <FileCode2 className="size-3.5 shrink-0 text-muted-foreground" />}
 								<span className="truncate">{c.name}</span>
 								{c.deployments > 0 && <Badge variant="secondary" className="ml-auto h-5 px-1.5 text-[11px]">{c.deployments}</Badge>}
 							</button>

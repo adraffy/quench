@@ -22,6 +22,7 @@ import { findContracts } from "../artifacts.ts";
 import { spawnAnvil } from "../anvil.ts";
 import { resolveChain } from "../chain.ts";
 import { codeHash } from "../codehash.ts";
+import { libraryName } from "../link.ts";
 import type { Context, Method, Prepared } from "../deploy.ts";
 import { adopt, defaultSalt, describeRevert, finalize, isInsufficientFunds, prepare } from "../deploy.ts";
 import { fromVar } from "../env.ts";
@@ -855,6 +856,7 @@ class Runner {
 		if (other) throw new ScriptError(`"${other}" already deploys ${label} v${version}; give this one its own label: { as: "…" }`);
 		this.deployedHere.set(`${label}@${version}`, up.key);
 
+		if (c.links?.length) throw new ScriptError(`${c.name} calls the library ${c.links.map(libraryName).join(", ")}; plans can't link libraries yet: deploy it from the picker`);
 		const values = await this.coerce(c.ctor?.inputs ?? [], args, `deploy("${name}")`);
 		const initcode = encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args: values } as never);
 		const argsEncoded = `0x${initcode.slice(c.bytecode.length)}` as Hex;

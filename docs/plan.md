@@ -14,7 +14,7 @@ A browser-signed deployment tool for Foundry projects. Run one command in a forg
 
 ## Non-goals (for now)
 
-Proxies/upgrades, Solidity library linking, multi-chain in one run, general contract interaction UI, watch mode.
+Proxies/upgrades, library linking in plans (the picker links), multi-chain in one run, general contract interaction UI, watch mode.
 
 ## CLI
 
@@ -219,4 +219,4 @@ Infrastructure:
 - **Browser end-to-end tests** (Playwright with the built-in anvil wallet), so layout and flow regressions are caught without checking by hand.
 - **`--compile` single binary**: needs the UI bundle and CSS built ahead of time.
 
-Revisit (non-goals today): a `deployProxy` unit for ERC-1967 proxies with `initialize`; library linking; running one plan on several chains.
+Revisit (non-goals today): a `deployProxy` unit for ERC-1967 proxies with `initialize`; library linking in plans (deploy each library at salt 0 as a unit, like the picker); running one plan on several chains.
