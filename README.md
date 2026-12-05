@@ -110,7 +110,7 @@ quench listens on `127.0.0.1` by default. To use it from another computer, eithe
 
 ### The contract list
 
-The list on the left shows every deployable contract, by folder (the default) or by file, with a search box. Contracts have a blue file icon and libraries a brown book. In the folder view, a top folder with no `src` contracts (`lib/`, `test/`, `script/`) starts closed; in the file view, `src` / `lib` / `test` / `script` filters appear when more than one of them has contracts. The view, the open folders and the filters are remembered in your browser.
+The list on the left shows every deployable contract, by folder (the default) or by file, with a search box. Contracts have a blue file icon and libraries a brown book. In the folder view, a top folder with no `src` contracts (`lib/`, `test/`, `script/`) starts closed; in the file view, `src` / `lib` / `test` / `script` filters appear when more than one of them has contracts. Drag the line between the list and the page to make it wider (double-click resets it). The view, the open folders, the filters and the width are remembered in your browser.
 
 ## Deployment plans
 
