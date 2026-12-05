@@ -93,6 +93,10 @@ export type ContractInfo = {
 	category: "src" | "lib" | "test" | "script" | "other";
 	deployable: boolean;
 	blocked?: string;
+	/** a Solidity library: deployed on its own (salt 0 by default) and linked into the contracts that call it */
+	library?: boolean;
+	/** libraries this contract links, by fully qualified name */
+	links?: string[];
 	ctor: { inputs: readonly AbiParameter[]; stateMutability: string } | null;
 	compiler: string;
 	optimizer: { enabled: boolean; runs: number };
@@ -120,6 +124,8 @@ export type Deployment = {
 	args: unknown[];
 	deployer?: Address;
 	method: "create2" | "create";
+	/** the libraries linked into it (fully qualified name → address) */
+	libraries?: Record<string, Address>;
 	block: number;
 	timestamp: string;
 	transactionHash?: Hex;
@@ -160,6 +166,23 @@ export type EnsResult = { name: string; address: Address | null; via: string; er
 
 export type Candidates = { interface: string | null; matched: boolean; deployments: Deployment[] };
 
+/** GET /api/libraries: a library a contract links, and the deployments of it the form can choose from. */
+export type LibrarySlot = {
+	fqn: string;
+	name: string;
+	/** the build's library, to deploy it from the form */
+	contract?: string;
+	choices: {
+		address: Address;
+		onChain: boolean;
+		/** where quench (and forge script) deploy this build's library: CREATE2 with salt 0 */
+		deterministic?: boolean;
+		records: { label: string; version: number; sameCode: boolean }[];
+	}[];
+	/** used when nothing is chosen */
+	default?: Address;
+};
+
 export type PrepareInput = {
 	contract: string;
 	args: unknown[];
@@ -168,6 +191,8 @@ export type PrepareInput = {
 	version?: number;
 	method?: "create2" | "create";
 	salt?: string;
+	/** fully qualified name → address, for libraries chosen in the form (the rest get their default) */
+	libraries?: Record<string, string>;
 	from: Address;
 };
 
@@ -178,6 +203,7 @@ export type PrepareResult = {
 	version?: number;
 	method?: "create2" | "create";
 	salt?: Hex;
+	libraries?: Record<string, Address>;
 	tx?: { to: Address | null; data: Hex; value: string };
 	initcode?: Hex;
 	argsEncoded?: Hex;

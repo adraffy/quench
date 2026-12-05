@@ -33,6 +33,7 @@ src/
   store.ts            deployments/<chainId>/<label>/v<N>.json; dot-folders are ignored
   deploy.ts           prepare (encode, predict, simulate, gas) and finalize (receipt → record)
   codehash.ts         creation code hash without the CBOR metadata (what "same code" means)
+  link.ts             Solidity libraries: placeholders, linking, salt-0 addresses, the picker's library choices
   anvil.ts            spawn anvil (--anvil, plan simulations)
   server.ts           Bun.serve: static UI, /api/*, token + Host checks, pending deploys, runs
   pending.ts          deployments/<chainId>/.pending/ (sent, not yet recorded)
@@ -75,7 +76,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/
-  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender)
+  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Ledger linking the Stats library and inlining Percent)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
 ```
 
@@ -84,7 +85,8 @@ test/
 - **No build step.** TypeScript runs directly on Bun. The UI is bundled with `Bun.build` when the server starts, so restart quench after editing `ui/`. CSS is compiled with `@tailwindcss/node` in `src/ui-css.ts` (the Bun Tailwind plugin skips files under `~/.bun`, i.e. global installs).
 - **The server is authoritative.** The page prepares through `/api/prepare` and signs; the server waits for receipts, checks them, and writes records, so the page can reload or navigate mid-deploy. In a plan run the server drives: the page polls `/api/run` and signs the `request` it finds.
 - **Anvil** (`--anvil`, or an `--rpc` that answers `anvil_nodeInfo`): built-in wallet over `/api/dev/rpc`, records in a temp store (`ephemeral`), verification off. On a fork, real records are shown read-only.
-- **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`.
+- **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`, or 0 for a library (where `forge script` puts it).
+- **Libraries** are linked in `prepare`: the record holds the linked code and `libraries`; anything comparing a record with the build links the build first (`sameCode`). Plans refuse linked contracts for now.
 - **Artifacts are loaded once.** `ctx.contracts` is the build quench loaded; `OutWatch` compares `out/` with it on a timer, and only `/api/rebuild` replaces it (a plan simulated before that can't run).
 - **Plans run twice**: simulated, then live. A live run compares every transaction with the reviewed simulation before asking for a signature, and journals what it sent.
 

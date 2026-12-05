@@ -27,6 +27,10 @@ export type Contract = {
 	deployable: boolean;
 	/** Why a deployable contract can't be deployed by quench yet. */
 	blocked?: string;
+	/** A Solidity library (deployed on its own and linked into the contracts that call it). */
+	library?: true;
+	/** Libraries this contract's code calls, by fully qualified name: their addresses are linked in before deploying. */
+	links?: string[];
 	abi: Abi;
 	ctor?: AbiConstructor;
 	bytecode: Hex;
@@ -39,10 +43,29 @@ export type Contract = {
 	mtime: number;
 };
 
+/** solc's link references: source path → library name → where its address goes */
+type LinkReferences = Record<string, Record<string, unknown>>;
+
+const linkNames = (refs: LinkReferences | undefined) => Object.entries(refs ?? {}).flatMap(([path, libs]) => Object.keys(libs).map((name) => `${path}:${name}`));
+
+/**
+ * Whether `name` in `path` is a library. solc (legacy pipeline) starts a library's code with its
+ * call protection, PUSH20 <its own address> ADDRESS EQ; via-IR doesn't, so the source decides then.
+ */
+function isLibrary(project: Project, path: string, name: string, runtime: Hex): boolean {
+	if (/^0x730{40}3014/i.test(runtime)) return true;
+	try {
+		const src = readFileSync(isAbsolute(path) ? path : join(project.root, path), "utf8");
+		return new RegExp(`(^|[\\s;}])library\\s+${name}\\b`).test(src);
+	} catch {
+		return false;
+	}
+}
+
 type Artifact = {
 	abi: Abi;
-	bytecode: { object: Hex; linkReferences: Record<string, unknown> };
-	deployedBytecode: { object: Hex };
+	bytecode: { object: Hex; linkReferences?: LinkReferences };
+	deployedBytecode: { object: Hex; linkReferences?: LinkReferences };
 	methodIdentifiers?: Record<string, string>;
 	metadata?: {
 		compiler: { version: string };
@@ -110,8 +133,11 @@ export function loadArtifacts(project: Project): Contract[] {
 		if (!path || !name) continue;
 		const settings = a.metadata!.settings;
 		const bytecode = a.bytecode.object;
-		const deployable = bytecode !== "0x" && bytecode.length > 2;
-		const linked = Object.keys(a.bytecode.linkReferences ?? {}).length > 0;
+		const runtime = a.deployedBytecode?.object ?? "0x";
+		const library = bytecode !== "0x" && bytecode.length > 2 && isLibrary(project, path, name, runtime);
+		// a library of internal functions only is copied into its callers: nothing to deploy
+		const deployable = bytecode !== "0x" && bytecode.length > 2 && !(library && !a.abi.some((x) => x.type === "function"));
+		const links = [...new Set([...linkNames(a.bytecode.linkReferences), ...linkNames(a.deployedBytecode?.linkReferences)])].sort();
 		const fqn = `${path}:${name}`;
 		contracts.push({
 			id: fqn,
@@ -120,11 +146,12 @@ export function loadArtifacts(project: Project): Contract[] {
 			path,
 			category: categorize(project, path),
 			deployable,
-			blocked: deployable && linked ? "needs library linking (not supported yet)" : undefined,
+			...(library ? { library: true as const } : {}),
+			...(links.length ? { links } : {}),
 			abi: a.abi,
 			ctor: a.abi.find((x): x is AbiConstructor => x.type === "constructor"),
 			bytecode,
-			deployedBytecode: a.deployedBytecode?.object ?? "0x",
+			deployedBytecode: runtime,
 			selectors: a.methodIdentifiers
 				? Object.values(a.methodIdentifiers).map((s) => `0x${s}` as Hex)
 				: selectorsOf(a.abi),
@@ -152,6 +179,9 @@ export function loadArtifacts(project: Project): Contract[] {
 		for (let i = 2; ids.has(id); i++) id = `${c.id}#${i}`;
 		ids.add((c.id = id));
 	}
+	// whatever another contract links is a library, whichever way it was compiled
+	const linked = new Set(kept.flatMap((c) => c.links ?? []));
+	for (const c of kept) if (linked.has(c.fqn)) c.library = true;
 	kept.sort((a, b) => a.id.localeCompare(b.id));
 	return kept;
 }

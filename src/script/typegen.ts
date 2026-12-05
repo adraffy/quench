@@ -181,7 +181,7 @@ export function generateTypes(contracts: Contract[], labels: Record<string, stri
 	L.push("/** Constructor arguments of the deployable contracts. */");
 	L.push("export interface Deployable {");
 	for (const [k, c] of entries) {
-		if (!c.deployable || c.blocked) continue;
+		if (!c.deployable || c.blocked || c.links?.length) continue;
 		L.push(`\t${str(k)}: [${params(c.ctor?.inputs ?? [])}];`);
 	}
 	L.push("}");

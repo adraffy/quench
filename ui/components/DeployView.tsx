@@ -16,6 +16,8 @@ import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.ts
 import { CopyButton, Hex, Hint, Row, Ver } from "./common.tsx";
 import { ContractButtons } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
+import type { LibraryPick } from "./Libraries.tsx";
+import { chosenLibraries, LibrariesSection } from "./Libraries.tsx";
 import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
 import { Section, SectionDivider } from "./Section.tsx";
@@ -27,7 +29,7 @@ import { VerifyChoices, VerifyStatus } from "./Verify.tsx";
 // Used to preview before a wallet is connected (CREATE2 only: the sender doesn't affect the address).
 const PREVIEW_SENDER: Address = "0x0000000000000000000000000000000000000001";
 
-type Draft = { args: unknown[]; label: string; version: string; value: string; salt: string; method: "create2" | "create" };
+type Draft = { args: unknown[]; label: string; version: string; value: string; salt: string; method: "create2" | "create"; libs?: Record<string, LibraryPick> };
 
 type Phase =
 	| { kind: "idle" }
@@ -109,6 +111,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 		version: draft.version.trim() ? Number(draft.version) : undefined,
 		method,
 		salt: method === "create2" ? draft.salt.trim() || undefined : undefined,
+		libraries: chosenLibraries(draft.libs),
 		from,
 	});
 
@@ -211,7 +214,21 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						{contract.evmVersion && ` · ${contract.evmVersion}`}
 					</div>
 					{contract.blocked && <div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{contract.blocked}</div>}
+					{contract.library && (
+						<p className="mt-1 text-xs text-muted-foreground">
+							A library: contracts that call it are linked to its address. By default it goes where forge script puts it (CREATE2, salt 0), the same address on every chain.
+						</p>
+					)}
 				</div>
+
+				<LibrariesSection
+					contract={contract}
+					picks={draft.libs ?? {}}
+					onChange={(fqn, p) => setDraft({ libs: { ...draft.libs, [fqn]: p } })}
+					used={preview?.libraries}
+					errors={serverErrors}
+					verifyAfter={verifyAfter}
+				/>
 
 				<Section title="Constructor" icon={<Hammer />}>
 					<div className="grid gap-5">
@@ -272,7 +289,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						{method === "create2" && (
 							<div className="grid gap-1.5">
 								<Label>Salt</Label>
-								<Input className="font-mono text-xs" placeholder="default: keccak256(abi.encode(label, version))" value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
+								<Input className="font-mono text-xs" placeholder={contract.library ? "default: 0 (same as forge script)" : "default: keccak256(abi.encode(label, version))"} value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
 							</div>
 						)}
 					</div>
@@ -354,7 +371,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 		return (
 			<div className="grid gap-2 text-sm">
 				{missing.length > 0 && <p className="text-muted-foreground">Needs {missing.join(", ")}</p>}
-				{invalid.slice(0, 4).map((e) => <p key={e.path} className="rounded-md bg-destructive/10 px-3 py-2 text-destructive">{e.path}: {e.message}</p>)}
+				{invalid.slice(0, 4).map((e) => <p key={e.path} className="rounded-md bg-destructive/10 px-3 py-2 text-destructive [overflow-wrap:anywhere]">{e.path}: {e.message}</p>)}
 			</div>
 		);
 	}
@@ -364,7 +381,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 
 	// errors on constructor fields show under the field; others (salt, method, version, value) can be
 	// out of sight (e.g. in the collapsed Advanced section), so show their messages here
-	const argPaths = new Set(argErrorPaths);
+	const argPaths = new Set([...argErrorPaths, "libraries"]);
 	const unplaced = p.errors.filter((e) => !e.path || !argPaths.has(e.path.split(/[.[]/)[0]!));
 	const placed = p.errors.filter((e) => e.path && argPaths.has(e.path.split(/[.[]/)[0]!));
 	const f = p.fees;
@@ -384,7 +401,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	return (
 		<div className="grid gap-2.5">
 			{unplaced.map((e, i) => (
-				<div key={i} className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {e.message}</div>
+				<div key={i} className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive [overflow-wrap:anywhere]"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {e.message}</div>
 			))}
 			{placed.length > 0 && <p className="text-sm text-destructive">Fix the highlighted field{placed.length === 1 ? "" : "s"}.</p>}
 			{p.predictedAddress && (
@@ -416,6 +433,11 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				</>
 			)}
 			{p.label && p.version !== undefined && <Row label="Record">{p.label} <Ver n={p.version} /></Row>}
+			{Object.entries(p.libraries ?? {}).map(([fqn, a]) => (
+				<Row key={fqn} label="Links">
+					<span className="flex min-w-0 items-center gap-1.5" title={fqn}>{fqn.split(":").at(-1)} <Hex value={a} short /></span>
+				</Row>
+			))}
 			{p.gas && <Row label="Gas"><span className="text-gas">{BigInt(p.gas).toLocaleString("en-US")}</span></Row>}
 			{f && (
 				<Row label="Fee">

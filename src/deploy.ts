@@ -23,6 +23,9 @@ import type { DeploymentRecord, StoredDeployment } from "./store.ts";
 import { Store } from "./store.ts";
 import { ensResolver, resolveNames } from "./ens.ts";
 import { l1Fee, lineaGasPrice } from "./l1fee.ts";
+import type { Libraries } from "./link.ts";
+import { LIBRARY_SALT, libraryContract, librarySlots, linkContract } from "./link.ts";
+import { codeMatches } from "./check.ts";
 import { factoryOwnership } from "./owner.ts";
 import { quenchVersion } from "./upgrade.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
@@ -37,6 +40,8 @@ export type PrepareInput = {
 	version?: number;
 	method?: Method;
 	salt?: Hex;
+	/** an address for each library the contract links (fully qualified name → address); any left out get their default */
+	libraries?: Record<string, string>;
 	from: Address;
 };
 
@@ -50,6 +55,8 @@ export type Prepared = {
 	version: number;
 	method: Method;
 	salt?: Hex;
+	/** linked into `contract` (whose code is already linked) */
+	libraries?: Libraries;
 	from: Address;
 	tx: { to: Address | null; data: Hex; value: bigint };
 	predicted: Address;
@@ -63,6 +70,8 @@ export type PrepareResult = {
 	version?: number;
 	method?: Method;
 	salt?: Hex;
+	/** the libraries it would be linked to */
+	libraries?: Libraries;
 	tx?: Prepared["tx"];
 	/** Creation code + ABI-encoded constructor args (what the factory or CREATE runs). */
 	initcode?: Hex;
@@ -154,6 +163,49 @@ function isEoaCode(code: Hex | undefined) {
 	return !code || code === "0x" || code.toLowerCase().startsWith("0xef0100"); // EIP-7702 delegation
 }
 
+/** Each library `c` links: the address given, else its default (see `librarySlots`), checked against the chain. */
+async function chooseLibraries(
+	ctx: Context,
+	c: Contract,
+	given: Record<string, string>,
+	errors: PrepareResult["errors"],
+	warnings: string[],
+): Promise<Libraries> {
+	if (!c.links?.length) return {};
+	const { client } = ctx.chain;
+	const hasCode = async (address: Address) => {
+		const code = await client.getCode({ address });
+		return !!code && code !== "0x";
+	};
+	const libraries: Libraries = {};
+	for (const slot of await librarySlots(ctx.contracts, ctx.store.all(), c, hasCode)) {
+		const path = `libraries.${slot.fqn}`;
+		const text = given[slot.fqn]?.trim();
+		if (!text && !slot.default) {
+			errors.push({ path, message: `${slot.name} isn't deployed on ${ctx.chain.chain.name}: deploy it first, or give the address of one` });
+			continue;
+		}
+		let address: Address;
+		try {
+			address = getAddress(text || slot.default!);
+		} catch {
+			errors.push({ path, message: `${slot.name}: invalid address` });
+			continue;
+		}
+		const choice = slot.choices.find((x) => x.address.toLowerCase() === address.toLowerCase());
+		const code = choice?.onChain === false ? "0x" : await client.getCode({ address });
+		if (!code || code === "0x") {
+			errors.push({ path, message: `no code at ${address}` });
+			continue;
+		}
+		const lib = libraryContract(ctx.contracts, slot.fqn, c);
+		const built = choice?.deterministic || choice?.records.some((r) => r.sameCode) || (lib && !lib.links?.length && codeMatches(code, lib.deployedBytecode));
+		if (!built) warnings.push(`the ${slot.name} at ${address} isn't the ${slot.name} in this build`);
+		libraries[slot.fqn] = address;
+	}
+	return libraries;
+}
+
 export async function prepare(ctx: Context, input: PrepareInput): Promise<{ result: PrepareResult; prepared?: Prepared }> {
 	const errors: PrepareResult["errors"] = [];
 	const warnings: string[] = [];
@@ -168,9 +220,12 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		});
 		return done();
 	}
-	const contract = matches[0]!;
-	if (!contract.deployable) errors.push({ message: `${contract.id} is abstract or an interface` });
-	if (contract.blocked) errors.push({ message: `${contract.id} ${contract.blocked}` });
+	const found = matches[0]!;
+	if (!found.deployable) errors.push({ message: `${found.id} is abstract or an interface` });
+	if (found.blocked) errors.push({ message: `${found.id} ${found.blocked}` });
+	const libraries = await chooseLibraries(ctx, found, input.libraries ?? {}, errors, warnings);
+	// linked, the code is what goes on chain (and in the record)
+	const contract = errors.length ? found : linkContract(found, libraries);
 
 	let from: Address | undefined;
 	try {
@@ -212,11 +267,13 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	}
 	let salt: Hex | undefined;
 	if (method === "create2") {
-		salt = input.salt ?? defaultSalt(label, version);
+		// a library goes where forge script would put it: salt 0, the same address on every chain
+		salt = input.salt ?? (contract.library ? LIBRARY_SALT : defaultSalt(label, version));
 		if (!isHex(salt) || salt.length !== 66) errors.push({ path: "salt", message: "salt must be 32 bytes of hex" });
 	}
 
-	if (errors.length || !from) return done({ label, version, method, salt });
+	const libs = contract.links?.length ? libraries : undefined;
+	if (errors.length || !from) return done({ label, version, method, salt, libraries: libs });
 
 	const initcode = encodeDeployData({ abi: contract.abi, bytecode: contract.bytecode, args } as Parameters<typeof encodeDeployData>[0]);
 	const argsEncoded = `0x${initcode.slice(contract.bytecode.length)}` as Hex;
@@ -244,8 +301,8 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		// a CREATE2 address commits to the salt and the exact init code (constructor args included),
 		// so code there is this deployment: it can be recorded (adopted) instead of sent again
 		if (method === "create2") {
-			const prepared: Prepared = { id: crypto.randomUUID(), contract, args, argsEncoded, initcode, label, version, method, salt, from, tx, predicted, createdAt: Date.now() };
-			return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, onChain: true, label, version, method, salt, tx, initcode, argsEncoded, predictedAddress: predicted } };
+			const prepared: Prepared = { id: crypto.randomUUID(), contract, args, argsEncoded, initcode, label, version, method, salt, libraries: libs, from, tx, predicted, createdAt: Date.now() };
+			return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, onChain: true, label, version, method, salt, libraries: libs, tx, initcode, argsEncoded, predictedAddress: predicted } };
 		}
 		errors.push({ message: `${predicted} already has code but quench has no record of it` });
 		return done({ label, version, method, salt, predictedAddress: predicted, tx });
@@ -324,7 +381,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		}
 	}
 
-	const base = { label, version, method, salt, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost, ownership };
+	const base = { label, version, method, salt, libraries: libs, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost, ownership };
 	if (errors.length) return done(base);
 
 	const prepared: Prepared = {
@@ -337,6 +394,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		version,
 		method,
 		salt,
+		libraries: libs,
 		from,
 		tx,
 		predicted,
@@ -383,6 +441,7 @@ export async function adopt(ctx: Context, p: Prepared, { findTx = true } = {}): 
 		adopted: true,
 		method: p.method,
 		salt: p.salt,
+		...(p.libraries ? { libraries: p.libraries } : {}),
 		codeHash: codeHash(c.bytecode, c.deployedBytecode),
 		argsEncoded: p.argsEncoded,
 		compiler: c.compiler,
@@ -476,6 +535,7 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 		method: p.method,
 		salt: p.salt,
 		value: p.tx.value ? p.tx.value.toString() : undefined,
+		...(p.libraries ? { libraries: p.libraries } : {}),
 		codeHash: codeHash(c.bytecode, c.deployedBytecode),
 		argsEncoded: p.argsEncoded,
 		compiler: c.compiler,

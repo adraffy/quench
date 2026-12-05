@@ -3,7 +3,7 @@
 
 import type { Hex, PublicClient } from "viem";
 import type { Contract } from "./artifacts.ts";
-import { codeHash } from "./codehash.ts";
+import { sameCode } from "./link.ts";
 import type { StoredDeployment } from "./store.ts";
 
 /** ok: the recorded code is at the address · missing: no code there · different: other code there · error: the RPC failed */
@@ -40,7 +40,7 @@ export function codeMatches(onChain: Hex, recorded: Hex): boolean {
 export function buildStatus(r: StoredDeployment, contracts: readonly Contract[]): BuildStatus {
 	const built = contracts.filter((c) => c.fqn === r.artifact);
 	if (!built.length) return "gone";
-	return built.some((c) => codeHash(c.bytecode, c.deployedBytecode) === r.codeHash) ? "same" : "changed";
+	return built.some((c) => sameCode(r, c)) ? "same" : "changed";
 }
 
 /** Each label's latest record. */
