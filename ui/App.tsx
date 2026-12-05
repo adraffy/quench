@@ -38,6 +38,7 @@ export function App() {
 	const [settings, setSettings] = useState<Settings>();
 	const [price, setPrice] = useState<Price>();
 	const [refreshKey, setRefreshKey] = useState(0);
+	const sidebar = useSidebarWidth();
 	const [tab, setTab] = useState<Tab>("deploy");
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [selected, setSelected] = useState<string | undefined>(() => storage.get<string>("selected"));
@@ -218,7 +219,8 @@ export function App() {
 					<PlanView />
 				</main>
 			) : tab === "deploy" ? (
-				<div className="grid md:grid-cols-[17rem_1fr]">
+				<div className="relative grid md:grid-cols-[var(--sidebar)_1fr]" style={{ "--sidebar": `${sidebar.width}px` } as React.CSSProperties}>
+					<SidebarHandle {...sidebar} />
 					<ContractList
 						selected={contract?.id}
 						onSelect={(id) => {
@@ -268,10 +270,65 @@ function folderTree(list: readonly ContractInfo[]): Folder {
 
 const byName = <T,>(m: Map<string, T>) => [...m].sort(([a], [b]) => a.localeCompare(b));
 
-/** Tree indent (rem): one step is a chevron and its gap, so a row's icon sits under its folder's icon. */
-const STEP = 1.125;
+/** Tree indent (rem): one step is a chevron (0.75rem) and its gap (0.125rem), so a row's icon sits under its folder's icon. */
+const STEP = 0.875;
 const folderIndent = (depth: number) => 0.5 + depth * STEP;
 const itemIndent = (depth: number) => folderIndent(depth) + STEP;
+
+const SIDEBAR = { initial: 300, min: 200, max: 560 };
+const clampWidth = (w: number) => Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, w)));
+
+/** The contract list's width (px), remembered per browser. */
+function useSidebarWidth() {
+	const [width, setWidth] = useState(() => clampWidth(storage.get<number>("sidebarWidth") ?? SIDEBAR.initial));
+	const set = (w: number) => {
+		const next = clampWidth(w);
+		setWidth(next);
+		storage.set("sidebarWidth", next);
+	};
+	return { width, set };
+}
+
+/** The draggable line between the contract list and the page (desktop widths only). Double-click resets it. */
+function SidebarHandle({ width, set }: ReturnType<typeof useSidebarWidth>) {
+	const [dragging, setDragging] = useState(false);
+	return (
+		<div
+			role="separator"
+			aria-orientation="vertical"
+			aria-label="Resize the contract list"
+			aria-valuemin={SIDEBAR.min}
+			aria-valuemax={SIDEBAR.max}
+			aria-valuenow={width}
+			tabIndex={0}
+			title="Drag to resize; double-click to reset"
+			className={cn(
+				"absolute inset-y-0 z-20 hidden w-1.5 -translate-x-1/2 cursor-col-resize outline-none hover:bg-primary/40 focus-visible:bg-primary/40 md:block",
+				dragging && "bg-primary/60",
+			)}
+			style={{ left: width }}
+			onPointerDown={(e) => {
+				e.preventDefault();
+				e.currentTarget.setPointerCapture(e.pointerId);
+				setDragging(true);
+			}}
+			onPointerMove={(e) => {
+				if (!dragging) return;
+				const left = e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
+				set(e.clientX - left);
+			}}
+			onPointerUp={() => setDragging(false)}
+			onPointerCancel={() => setDragging(false)}
+			onDoubleClick={() => set(SIDEBAR.initial)}
+			onKeyDown={(e) => {
+				if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+					e.preventDefault();
+					set(width + (e.key === "ArrowLeft" ? -16 : 16));
+				}
+			}}
+		/>
+	);
+}
 
 function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: string): void }) {
 	const { contracts } = useApp();
@@ -320,14 +377,14 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 						<button
 							type="button"
 							onClick={() => fold(sub, depth)}
-							className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left font-mono text-xs text-muted-foreground hover:bg-accent"
+							className="flex w-full min-w-0 items-center gap-0.5 rounded-md py-1 pr-2 text-left font-mono text-xs text-muted-foreground hover:bg-accent"
 							style={{ paddingLeft: `${folderIndent(depth)}rem` }}
 							title={sub.path}
 							aria-expanded={open}
 						>
 							<ChevronRight className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")} />
 							{open ? <FolderOpen className="size-3.5 shrink-0" /> : <FolderClosed className="size-3.5 shrink-0" />}
-							<span className="truncate">{name}</span>
+							<span className="ml-1 min-w-0 truncate">{name}</span>
 						</button>
 						{open && folder(sub, depth + 1)}
 					</div>
@@ -339,9 +396,9 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 					row(cs[0]!, itemIndent(depth))
 				) : (
 					<div key={`${f.path}/${file}`}>
-						<div className="flex items-center gap-2 py-1 pr-2 font-mono text-xs text-muted-foreground" style={{ paddingLeft: `${itemIndent(depth)}rem` }} title={cs[0]!.path}>
+						<div className="flex min-w-0 items-center gap-2 py-1 pr-2 font-mono text-xs text-muted-foreground" style={{ paddingLeft: `${itemIndent(depth)}rem` }} title={cs[0]!.path}>
 							<File className="size-3.5 shrink-0" />
-							<span className="truncate">{file}</span>
+							<span className="min-w-0 truncate">{file}</span>
 						</div>
 						{cs.map((c) => row(c, itemIndent(depth + 1)))}
 					</div>
@@ -383,7 +440,7 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 					))}
 				</div>
 			)}
-			<div className={cn("mt-3 grid max-h-[40vh] overflow-auto md:max-h-none", view === "flat" && "gap-3")}>
+			<div className={cn("mt-3 grid max-h-[40vh] grid-cols-[minmax(0,1fr)] overflow-auto md:max-h-none", view === "flat" && "gap-3")}>
 				{list.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">{contracts.length ? "No matching contracts" : "No contracts built"}</p>}
 				{view === "tree"
 					? folder(folderTree(list), 0)
@@ -405,14 +462,14 @@ function ContractRow({ c, indent, selected, onSelect }: { c: ContractInfo; inden
 			title={c.library ? `${c.id} (library)` : c.links?.length ? `${c.id}\nlinks ${c.links.map((l) => l.split(":").at(-1)).join(", ")}` : c.id}
 			onClick={() => onSelect(c.id)}
 			className={cn(
-				"flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-sm hover:bg-accent",
+				"flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-2 text-left text-sm hover:bg-accent",
 				selected && "bg-primary/10 font-medium text-foreground",
 			)}
 			style={{ paddingLeft: `${indent}rem` }}
 		>
 			<ContractIcon library={c.library} className="size-3.5" />
-			<span className="truncate">{c.name}</span>
-			{c.deployments > 0 && <Badge variant="secondary" className="ml-auto h-5 px-1.5 text-[11px]">{c.deployments}</Badge>}
+			<span className="min-w-0 truncate">{c.name}</span>
+			{c.deployments > 0 && <Badge variant="secondary" className="ml-auto h-5 shrink-0 px-1.5 text-[11px]">{c.deployments}</Badge>}
 		</button>
 	);
 }
