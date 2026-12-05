@@ -1,10 +1,10 @@
-// A contract's source files (everything compiled for it) and its ABI, with NatSpec.
+// A contract's source files (everything compiled for it), its ABI with NatSpec, and its storage layout.
 
-import { AlertTriangle, Braces, Check, Copy, Download, FileCode2, Library, Loader2 } from "lucide-react";
+import { AlertTriangle, Braces, Check, Copy, Database, Download, FileCode2, Library, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Abi, AbiEvent, AbiFunction, AbiParameter } from "viem";
 import { toEventSelector, toFunctionSelector, toFunctionSignature } from "viem";
-import type { ContractInfo } from "../api.ts";
+import type { ContractInfo, StorageLayout } from "../api.ts";
 import { api, apiBlob } from "../api.ts";
 import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
@@ -19,7 +19,7 @@ type Doc = { notice?: string; details?: string; params?: Record<string, string>;
 type Docs = { title?: string; notice?: string; details?: string; author?: string; methods: Record<string, Doc>; events: Record<string, Doc>; errors: Record<string, Doc> };
 type Detail = { id: string; abi: Abi; sources: SourceFile[]; docs: Docs };
 
-export type ContractTab = "source" | "abi";
+export type ContractTab = "source" | "abi" | "storage";
 
 type AbiError = Extract<Abi[number], { type: "error" }>;
 
@@ -37,13 +37,14 @@ const loadDetail = (id: string) => {
 	return p;
 };
 
-/** "Source · 3 files" and "ABI" buttons that open the dialog on that tab. */
+/** "Source", "ABI" and "Storage" buttons that open the dialog on that tab. */
 export function ContractButtons({ contract }: { contract: ContractInfo }) {
 	const [tab, setTab] = useState<ContractTab>();
 	return (
 		<>
 			<Button variant="outline" size="xs" onClick={() => setTab("source")}><FileCode2 /> Source</Button>
 			<Button variant="outline" size="xs" onClick={() => setTab("abi")}><Braces /> ABI</Button>
+			<Button variant="outline" size="xs" onClick={() => setTab("storage")}><Database /> Storage</Button>
 			{tab && <ContractDialog contract={contract} tab={tab} onTab={setTab} onClose={() => setTab(undefined)} />}
 		</>
 	);
@@ -63,7 +64,7 @@ function ContractDialog({ contract, tab, onTab, onClose }: { contract: ContractI
 					<DialogTitle className="flex items-center gap-2">{contract.name} <span className="font-mono text-xs font-normal text-muted-foreground">{contract.path}</span></DialogTitle>
 					<DialogDescription className={cn(!detail?.docs.notice && !detail?.docs.title && "sr-only")}>
 						{detail?.docs.title ? <b className="font-medium text-foreground">{detail.docs.title}. </b> : null}
-						{detail?.docs.notice ?? `Source and ABI of ${contract.name}`}
+						{detail?.docs.notice ?? `Source, ABI and storage of ${contract.name}`}
 					</DialogDescription>
 				</DialogHeader>
 				{error && <p className="text-sm text-destructive">{error}</p>}
@@ -73,9 +74,11 @@ function ContractDialog({ contract, tab, onTab, onClose }: { contract: ContractI
 						<TabsList>
 							<TabsTrigger value="source"><FileCode2 /> Source <span className="text-muted-foreground">· {detail.sources.length} file{detail.sources.length === 1 ? "" : "s"}</span></TabsTrigger>
 							<TabsTrigger value="abi"><Braces /> ABI <span className="text-muted-foreground">· {entries}</span></TabsTrigger>
+							<TabsTrigger value="storage"><Database /> Storage</TabsTrigger>
 						</TabsList>
 						<TabsContent value="source" className="min-h-0"><SourcesView contract={contract} sources={detail.sources} /></TabsContent>
 						<TabsContent value="abi" className="min-h-0"><AbiView contract={contract} abi={detail.abi} docs={detail.docs} /></TabsContent>
+						<TabsContent value="storage" className="min-h-0"><StorageView contract={contract} /></TabsContent>
 					</Tabs>
 				)}
 			</DialogContent>
@@ -359,6 +362,115 @@ function AbiRow({ kind, text, selector, badge, doc }: { kind: string; text: stri
 					{params.map(([k, v]) => <li key={k}><span className="font-mono">{k}</span>: {v}</li>)}
 				</ul>
 			)}
+		</div>
+	);
+}
+
+// ── storage ─────────────────────────────────────────────────────────────────
+
+const layouts = new Map<string, Promise<StorageLayout>>();
+const loadLayout = (id: string) => {
+	let p = layouts.get(id);
+	if (!p) {
+		p = api<StorageLayout>(`/api/storage?contract=${encodeURIComponent(id)}`);
+		p.catch(() => layouts.delete(id));
+		layouts.set(id, p);
+	}
+	return p;
+};
+
+const declaredIn = (fqn: string) => fqn.slice(fqn.lastIndexOf(":") + 1);
+
+function StorageView({ contract }: { contract: ContractInfo }) {
+	const [layout, setLayout] = useState<StorageLayout>();
+	const [error, setError] = useState<string>();
+	useEffect(() => {
+		loadLayout(contract.id).then(setLayout, (e) => setError((e as Error).message));
+	}, [contract.id]);
+	if (error) return <p className="text-sm text-destructive">{error}</p>;
+	if (!layout) return <div className="flex h-full items-center justify-center text-muted-foreground"><Loader2 className="animate-spin" /></div>;
+
+	// packed variables share a slot: one group per slot, in order
+	const slots = new Map<string, StorageLayout["variables"]>();
+	for (const v of layout.variables) slots.set(v.slot, [...(slots.get(v.slot) ?? []), v]);
+	return (
+		<div className="grid h-full min-h-0 content-start gap-3 overflow-auto">
+			{layout.edited && (
+				<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+					<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+					<span>Sources were edited since the build: this is the layout of the code as it is now, not of the build quench loaded.</span>
+				</p>
+			)}
+			{layout.variables.length === 0 ? (
+				<p className="text-sm text-muted-foreground">{contract.name} has no storage variables.</p>
+			) : (
+				<>
+				{/* phones: a list, since a table's type column would wrap a few characters per line */}
+				<div className="grid rounded-lg border sm:hidden">
+					{[...slots].map(([slot, vars]) => (
+						<div key={slot} className="grid gap-2 border-t px-3 py-2 first:border-t-0">
+							<div className="font-mono text-xs text-muted-foreground">slot {slot}</div>
+							{vars.map((v) => (
+								<div key={v.name + v.offset} className="grid gap-0.5">
+									<div className="flex flex-wrap items-baseline gap-x-1.5">
+										<span className="text-sm font-medium">{v.name}</span>
+										{v.contract !== contract.fqn && <span className="text-xs text-muted-foreground" title={v.contract}>from {declaredIn(v.contract)}</span>}
+									</div>
+									<div className="font-mono text-xs break-words text-value">{v.type}</div>
+									<div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+										<SlotBar vars={vars} mine={v} />
+										{v.bytes} byte{v.bytes === 1 ? "" : "s"} at offset {v.offset}
+									</div>
+								</div>
+							))}
+						</div>
+					))}
+				</div>
+				<div className="hidden overflow-x-auto rounded-lg border sm:block">
+					<table className="w-full text-sm">
+						<thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+							<tr>
+								<th className="px-3 py-2 font-medium">Slot</th>
+								<th className="px-3 py-2 font-medium">Name</th>
+								<th className="px-3 py-2 font-medium">Type</th>
+								<th className="px-3 py-2 text-right font-medium" title="bytes into the slot, from the right">Offset</th>
+								<th className="px-3 py-2 text-right font-medium">Bytes</th>
+								<th className="px-3 py-2 font-medium"><span className="sr-only">Place in the slot</span></th>
+							</tr>
+						</thead>
+						{[...slots].map(([slot, vars]) => (
+							<tbody key={slot} className="border-t">
+								{vars.map((v, i) => (
+									<tr key={v.name + v.offset}>
+										<td className="px-3 py-1.5 align-top font-mono text-xs text-muted-foreground">{i === 0 ? slot : ""}</td>
+										<td className="px-3 py-1.5 align-top whitespace-nowrap">
+											<span className="font-medium">{v.name}</span>
+											{v.contract !== contract.fqn && <span className="ml-1.5 text-xs text-muted-foreground" title={v.contract}>from {declaredIn(v.contract)}</span>}
+										</td>
+										<td className="px-3 py-1.5 align-top font-mono text-xs break-all text-value">{v.type}</td>
+										<td className="px-3 py-1.5 text-right align-top font-mono text-xs tabular-nums">{v.offset}</td>
+										<td className="px-3 py-1.5 text-right align-top font-mono text-xs tabular-nums">{v.bytes}</td>
+										<td className="px-3 py-1.5 align-middle"><SlotBar vars={vars} mine={v} /></td>
+									</tr>
+								))}
+							</tbody>
+						))}
+					</table>
+				</div>
+				</>
+			)}
+		</div>
+	);
+}
+
+/** The slot's 32 bytes, low bytes on the right as the EVM stores them: this variable strong, the others it shares the slot with faint. */
+function SlotBar({ vars, mine }: { vars: StorageLayout["variables"]; mine: StorageLayout["variables"][number] }) {
+	const pct = (n: number) => `${(Math.min(n, 32) / 32) * 100}%`;
+	return (
+		<div className="relative h-2 w-24 rounded-sm bg-muted" title={`bytes ${mine.offset}–${mine.offset + mine.bytes - 1} of 32`}>
+			{vars.map((v) => (
+				<div key={v.name + v.offset} className={cn("absolute inset-y-0 rounded-sm border-x border-background", v === mine ? "bg-primary" : "bg-primary/25")} style={{ right: pct(v.offset), width: pct(v.bytes) }} />
+			))}
 		</div>
 	);
 }

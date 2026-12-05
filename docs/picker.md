@@ -39,7 +39,7 @@ src/
 ui/               React + Tailwind + shadcn/ui, bundled by Bun at startup
   App.tsx         contract list, tabs, polling, heartbeat
   wallet.ts       EIP-6963 discovery, built-in anvil wallet, chain switch, EIP-5792
-  components/     DeployView (form, record, preview), AbiForm (fields per ABI type), ContractDialog (source, ABI),
+  components/     DeployView (form, record, preview), AbiForm (fields per ABI type), ContractDialog (source, ABI, storage),
                   Deployments, LabelHistory, AboutDialog, SettingsDialog, OutBanner
 test/
   example/        small forge project (interfaces, structs, arrays, enum, payable, two contracts in one file, two contracts with the same name)
@@ -105,6 +105,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/pending` | deploys sent but not recorded yet, and recently finished ones |
 | `GET/POST /api/verify` | verification jobs / start one `{ label, version, verifier }` |
 | `GET /api/contract?contract=` | ABI, NatSpec, and the source files compiled for it (from the metadata: path, license, lines, edited since the build) |
+| `GET /api/storage?contract=` | storage layout (`src/storage.ts`): the artifact's `storageLayout` if forge wrote one, else `forge inspect <fqn> storageLayout --json` with the build's profile (in memory; out/ untouched), flagged `edited` when a source changed since the build; cached per artifact |
 | `GET /api/source?contract=&path=` | one of those files' text; only files in the contract's metadata that resolve inside the project |
 | `GET /api/artifact`, `/api/standard-json`, `/api/abi` | downloads |
 | `GET/POST /api/settings`, `GET /api/price` | Etherscan key; the gas token's USD price (`src/price.ts`: a fixed table of tokens, since symbols collide across exchanges) |
@@ -213,7 +214,7 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 
 - **Header:** the project's folder name (with the quench icon), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet (its primary ENS name when it has one); banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
 - **Left:** contract list with search, shown by folder (the default: the source tree, collapsible; a top folder without `src` contracts, such as `lib/`, `test/` or `script/`, starts closed, and every folder opens while searching; a file with one same-named contract is one row) or by file, with `src` / `lib` / `test` / `script` filters when more than one of them has contracts (the folder view needs none: close a folder instead). Badges: deployment count. Contracts have a blue file icon and libraries a brown book (`text-contract`, `text-library`); a contract's tooltip names the libraries it links. Abstract contracts, interfaces and internal-only libraries hidden.
-- **Main:** contract name, path and compiler, *Source* and *ABI* buttons → *Constructor* → *Record* (label, version, recorded versions + history; under a "Verify after deploy" divider, one checkbox per verifier; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata and downloads, warnings such as the CREATE2 ownership check, then Deploy below a divider).
+- **Main:** contract name, path and compiler, *Source*, *ABI* and *Storage* buttons → *Constructor* → *Record* (label, version, recorded versions + history; under a "Verify after deploy" divider, one checkbox per verifier; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata and downloads, warnings such as the CREATE2 ownership check, then Deploy below a divider).
 - **Deployments tab:** confirming deploys first, then records on this chain: label + version, contract, full address, date, method, status (on chain, no code, or different code, plus "build differs" on a label's latest version when the build has other code; the same check as `quench check`), verification (hidden on anvil); an **Export** menu (JSON, JSON with ABIs, TypeScript, Markdown) for this chain.
 
 ## Testing

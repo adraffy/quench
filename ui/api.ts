@@ -166,6 +166,14 @@ export type EnsResult = { name: string; address: Address | null; via: string; er
 
 export type Candidates = { interface: string | null; matched: boolean; deployments: Deployment[] };
 
+/** GET /api/storage: a contract's state variables, by slot (mirrors src/storage.ts). */
+export type StorageLayout = {
+	variables: { name: string; slot: string; offset: number; type: string; bytes: number; contract: string }[];
+	from: "artifact" | "forge inspect";
+	/** a source file compiled for the contract was edited since the build (and the layout reflects the edit) */
+	edited?: boolean;
+};
+
 /** GET /api/libraries: a library a contract links, and the deployments of it the form can choose from. */
 export type LibrarySlot = {
 	fqn: string;

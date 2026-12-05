@@ -13,6 +13,7 @@ import { adopt, finalize, prepare } from "./deploy.ts";
 import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
 import { librarySlots } from "./link.ts";
+import { storageLayout } from "./storage.ts";
 import type { ExportFormat } from "./export.ts";
 import { exportFilename, FORMATS, renderExport } from "./export.ts";
 import { QuenchError } from "./errors.ts";
@@ -552,6 +553,15 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const code = await ctx.chain.client.getCode({ address });
 			// EIP-7702 delegated EOAs (0xef0100…) still sign as EOAs
 			return json({ contract: !!code && code !== "0x" && !code.toLowerCase().startsWith("0xef0100") });
+		}
+		if (method === "GET" && path === "/api/storage") {
+			const c = ctx.contracts.find((x) => x.id === new URL(req.url).searchParams.get("contract"));
+			if (!c) return fail(404, "no such contract");
+			try {
+				return json(await storageLayout(ctx.project, c));
+			} catch (err) {
+				return fail(err instanceof QuenchError ? 422 : 500, (err as Error).message);
+			}
 		}
 		if (method === "GET" && path === "/api/libraries") {
 			const c = ctx.contracts.find((x) => x.id === new URL(req.url).searchParams.get("contract"));

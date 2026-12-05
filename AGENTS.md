@@ -46,6 +46,7 @@ src/
   check.ts            quench check and the Deployments tab's Status: records vs code on chain (immutables masked) and vs the build
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
+  storage.ts          a contract's storage layout (the artifact's, else forge inspect)
   ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)
   outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
   about.ts            the (i) dialog's data: versions, folders, RPC
@@ -69,7 +70,7 @@ src/
 ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup
   App.tsx             boot, polling (pending, verify), tabs
   hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
-  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI), Deployments (+ Export),
+  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments (+ Export),
                       AbiForm, Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners), OutBanner, AboutDialog, SettingsDialog, …
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   lib/format.ts       amounts (fmtUnits, fmtNative, fmtFee, fmtUsd, fmtGwei); lib/ens.ts primary names; lib/storage.ts per-browser preferences

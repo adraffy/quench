@@ -262,11 +262,13 @@ Previews and plans also show the cost in USD, for ETH and the other common gas t
 
 Costs are gas × the current fee, plus the L1 data fee on rollups: what the rollup charges for posting the transaction to Ethereum. quench recognizes OP-stack chains (Base, OP, Celo, …) and Arbitrum chains by the fee contract each keeps at a fixed address, so this works on any of them, not only the named ones. (On an anvil fork of Arbitrum it can't be estimated, since anvil doesn't run Arbitrum's built-in contracts.) On Linea, the data cost is part of the priority fee, which grows with the transaction's compressed size; quench shows it the same way, as Linea's own estimate (`linea_estimateGas`) where the transaction can run on the chain as it is, and otherwise estimated from the transaction's size.
 
-## Source and ABI
+## Source, ABI and storage
 
 **Source** (next to the contract's name) lists every file compiled for the contract, from the compiler metadata: its own file, the project files it imports, and libraries. Click one to read it. A file edited since the last build is flagged, since the deployed code won't match it until you rebuild.
 
 **ABI** lists the constructor, write and read functions, events and errors with their parameter names, selectors (event topics) and NatSpec comments. Copy it as JSON or in the human-readable format viem and ethers take, or download it.
+
+**Storage** shows the contract's storage layout: each state variable's slot, its offset and size within the slot, and its type. Variables packed into one slot are grouped, with a bar showing where each sits in the slot's 32 bytes, and an inherited variable says which contract declares it. The layout comes from `out/` when `foundry.toml` has `extra_output = ["storageLayout"]`, else from `forge inspect`, which reads the sources as they are now (so an edit since the build is flagged). Storage in ERC-7201 namespaces isn't part of solc's layout, so it doesn't appear.
 
 ## When out/ changes
 
