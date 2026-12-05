@@ -98,6 +98,8 @@ export type ContractInfo = {
 	library?: boolean;
 	/** libraries this contract links, by fully qualified name */
 	links?: string[];
+	/** bytes of code it would have on chain */
+	codeSize: number;
 	ctor: { inputs: readonly AbiParameter[]; stateMutability: string } | null;
 	compiler: string;
 	optimizer: { enabled: boolean; runs: number };
@@ -215,6 +217,8 @@ export type PrepareResult = {
 	method?: "create2" | "create";
 	salt?: Hex;
 	libraries?: Record<string, Address>;
+	/** bytes of code on chain, and of init code the deployment runs */
+	size?: { code: number; initcode: number };
 	tx?: { to: Address | null; data: Hex; value: string };
 	initcode?: Hex;
 	argsEncoded?: Hex;

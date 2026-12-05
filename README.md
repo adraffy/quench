@@ -193,6 +193,7 @@ Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The recor
 - With CREATE2, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
 - If the contract is already at its CREATE2 address but there's no record (records not committed, or someone else deployed the same version), quench recognizes it: the address proves it's the same code and arguments. The picker offers **Record** instead of **Deploy**, and plans record it without sending anything.
 - Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
+- **Code size.** The Preview shows how big the deployed code would be, against the 24,576-byte limit ([EIP-170](https://eips.ethereum.org/EIPS/eip-170)), and so does the line under the contract's name; it turns amber from 90% and red over. Over a limit (or the init code over 49,152 bytes, [EIP-3860](https://eips.ethereum.org/EIPS/eip-3860)), the simulation fails and quench says why; a chain that allows more code only gets a warning.
 
 Commit the `deployments/` folder to keep the records.
 
@@ -288,7 +289,7 @@ The page also says when quench stops responding, or was restarted (open the new 
 
 ## Downloads
 
-The preview's **Download** menu saves:
+The preview's **Download** menu (above the Deploy button) saves:
 
 - **Transaction data**: exactly what the wallet will send (salt + init code for CREATE2).
 - **Init code**: creation bytecode + ABI-encoded constructor args.
