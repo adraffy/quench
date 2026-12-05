@@ -151,7 +151,7 @@ A contract that calls a library's `external` or `public` functions is linked to 
 
 ### Behind a proxy
 
-Tick **Behind an ERC-1967 proxy** in the *Record* section to deploy an upgradeable (UUPS) contract: the contract is the implementation, recorded as `<label>Impl`, and the label goes to an ERC-1967 proxy pointing at it, which calls an initializer (chosen in the *Initializer* section, `initialize` by default) instead of a constructor. Two steps, each with its own preview:
+Tick **Behind an ERC-1967 proxy** in the *Record* section to deploy an upgradeable (UUPS) contract: the contract is the implementation, recorded as `<label>Impl`, and the label goes to an ERC-1967 proxy pointing at it, which calls an initializer (chosen in the *Initializer* section, `initialize` by default; its NatSpec and `@param` docs show with it) instead of a constructor. Two steps, each with its own preview:
 
 1. **The implementation**, unless one with this build's code is already on chain (then it's reused).
 2. **The proxy**, which can only be simulated once its implementation exists.
@@ -160,7 +160,7 @@ The proxy's record has the implementation's ABI (so its address works as the con
 
 The proxy is your build's `ERC1967Proxy` when it has one (OpenZeppelin's, say; forge only builds a `lib/` contract something imports), else a minimal one bundled with quench ([vendor/erc1967](vendor/erc1967)), with the same constructor. quench verifies the bundled one from a copy of that folder, so Etherscan, Sourcify and Blockscout all work.
 
-**Upgrading.** Pick the new contract (`BoxV2`), give it the proxy's label (`Box`) and tick **Behind an ERC-1967 proxy**. When the label is already a proxy, the default is **Upgrade Box v1**; **Deploy a new proxy** is the other choice. Again two steps:
+**Upgrading.** Pick the new contract (`BoxV2`) and tick **Behind an ERC-1967 proxy**. When proxies are on record, choose **Upgrade a proxy** (and which one) or **Deploy a new proxy**. Upgrading is the default when the label is already a proxy, or, with no label typed, when the contract's name extends one (`Box` for `BoxV2`). Again two steps:
 
 1. **The implementation**, recorded as the next `BoxImpl` version (or reused, if one with this build's code is on chain).
 2. **The upgrade**: the proxy's `upgradeToAndCall` (UUPS: the function is on the current implementation), optionally calling a function on the new one as it switches (*Call on upgrade*, none by default; a reinitializer, say). With no call, an implementation that only has `upgradeTo` works too.

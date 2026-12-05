@@ -7,12 +7,12 @@ import { Layers } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AbiFunction, Address } from "viem";
 import { toFunctionSignature } from "viem";
-import type { ContractInfo } from "../api.ts";
+import type { ContractInfo, Deployment } from "../api.ts";
 import { api } from "../api.ts";
 import { useApp } from "../context.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, defaultValues } from "./AbiForm.tsx";
-import { Hex, Ver } from "./common.tsx";
+import { Hex, Natspec, Ver } from "./common.tsx";
 import { loadDetail } from "./ContractDialog.tsx";
 import { Section } from "./Section.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select.tsx";
@@ -48,18 +48,26 @@ export function useImplementation(contract: ContractInfo, label: string, on: boo
 	return impl;
 }
 
-/** The functions an initializer can be: the contract's state-changing functions. */
-export function useWrites(contract: ContractInfo): AbiFunction[] | undefined {
-	const [fns, setFns] = useState<AbiFunction[]>();
+/** A function's NatSpec: @notice, @dev and @param by name. */
+export type FnDoc = { notice?: string; details?: string; params?: Record<string, string> };
+
+/** The functions an initializer can be (the contract's state-changing functions), and their NatSpec by signature. */
+export function useWrites(contract: ContractInfo): { fns: AbiFunction[]; docs: Record<string, FnDoc> } | undefined {
+	const [writes, setWrites] = useState<{ fns: AbiFunction[]; docs: Record<string, FnDoc> }>();
 	useEffect(() => {
 		let live = true;
 		loadDetail(contract.id).then(
-			(d) => live && setFns(d.abi.filter((x): x is AbiFunction => x.type === "function" && x.stateMutability !== "view" && x.stateMutability !== "pure")),
+			(d) =>
+				live &&
+				setWrites({
+					fns: d.abi.filter((x): x is AbiFunction => x.type === "function" && x.stateMutability !== "view" && x.stateMutability !== "pure"),
+					docs: d.docs.methods,
+				}),
 			() => {},
 		);
 		return () => void (live = false);
 	}, [contract.id]);
-	return fns;
+	return writes;
 }
 
 /** The initializer to call: the one chosen, else `initialize` when there's exactly one; undefined for none. */
@@ -74,10 +82,12 @@ export function chosenInitializer(fns: AbiFunction[] | undefined, chosen: string
  * A function the proxy calls on the implementation, and its arguments: the *Initializer* (once, as
  * the proxy is deployed) or, upgrading, the call made as it switches to the new implementation.
  */
-export function CallSection({ title, blurb, fns, fn, args, onChange, ctx }: {
+export function CallSection({ title, blurb, fns, docs, fn, args, onChange, ctx }: {
 	title: string;
 	blurb: string;
 	fns: AbiFunction[];
+	/** NatSpec by signature */
+	docs: Record<string, FnDoc>;
 	fn?: AbiFunction;
 	args: unknown[];
 	/** a signature ("" for none) and its arguments */
@@ -85,6 +95,9 @@ export function CallSection({ title, blurb, fns, fn, args, onChange, ctx }: {
 	ctx: FormCtx;
 }) {
 	const params = (fn?.inputs ?? []) as readonly Param[];
+	const sig = fn ? toFunctionSignature(fn) : undefined;
+	// own keys only: a plain object's "constructor" is Object's
+	const doc = sig && Object.hasOwn(docs, sig) ? docs[sig] : undefined;
 	// the function's fields: server errors come back as init.<path>
 	const initCtx = useMemo<FormCtx>(
 		() => ({ ...ctx, serverErrors: new Map([...ctx.serverErrors].filter(([k]) => k.startsWith("init.")).map(([k, v]) => [k.slice(5), v])) }),
@@ -109,9 +122,70 @@ export function CallSection({ title, blurb, fns, fn, args, onChange, ctx }: {
 						))}
 					</SelectContent>
 				</Select>
-				{params.length > 0 && <AbiForm params={params} values={args.length === params.length ? args : defaultValues(params)} onChange={(a) => onChange(toFunctionSignature(fn!), a)} ctx={initCtx} />}
+				{(doc?.notice || doc?.details) && (
+					<div className="grid gap-1 border-l-2 border-comment/50 py-0.5 pl-3">
+						{doc.notice && <p className="text-sm"><Natspec text={doc.notice} /></p>}
+						{doc.details && <p className="text-xs"><Natspec text={doc.details} /></p>}
+					</div>
+				)}
+				{params.length > 0 && <AbiForm params={params} values={args.length === params.length ? args : defaultValues(params)} onChange={(a) => onChange(sig!, a)} ctx={initCtx} docs={doc?.params} />}
 			</div>
 		</Section>
+	);
+}
+
+/**
+ * The proxies `contract` could upgrade: each label whose latest record is a proxy, those that
+ * `contract`'s name extends first (Box for BoxV2), then by label.
+ */
+export function upgradable(deployments: readonly Deployment[], contract: string): Deployment[] {
+	const latest = new Map<string, Deployment>();
+	for (const d of deployments) if ((latest.get(d.label)?.version ?? 0) < d.version) latest.set(d.label, d);
+	const kin = (d: Deployment) => (contract.startsWith(d.label) ? 0 : 1);
+	return [...latest.values()].filter((d) => d.proxy).sort((a, b) => kin(a) - kin(b) || a.label.localeCompare(b.label));
+}
+
+/** Behind a proxy, with proxies on record: upgrade one of them, or deploy a new one. */
+export function ProxyMode({ proxies, upgrading, label, contract, onUpgrade, onNew }: {
+	proxies: Deployment[];
+	/** upgrading `label` (one of `proxies`) */
+	upgrading: boolean;
+	label: string;
+	contract: string;
+	onUpgrade(label: string): void;
+	onNew(): void;
+}) {
+	const isProxy = proxies.some((p) => p.label === label);
+	return (
+		<div className="-mt-1 grid gap-3 pl-6 text-sm">
+			<div className="flex items-start gap-2">
+				<input id="proxy-upgrade" type="radio" className="mt-1" name="proxy-mode" checked={upgrading} onChange={() => onUpgrade(isProxy ? label : proxies[0]!.label)} />
+				<div className="grid min-w-0 flex-1 gap-1.5">
+					<label htmlFor="proxy-upgrade">Upgrade a proxy</label>
+					<Select value={upgrading ? label : ""} onValueChange={onUpgrade}>
+						<SelectTrigger size="sm" className="w-full"><SelectValue placeholder="Choose one" /></SelectTrigger>
+						<SelectContent>
+							{proxies.map((p) => (
+								<SelectItem key={p.label} value={p.label}>
+									<span>{p.label} <Ver n={p.version} /></span>
+									{p.proxy?.implementationLabel && p.proxy.implementationVersion !== undefined && (
+										<span className="text-muted-foreground">→ {p.proxy.implementationLabel} <Ver n={p.proxy.implementationVersion} /></span>
+									)}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<span className="text-xs text-muted-foreground">Point it at this build's {contract}; it keeps its address and record.</span>
+				</div>
+			</div>
+			<label className="flex items-start gap-2">
+				<input type="radio" className="mt-1" name="proxy-mode" checked={!upgrading} onChange={onNew} />
+				<span>
+					Deploy a new proxy
+					<span className="block text-xs text-muted-foreground">{label}{isProxy ? " at the next version" : ""}, with its own address and initializer.</span>
+				</span>
+			</label>
+		</div>
 	);
 }
 
