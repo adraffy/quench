@@ -218,6 +218,23 @@ export type PlanStep = {
 	batched?: boolean;
 	/** executed by the Safe, in the batch exported for it */
 	safe?: boolean;
+	/** the events it emitted, decoded where quench has the ABI */
+	events?: StepEvent[];
+	/** events beyond the ones sent */
+	moreEvents?: number;
+};
+
+/** src/script/events.ts */
+export type StepEvent = {
+	address: Address;
+	/** the emitting contract's label or name, when known */
+	contract?: string;
+	name?: string;
+	signature?: string;
+	args?: unknown[];
+	params?: Param[];
+	/** not decoded: the first topic */
+	topic?: Hex;
 };
 
 export type UnitStatus = "deployed" | "adopted" | "reused" | "done" | "skipped" | "failed" | "not run";
@@ -292,7 +309,7 @@ export type SignRequest = {
 	unit: string;
 	n: number;
 	index: number;
-	step: Omit<PlanStep, "gas" | "hash" | "replayed" | "batched">;
+	step: Omit<PlanStep, "gas" | "hash" | "replayed" | "batched" | "events" | "moreEvents">;
 	tx: { to: Address | null; data: Hex; value: string; gas?: string };
 };
 

@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import type { Abi, AbiFunction, AbiParameter, Address, Hex } from "viem";
+import type { Abi, AbiFunction, AbiParameter, Address, Hex, Log } from "viem";
 import {
 	concat,
 	decodeAbiParameters,
@@ -37,6 +37,8 @@ import { l1Fee, lineaGasPrice } from "../l1fee.ts";
 import type { SafeInfo } from "../safe.ts";
 import { findExecution, safeInfo } from "../safe.ts";
 import { oversizedBatch, TX_GAS_CAP } from "./batch.ts";
+import type { StepEvent } from "./events.ts";
+import { EventDecoder } from "./events.ts";
 import { loadScript } from "./load.ts";
 import type { AnyHandle, Builtins, DeployOpts, Receipt, TxOpts, UnitDef, UnitKind } from "./types.ts";
 
@@ -66,6 +68,10 @@ export type Step = {
 	batched?: boolean;
 	/** executed by the Safe, in the batch exported for it */
 	safe?: boolean;
+	/** the events it emitted (in the simulation, or a live receipt), decoded where quench has the ABI */
+	events?: StepEvent[];
+	/** events beyond the ones kept */
+	moreEvents?: number;
 };
 
 /** A transaction about to be sent: a step without its outcome. */
@@ -78,7 +84,7 @@ const paramsOf = (inputs: readonly AbiParameter[]): Param[] =>
 		return { name: p.name ?? "", type: p.type, ...(components ? { components: paramsOf(components) } : {}) };
 	});
 
-export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched" | "l1Fee" | "safe">;
+export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched" | "l1Fee" | "safe" | "events" | "moreEvents">;
 
 /** One transaction of a batch: a step of the reviewed plan that hasn't been sent yet. */
 export type BatchCall = {
@@ -102,7 +108,7 @@ export function batchCalls(plan: Plan, { atomic = true }: { atomic?: boolean } =
 		for (const [index, s] of u.steps.entries()) {
 			if (s.replayed) continue;
 			if (!s.tx.to) return "a CREATE deployment can't be batched";
-			const { gas, hash, replayed, batched, l1Fee: _, safe: __, ...step } = s;
+			const { gas, hash, replayed, batched, l1Fee: _, safe: __, events: ___, moreEvents: ____, ...step } = s;
 			calls.push({ unit: u.key, n: u.n, index, step, tx: { to: s.tx.to, data: s.tx.data, value: s.tx.value } });
 		}
 	}
@@ -444,7 +450,7 @@ export function safeTransactions(plan: Plan): BatchCall[] | string {
 		for (const [index, s] of u.steps.entries()) {
 			if (s.replayed) continue;
 			if (!s.tx.to) return `${u.key} deploys with CREATE, which a Safe can't do in a batch; use CREATE2`;
-			const { gas, hash, replayed, batched, l1Fee: _, safe: __, ...step } = s;
+			const { gas, hash, replayed, batched, l1Fee: _, safe: __, events: ___, moreEvents: ____, ...step } = s;
 			calls.push({ unit: u.key, n: u.n, index, step, tx: { to: s.tx.to, data: s.tx.data, value: s.tx.value } });
 		}
 	}
@@ -563,6 +569,7 @@ class Runner {
 	private current!: UnitPlan;
 	/** label@version → unit key, for deploys in this plan */
 	private deployedHere = new Map<string, string>();
+	private decoder?: EventDecoder;
 
 	constructor(
 		private b: Backend,
@@ -583,6 +590,14 @@ class Runner {
 	}
 	private get journal() {
 		return this.b.journal;
+	}
+	/** decodes steps' events: knows the chain's records, then each contract the plan handles */
+	private get events() {
+		if (!this.decoder) {
+			this.decoder = new EventDecoder(this.sim.contracts);
+			for (const r of this.sim.store.all()) this.decoder.know(r.address, r.abi, r.label);
+		}
+		return this.decoder;
 	}
 
 	private progress(up: UnitPlan, phase: NonNullable<Plan["current"]>["phase"], hash?: Hex) {
@@ -759,6 +774,7 @@ class Runner {
 		let replayed = false;
 		let batched = false;
 		let safe = false;
+		let logs: Log[] | undefined;
 		if (prior && prior.kind === draft.kind && sameTx(prior.tx, draft.tx)) {
 			// sent by this run's batch, or by an earlier run (or executed by the Safe)
 			batched = this.inBatch(prior);
@@ -770,7 +786,7 @@ class Runner {
 				block = BigInt(prior.block ?? 0);
 			} else {
 				this.progress(up, "confirming", hash);
-				({ gasUsed, block } = await this.receipt(up, index, hash));
+				({ gasUsed, block, logs } = await this.receipt(up, index, hash));
 			}
 		} else {
 			this.checkExpected(up, index, draft);
@@ -786,9 +802,21 @@ class Runner {
 			hash = await this.b.submit(req, opts.abi);
 			this.journal.set(up.key, index, { kind: draft.kind, tx: draft.tx, hash, status: "sent", ...opts.deploy });
 			this.progress(up, "confirming", hash);
-			({ gasUsed, block } = await this.receipt(up, index, hash));
+			({ gasUsed, block, logs } = await this.receipt(up, index, hash));
 		}
-		up.steps.push({ ...draft, gas: gasUsed.toString(), ...(this.b.live || replayed ? { hash } : {}), ...(replayed ? { replayed } : {}), ...(batched ? { batched } : {}), ...(safe ? { safe } : {}) });
+		// a constructor's events come from the address being deployed
+		if (draft.kind === "deploy" && opts.abi) this.events.know(draft.address, opts.abi, draft.label ?? draft.contract ?? "");
+		const decoded = logs?.length ? this.events.decode(logs) : undefined;
+		up.steps.push({
+			...draft,
+			gas: gasUsed.toString(),
+			...(this.b.live || replayed ? { hash } : {}),
+			...(replayed ? { replayed } : {}),
+			...(batched ? { batched } : {}),
+			...(safe ? { safe } : {}),
+			...(decoded ? { events: decoded.events } : {}),
+			...(decoded?.more ? { moreEvents: decoded.more } : {}),
+		});
 		return { hash, gasUsed, block, status: "success" as const } satisfies Receipt;
 	}
 
@@ -811,7 +839,7 @@ class Runner {
 		}
 		const prior = sentStep(this.journal.get(up.key, index));
 		if (prior) this.journal.set(up.key, index, { ...prior, status: "confirmed", gasUsed: r.gasUsed.toString(), block: r.blockNumber.toString() });
-		return { gasUsed: r.gasUsed, block: r.blockNumber };
+		return { gasUsed: r.gasUsed, block: r.blockNumber, logs: r.logs };
 	}
 
 	private async deploy(name: string, args: unknown[], opts: DeployOpts, up: UnitPlan): Promise<AnyHandle> {
@@ -932,6 +960,7 @@ class Runner {
 	}
 
 	private handle(info: HandleInfo, txOpts: TxOpts = {}): AnyHandle {
+		this.events.know(info.address, info.abi, info.label ?? info.name);
 		const base: Record<string, unknown> = {
 			address: info.address,
 			abi: info.abi,

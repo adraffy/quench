@@ -1,7 +1,7 @@
 // Script mode: the plan (simulated), its prompts as a form, and a live run signed in the browser.
 
 import {
-	AlertTriangle, ArrowLeft, BookCheck, CheckCircle2, CircleDashed, CircleStop, Download, FormInput, ListChecks, Loader2, Network, Play, RefreshCw, Vault, Wallet, XCircle,
+	AlertTriangle, ArrowLeft, BookCheck, CheckCircle2, CircleDashed, CircleStop, Download, FormInput, ListChecks, Loader2, Network, Play, RefreshCw, Vault, Wallet, XCircle, Zap,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
@@ -134,7 +134,7 @@ function ArgValue({ value, param, known, onPick }: { value: unknown; param?: Arg
 		const record = known?.get(value.toLowerCase());
 		return (
 			<>
-				<span className="text-value">{value}</span>
+				<FullAddress value={value} />
 				{record && <KnownChip address={value} record={record} onPick={onPick} />}
 			</>
 		);
@@ -157,13 +157,70 @@ function ArgValue({ value, param, known, onPick }: { value: unknown; param?: Arg
 	return <span className="text-value">{middle(fmtValue(value))}</span>;
 }
 
+/** Events shown per step before "N more". */
+const EVENTS_SHOWN = 5;
+
+/** What a step changed: each event it emitted, by name, with the contract that emitted it and its arguments. */
+function Events({ step, known, onPick }: { step: PlanStep; known?: Known; onPick?(key: string): void }) {
+	const [all, setAll] = useState(false);
+	const events = step.events ?? [];
+	if (!events.length) return null;
+	const shown = all ? events : events.slice(0, EVENTS_SHOWN);
+	const hidden = events.length - shown.length;
+	return (
+		// a rule down the side: what the transaction did, apart from what it sends
+		<div className="grid min-w-0 gap-1 border-l-2 border-primary/30 pl-2">
+			{shown.map((e, i) => {
+				const record = known?.get(e.address.toLowerCase());
+				return (
+					<div key={i} className="grid min-w-0 gap-0.5">
+						<div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground">
+							<Zap className="size-3 shrink-0 text-primary" />
+							{e.name ? <span className="font-mono text-foreground" title={e.signature}>{e.name}</span> : <span title={e.topic}>{e.topic ? "an event quench has no ABI for" : "an anonymous event"}</span>}
+							<span>from</span>
+							{record ? <KnownChip address={e.address} record={record} onPick={onPick} /> : (
+								<>
+									{e.contract && <span className="text-foreground">{e.contract}</span>}
+									<Hex value={e.address} short />
+								</>
+							)}
+						</div>
+						{e.args && e.args.length > 0 && <div className="pl-4.5"><ArgsTable params={e.params} args={e.args} known={known} onPick={onPick} /></div>}
+					</div>
+				);
+			})}
+			{(hidden > 0 || step.moreEvents) && (
+				<div className="pl-4.5 text-muted-foreground">
+					{hidden > 0 ? (
+						<button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setAll(true)}>
+							{hidden} more event{hidden === 1 ? "" : "s"}
+						</button>
+					) : (
+						`… ${step.moreEvents} more event${step.moreEvents === 1 ? "" : "s"} not shown`
+					)}
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** An address in full, or shortened on a phone, where it would wrap a few characters a line (the copy button copies it whole). */
+function FullAddress({ value, className }: { value: string; className?: string }) {
+	return (
+		<>
+			<span className="whitespace-nowrap text-value sm:hidden" title={value}>{shortAddr(value)}</span>
+			<span className={cn("hidden text-value sm:inline", className)}>{value}</span>
+		</>
+	);
+}
+
 /** A value with its copy button: an address is "0x… [copy] [Name v1]", anything else "value [copy]". */
 function ArgCell({ value, param, known, onPick }: { value: unknown; param?: ArgParam; known?: Known; onPick?(key: string): void }) {
 	if (isAddr(value)) {
 		const record = known?.get(value.toLowerCase());
 		return (
 			<>
-				<span className="min-w-0 break-all text-value">{value}</span>
+				<FullAddress value={value} className="min-w-0 break-all" />
 				<CopyButton text={value} className="shrink-0" />
 				{record && <KnownChip address={value} record={record} onPick={onPick} />}
 			</>
@@ -192,7 +249,7 @@ function ArgsTable({ params, args, known, onPick }: { params?: ArgParam[]; args:
 					<Fragment key={i}>
 						<span className="text-foreground/80">{p.name || `arg${i}`}</span>
 						<span className="text-muted-foreground">{p.type}</span>
-						<span className="flex min-w-0 items-center gap-1">
+						<span className="flex min-w-0 flex-wrap items-center gap-1">
 							{item ? (
 								<span className="text-muted-foreground">{(v as unknown[]).length} item{(v as unknown[]).length === 1 ? "" : "s"}</span>
 							) : (
@@ -204,7 +261,7 @@ function ArgsTable({ params, args, known, onPick }: { params?: ArgParam[]; args:
 							(v as unknown[]).slice(0, LIST_SHOWN).map((x, j) => (
 								<Fragment key={j}>
 									<span className="text-right text-muted-foreground">[{j}]</span>
-									<span className="col-span-2 flex min-w-0 items-center gap-1">
+									<span className="col-span-2 flex min-w-0 flex-wrap items-center gap-1">
 										<ArgCell value={x} param={item} known={known} onPick={onPick} />
 									</span>
 								</Fragment>
@@ -1035,6 +1092,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 					</div>
 				)}
 				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} known={known} onPick={onPick} />}
+				{shown.kind === "deploy" && single && <Events step={single} known={known} onPick={onPick} />}
 				{onVersion && !run && u.status === "reused" && u.nextVersion && (
 					<div className="text-muted-foreground">
 						Recorded with the same code and arguments, so it's reused.{" "}
@@ -1050,6 +1108,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 							{s.hash && run && !s.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={s.hash} kind="tx" short /></span>}
 						</div>
 						{s.args && s.args.length > 0 && <div className="pl-4"><ArgsTable params={s.params} args={s.args} known={known} onPick={onPick} /></div>}
+						{s.events && s.events.length > 0 && <div className="pl-4"><Events step={s} known={known} onPick={onPick} /></div>}
 					</div>
 				))}
 				{shown.logs.map((l, i) => <div key={i} className="font-mono"><span className="text-version">›</span> {l}</div>)}
