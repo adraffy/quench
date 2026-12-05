@@ -264,7 +264,9 @@ Costs are gas × the current fee, plus the L1 data fee on rollups: what the roll
 
 ## Source, ABI and storage
 
-**Source** (next to the contract's name) lists every file compiled for the contract, from the compiler metadata: its own file, the project files it imports, and libraries. Click one to read it. A file edited since the last build is flagged, since the deployed code won't match it until you rebuild.
+**Show file** (next to the contract's name, when the browser is on the machine quench runs on) shows the contract's `.sol` file in Finder, Explorer or your file manager. The same button is on the file you're reading in Source, on a deployment's record file, and on the folders in the (i) dialog. It isn't offered to a browser on another machine, including one reached through an SSH tunnel.
+
+**Source** lists every file compiled for the contract, from the compiler metadata: its own file, the project files it imports, and libraries. Click one to read it. A file edited since the last build is flagged, since the deployed code won't match it until you rebuild.
 
 **ABI** lists the constructor, write and read functions, events and errors with their parameter names, selectors (event topics) and NatSpec comments. Copy it as JSON or in the human-readable format viem and ethers take, or download it.
 

@@ -72,6 +72,8 @@ export type Session = {
 	script: { path: string } | null;
 	/** the Foundry project's folder */
 	project: { name: string };
+	/** the page is on the machine quench runs on, so "Show file" works: the file manager's name ("Finder"), else null */
+	reveal: string | null;
 };
 
 export type Verifier = "sourcify" | "etherscan" | "blockscout";

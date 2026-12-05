@@ -47,6 +47,7 @@ src/
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
   storage.ts          a contract's storage layout (the artifact's, else forge inspect)
+  reveal.ts           "Show file": is the page on this machine, is the path allowed, the file manager command
   ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)
   outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
   about.ts            the (i) dialog's data: versions, folders, RPC

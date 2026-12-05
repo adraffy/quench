@@ -1,5 +1,6 @@
-import { Check, Copy, ExternalLink, X } from "lucide-react";
+import { Check, Copy, ExternalLink, FolderSearch, X } from "lucide-react";
 import { useState } from "react";
+import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
 import { shortAddr } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
@@ -90,4 +91,29 @@ export function Row({ label, children, className, wide = false }: { label: React
 /** A version number, always in the same color: "v2". */
 export function Ver({ n, className }: { n: number | string; className?: string }) {
 	return <span className={cn("font-medium text-version", className)}>v{n}</span>;
+}
+
+/**
+ * Show a file (or folder) of the project, its records or quench's settings in the system file manager.
+ * Only when the page is on the machine quench runs on; elsewhere it renders nothing.
+ */
+export function ShowFile({ path, label = "Show file", className }: { path: string; label?: string; className?: string }) {
+	const { session } = useApp();
+	const [error, setError] = useState<string>();
+	if (!session.reveal) return null;
+	return (
+		<Button
+			type="button"
+			variant="outline"
+			size="xs"
+			className={cn(error && "border-destructive text-destructive", className)}
+			title={error ?? `Show in ${session.reveal}`}
+			onClick={() => {
+				setError(undefined);
+				api("/api/reveal", { path }).catch((e) => setError(e instanceof ApiError ? e.message : (e as Error).message));
+			}}
+		>
+			<FolderSearch /> {label}
+		</Button>
+	);
 }
