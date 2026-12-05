@@ -121,6 +121,8 @@ function summarize(r: StoredDeployment) {
 		deployer: r.deployer,
 		method: r.method,
 		libraries: r.libraries,
+		/** a library's code starts with its call protection (legacy pipeline); the page also asks the build */
+		library: /^0x730{40}3014/i.test(r.deployedBytecode ?? "") || undefined,
 		block: r.block,
 		timestamp: r.timestamp,
 		transactionHash: r.transactionHash,

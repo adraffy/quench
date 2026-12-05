@@ -1,4 +1,4 @@
-import { Check, Copy, ExternalLink, FolderSearch, X } from "lucide-react";
+import { BookMarked, Check, Copy, ExternalLink, FileCode2, FolderSearch, X } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
@@ -116,4 +116,11 @@ export function ShowFile({ path, label = "Show file", className }: { path: strin
 			<FolderSearch /> {label}
 		</Button>
 	);
+}
+
+/** A contract's icon: a blue file, or a brown book for a library. */
+export function ContractIcon({ library, className }: { library?: boolean; className?: string }) {
+	return library
+		? <BookMarked className={cn("shrink-0 text-library", className)} aria-label="library" />
+		: <FileCode2 className={cn("shrink-0 text-contract", className)} />;
 }

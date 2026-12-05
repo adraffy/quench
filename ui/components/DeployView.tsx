@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, Binary, BookCheck, BookMarked, Braces, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, FileCode2, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck,
+	AlertTriangle, Binary, BookCheck, Braces, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -13,7 +13,7 @@ import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
-import { CopyButton, Hex, Hint, Row, ShowFile, Ver } from "./common.tsx";
+import { ContractIcon, CopyButton, Hex, Hint, Row, ShowFile, Ver } from "./common.tsx";
 import { ContractButtons } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
@@ -205,7 +205,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				<div className="grid gap-1">
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
 						<h1 className="flex items-center gap-2 text-xl font-semibold">
-							{contract.library ? <BookMarked className="size-5 text-library" aria-label="library" /> : <FileCode2 className="size-5 text-contract" />} {contract.name}
+							<ContractIcon library={contract.library} className="size-5" /> {contract.name}
 						</h1>
 						<div className="flex gap-1.5"><ContractButtons contract={contract} /></div>
 					</div>
@@ -373,7 +373,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	if (localErrors.length) {
 		return (
 			<div className="grid gap-2 text-sm">
-				{missing.length > 0 && <p className="text-muted-foreground">Needs {missing.join(", ")}</p>}
+				{missing.length > 0 && <p className="text-destructive">Needs {missing.join(", ")}</p>}
 				{invalid.slice(0, 4).map((e) => <p key={e.path} className="rounded-md bg-destructive/10 px-3 py-2 text-destructive [overflow-wrap:anywhere]">{e.path}: {e.message}</p>)}
 			</div>
 		);

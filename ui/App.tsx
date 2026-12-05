@@ -1,4 +1,4 @@
-import { BookMarked, ChevronRight, File, FileCode2, FolderClosed, FolderOpen, FolderTree, List, Loader2, Search } from "lucide-react";
+import { ChevronRight, File, FolderClosed, FolderOpen, FolderTree, List, Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candidates, ContractInfo, Deployment, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 import { api, hasToken } from "./api.ts";
@@ -9,6 +9,7 @@ import type { Tab } from "./components/Header.tsx";
 import { Header } from "./components/Header.tsx";
 import { OutBanner } from "./components/OutBanner.tsx";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
+import { ContractIcon } from "./components/common.tsx";
 import { Badge } from "./components/ui/badge.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -410,7 +411,7 @@ function ContractRow({ c, indent, selected, onSelect }: { c: ContractInfo; inden
 			)}
 			style={{ paddingLeft: `${indent}rem` }}
 		>
-			{c.library ? <BookMarked className="size-3.5 shrink-0 text-library" /> : <FileCode2 className="size-3.5 shrink-0 text-contract" />}
+			<ContractIcon library={c.library} className="size-3.5" />
 			<span className="truncate">{c.name}</span>
 			{c.deployments > 0 && <Badge variant="secondary" className="ml-auto h-5 px-1.5 text-[11px]">{c.deployments}</Badge>}
 		</button>

@@ -156,7 +156,7 @@ Generated recursively from the ABI param tree. Client-side validation with viem 
 | `bool` | toggle | |
 | `string` | text / textarea | |
 | `bytes` | hex | even length |
-| `bytesN` | hex | exact length; `bytes32` helpers: keccak, namehash, right-padded text |
+| `bytesN` | hex | exact length; `bytes32` has "Compute from…": keccak256, namehash, right-padded utf-8 text, or a number as a left-padded word (123 → `0x…7b`) |
 | enum (`internalType: "enum B.Kind"`, ABI type `uint8`) | number | Shows the enum name. Member names need the AST (`forge build --ast`) — later. |
 | `tuple` | fieldset | `internalType` struct name as the legend |
 | `T[]` | list | add / remove rows |
