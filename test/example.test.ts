@@ -93,6 +93,13 @@ test("Token → Vault: the IERC20 param suggests the token; an EOA asset reverts
 	expect(vault.label).toBe("Vault");
 });
 
+test("Registry's storage layout: owner and mode packed into slot 0", async () => {
+	const { status, data } = await api("/api/storage?contract=src/Registry.sol:Registry");
+	expect(status).toBe(200);
+	expect(data.variables.map((v: { name: string; slot: string; offset: number }) => `${v.name}@${v.slot}+${v.offset}`)).toEqual(["owner@0+0", "mode@0+20", "records@1+0"]);
+	expect((await api("/api/storage?contract=nope")).status).toBe(404);
+});
+
 test("Registry: bytes32, enum and string[]", async () => {
 	const root = "0x" + "00".repeat(32);
 	const r = await deploy("Registry", [from, root, "1", ["admin", "root"]]);
