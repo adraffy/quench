@@ -179,7 +179,7 @@ Type an ENS name where an address goes, and quench shows the address it resolves
 
 ## Deployments
 
-Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (label, version, salt, method, code hash, compiler settings, verification status).
+Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (the quench version that wrote it, label, version, salt, method, code hash, compiler settings, verification status).
 
 - **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
 - Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available too (under *Creation Method* in the *Record* section), for EOA wallets.

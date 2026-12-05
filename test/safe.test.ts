@@ -3,7 +3,7 @@
 // executes MultiSend-packed calls as itself and emits ExecutionSuccess, as a Safe does.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Address, Hex } from "viem";
 import { encodeDeployData, encodeFunctionData, getAddress } from "viem";
@@ -129,6 +129,7 @@ describe("Safe", () => {
 		expect(live.plan.error).toBeUndefined();
 		const token = ctx.store.get("Token", 1)!;
 		expect(token).toMatchObject({ address: plan.units[1]!.address, transactionHash: executed.transactionHash, deployer: safe });
+		expect(token.quench).toBe(JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")).version);
 		expect(ctx.store.get("Registry", 1)?.transactionHash).toBe(executed.transactionHash);
 		expect(existsSync(Journal.path(ctx.store.dir, "deploy/example.ts", safe))).toBe(false);
 	}, 120_000);

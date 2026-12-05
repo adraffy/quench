@@ -115,6 +115,7 @@ deployments/
   "address": "0x…", "abi": [...], "args": [...], "transactionHash": "0x…", "receipt": {...},
   "bytecode": "0x…", "deployedBytecode": "0x…", "metadata": "…",
   // quench
+  "quench": "0.0.1",     // the quench version that wrote it
   "label": "PublicResolver", "version": 2,
   "artifact": "src/PublicResolver.sol:PublicResolver",
   "chainId": 1, "block": 21000000, "txIndex": 42, "timestamp": "2026-11-28T11:02:51Z",
@@ -125,6 +126,8 @@ deployments/
   "verified": { "etherscan": true, "sourcify": false }
 }
 ```
+
+`quench` is the version that wrote the record, not a format version: records written before it was added don't have it and aren't rewritten (a missing field means "before quench stamped its version"). Fields only ever get added, so there's no format version yet; one comes with the first change old readers couldn't handle.
 
 The `codeHash` ignores the metadata hash, so editing comments or moving/renaming files doesn't count as a code change. Changing logic or compiler settings does.
 

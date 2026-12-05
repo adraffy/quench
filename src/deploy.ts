@@ -24,6 +24,7 @@ import { Store } from "./store.ts";
 import { ensResolver, resolveNames } from "./ens.ts";
 import { l1Fee } from "./l1fee.ts";
 import { factoryOwnership } from "./owner.ts";
+import { quenchVersion } from "./upgrade.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
 
 export type Method = "create2" | "create";
@@ -371,6 +372,7 @@ export async function adopt(ctx: Context, p: Prepared, { findTx = true } = {}): 
 		chainId: ctx.chain.chain.id,
 		block: Number(block.number),
 		txIndex: 0,
+		quench: quenchVersion(),
 		timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
 		adopted: true,
 		method: p.method,
@@ -462,6 +464,7 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 		chainId: ctx.chain.chain.id,
 		block: Number(receipt.blockNumber),
 		txIndex: receipt.transactionIndex,
+		quench: quenchVersion(),
 		timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
 		deployer: p.from,
 		method: p.method,
