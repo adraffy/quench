@@ -9,7 +9,9 @@
 Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run one command in a forge repo, open the URL, connect a wallet, pick a contract, fill in its constructor, deploy. Or write a [deployment plan](#deployment-plans) in TypeScript, review its simulation in the browser, and execute it one signature at a time.
 
 - No private keys on the command line: your browser wallet signs.
-- Typed constructor forms generated from the ABI, with a live preview of the predicted address, gas and cost (optionally in USD).
+- Typed constructor forms generated from the ABI, with NatSpec beside each field and a live preview of the predicted address, gas, cost (optionally in USD) and code size.
+- Linked libraries handled for you: deployed where `forge script` puts them, and linked in the picker.
+- Each contract's source, ABI and storage layout one click away.
 - ENS names wherever an address goes (`vitalik.eth`), in the form, in prompts and in plan arguments.
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
 - Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
@@ -108,9 +110,53 @@ quench listens on `127.0.0.1` by default. To use it from another computer, eithe
   `ssh -N -L 4321:127.0.0.1:4321 <server>`, then open the printed URL on your machine.
 - **`--lan`** to listen on the network and print the LAN URL. Anyone who can reach the port *and* has the URL (it contains the token) can use it. Over plain `http://` on a LAN address the page isn't a "secure context", so some wallets may refuse to connect; the SSH tunnel avoids that.
 
+## The picker
+
+With no plan, quench opens the picker: choose a contract on the left, fill in its constructor, check the preview, and deploy. Your wallet signs; quench waits for the receipt and writes the record ([Deployments](#deployments)).
+
 ### The contract list
 
 The list on the left shows every deployable contract, by folder (the default) or by file, with a search box. Contracts have a blue file icon and libraries a brown book. In the folder view, a top folder with no `src` contracts (`lib/`, `test/`, `script/`) starts closed; in the file view, `src` / `lib` / `test` / `script` filters appear when more than one of them has contracts. Drag the line between the list and the page to make it wider (double-click resets it). The view, the open folders, the filters and the width are remembered in your browser.
+
+### The form
+
+- **NatSpec** comments show where they help: the contract's `@title`, `@notice` and `@dev` under its name, the constructor's above its form, and each `@param` under its field (line breaks kept, `` `code` `` in monospace).
+- **Constructor arguments** get a field per parameter, checked as you type. Numbers take `123`, `1e18`, `1.5 ether`, `2 gwei` or `0x…`; a `bytes32` has *Compute from…* (keccak256, namehash, text, or a number). A payable constructor also gets a **Value** field.
+- Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
+- The *Record* section sets the label and version, and the salt or CREATE for the creation method (see [Deployments](#deployments)).
+
+### The preview
+
+The preview updates as you type: the predicted address, gas, fee and cost (with the rollup L1 fee, and in USD; see [Costs](#costs-in-usd)), any warnings (such as the [CREATE2 ownership check](#deployments)), and:
+
+- **Code size**: how big the deployed code would be, against the 24,576-byte limit ([EIP-170](https://eips.ethereum.org/EIPS/eip-170)), also shown on the line under the contract's name; it turns amber from 90% and red over. Over a limit (or the init code over 49,152 bytes, [EIP-3860](https://eips.ethereum.org/EIPS/eip-3860)), the simulation fails and quench says why; a chain that allows more code only gets a warning.
+- **Download** (above the Deploy button) saves:
+  - **Transaction data**: exactly what the wallet will send (salt + init code for CREATE2).
+  - **Init code**: creation bytecode + ABI-encoded constructor args.
+  - **Constructor args**: ABI-encoded.
+  - **ABI**: the contract's ABI as JSON.
+  - **Forge artifact**: the contract's `out/…json` (ABI, bytecode, metadata).
+  - **Standard JSON input**: the solc input for verifying anywhere, from `forge verify-contract --show-standard-json-input`.
+
+### Libraries
+
+A contract that calls a library's `external` or `public` functions is linked to a deployed copy of that library. (A library of `internal` functions is copied into the contracts that use it, so there's nothing to deploy, and quench doesn't list it.)
+
+- **Deploying a library** works like any contract, but it goes where `forge script` puts libraries: CREATE2 with salt 0. Its address depends only on its code, so it's the same on every chain, and a library someone else deployed that way is found too.
+- **A contract that links libraries** gets a *Libraries* section with one choice per library: the address it would have at salt 0 (with **Deploy** when it isn't on this chain yet, which then links it), each recorded deployment of it (flagged when it was built from other code than the current build), or any other address. The default is the salt-0 address once it has code, else the newest record built from the same code that's on this chain.
+- The record lists the libraries linked in (`"libraries": { "src/libraries/Stats.sol:Stats": "0x…" }`), and verification passes them to `forge verify-contract --libraries`.
+- A library that links other libraries is handled the same way: deploy the inner one first.
+- Plans can't link libraries yet; deploy those contracts from the picker.
+
+### Source, ABI and storage
+
+**Showing files.** When the browser is on the machine quench runs on, click the contract's name (it highlights on hover) to show its `.sol` file in Finder, Explorer or your file manager, or the project's name at the top left to show the project folder. A **Show file** button does the same for the file you're reading in Source and a deployment's record file, and **Show** for the folders in the (i) dialog. None of this is offered to a browser on another machine, including one reached through an SSH tunnel.
+
+**Source** lists every file compiled for the contract, from the compiler metadata: its own file, the project files it imports, and libraries. Click one to read it. A file edited since the last build is flagged, since the deployed code won't match it until you rebuild.
+
+**ABI** lists the constructor, write and read functions, events and errors with their parameter names, selectors (event topics) and NatSpec comments. Copy it as JSON or in the human-readable format viem and ethers take, or download it.
+
+**Storage** shows the contract's storage layout: each state variable's slot, its offset and size within the slot, and its type. Variables packed into one slot are grouped, with a bar showing where each sits in the slot's 32 bytes, and an inherited variable says which contract declares it. The layout comes from `out/` when `foundry.toml` has `extra_output = ["storageLayout"]`, else from `forge inspect`, which reads the sources as they are now (so an edit since the build is flagged). Storage in ERC-7201 namespaces isn't part of solc's layout, so it doesn't appear.
 
 ## Deployment plans
 
@@ -188,27 +234,13 @@ Type an ENS name where an address goes, and quench shows the address it resolves
 Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (the quench version that wrote it, label, version, salt, method, linked libraries, code hash, compiler settings, verification status).
 
 - **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
-- **NatSpec** comments show where they help: the contract's `@title`, `@notice` and `@dev` under its name, the constructor's above its form, and each `@param` under its field (line breaks kept, `` `code` `` in monospace).
-- **Constructor arguments** get a field per parameter, checked as you type. Numbers take `123`, `1e18`, `1.5 ether`, `2 gwei` or `0x…`; a `bytes32` has *Compute from…* (keccak256, namehash, text, or a number). A payable constructor also gets a **Value** field.
 - Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. The **Salt** field takes another one. Plain CREATE is available too (under *Creation Method* in the *Record* section), for EOA wallets.
 - With CREATE2, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
 - If the contract is already at its CREATE2 address but there's no record (records not committed, or someone else deployed the same version), quench recognizes it: the address proves it's the same code and arguments. The picker offers **Record** instead of **Deploy**, and plans record it without sending anything.
-- Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
-- **Code size.** The Preview shows how big the deployed code would be, against the 24,576-byte limit ([EIP-170](https://eips.ethereum.org/EIPS/eip-170)), and so does the line under the contract's name; it turns amber from 90% and red over. Over a limit (or the init code over 49,152 bytes, [EIP-3860](https://eips.ethereum.org/EIPS/eip-3860)), the simulation fails and quench says why; a chain that allows more code only gets a warning.
 
 Commit the `deployments/` folder to keep the records.
 
 Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
-
-### Libraries
-
-A contract that calls a library's `external` or `public` functions is linked to a deployed copy of that library. (A library of `internal` functions is copied into the contracts that use it, so there's nothing to deploy, and quench doesn't list it.)
-
-- **Deploying a library** works like any contract, but it goes where `forge script` puts libraries: CREATE2 with salt 0. Its address depends only on its code, so it's the same on every chain, and a library someone else deployed that way is found too.
-- **A contract that links libraries** gets a *Libraries* section with one choice per library: the address it would have at salt 0 (with **Deploy** when it isn't on this chain yet, which then links it), each recorded deployment of it (flagged when it was built from other code than the current build), or any other address. The default is the salt-0 address once it has code, else the newest record built from the same code that's on this chain.
-- The record lists the libraries linked in (`"libraries": { "src/libraries/Stats.sol:Stats": "0x…" }`), and verification passes them to `forge verify-contract --libraries`.
-- A library that links other libraries is handled the same way: deploy the inner one first.
-- Plans can't link libraries yet; deploy those contracts from the picker.
 
 ### Exporting addresses
 
@@ -272,32 +304,11 @@ Previews and plans also show the cost in USD, for ETH and the other common gas t
 
 Costs are gas × the current fee, plus the L1 data fee on rollups: what the rollup charges for posting the transaction to Ethereum. quench recognizes OP-stack chains (Base, OP, Celo, …) and Arbitrum chains by the fee contract each keeps at a fixed address, so this works on any of them, not only the named ones. (On an anvil fork of Arbitrum it can't be estimated, since anvil doesn't run Arbitrum's built-in contracts; nor on a fork of Linea, whose blocks are then anvil's, without Linea's costs.) On Linea, the data cost is part of the priority fee, which grows with the transaction's compressed size; quench shows it the same way, as Linea's own estimate (`linea_estimateGas`) where the transaction can run on the chain as it is, and otherwise estimated from the transaction's size.
 
-## Source, ABI and storage
-
-**Showing files.** When the browser is on the machine quench runs on, click the contract's name (it highlights on hover) to show its `.sol` file in Finder, Explorer or your file manager, or the project's name at the top left to show the project folder. A **Show file** button does the same for the file you're reading in Source and a deployment's record file, and **Show** for the folders in the (i) dialog. None of this is offered to a browser on another machine, including one reached through an SSH tunnel.
-
-**Source** lists every file compiled for the contract, from the compiler metadata: its own file, the project files it imports, and libraries. Click one to read it. A file edited since the last build is flagged, since the deployed code won't match it until you rebuild.
-
-**ABI** lists the constructor, write and read functions, events and errors with their parameter names, selectors (event topics) and NatSpec comments. Copy it as JSON or in the human-readable format viem and ethers take, or download it.
-
-**Storage** shows the contract's storage layout: each state variable's slot, its offset and size within the slot, and its type. Variables packed into one slot are grouped, with a bar showing where each sits in the slot's 32 bytes, and an inherited variable says which contract declares it. The layout comes from `out/` when `foundry.toml` has `extra_output = ["storageLayout"]`, else from `forge inspect`, which reads the sources as they are now (so an edit since the build is flagged). Storage in ERC-7201 namespaces isn't part of solc's layout, so it doesn't appear.
-
 ## When out/ changes
 
 quench loads your contracts from `out/` when it starts. If something else rebuilds them while it runs (`forge build`, `forge test` or `forge clean` in another terminal), the page keeps deploying the build quench loaded, which no longer matches your sources. quench checks `out/` every couple of seconds; when a contract in `src/` has different bytecode, the page and the terminal say which ones. Click **Rebuild** to run `forge build` with quench's profile and use the new artifacts (with `--no-build`, **Reload out/** just reads `out/` again). A plan is simulated again after a rebuild, and a plan simulated before it can't be run.
 
 The page also says when quench stops responding, or was restarted (open the new URL it prints).
-
-## Downloads
-
-The preview's **Download** menu (above the Deploy button) saves:
-
-- **Transaction data**: exactly what the wallet will send (salt + init code for CREATE2).
-- **Init code**: creation bytecode + ABI-encoded constructor args.
-- **Constructor args**: ABI-encoded.
-- **ABI**: the contract's ABI as JSON.
-- **Forge artifact**: the contract's `out/…json` (ABI, bytecode, metadata).
-- **Standard JSON input**: the solc input for verifying anywhere, from `forge verify-contract --show-standard-json-input`.
 
 ## Settings
 
