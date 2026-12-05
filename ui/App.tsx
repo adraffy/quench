@@ -276,7 +276,8 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 	const { contracts } = useApp();
 	const [query, setQuery] = useState(() => storage.get<string>("query") ?? "");
 	const [cats, setCats] = useState<Set<Category>>(() => new Set(storage.get<Category[]>("categories") ?? ["src"]));
-	const [view, setView] = useState<ListView>(() => storage.get<ListView>("listView") ?? "tree");
+	// "listView" held the choice while the flat list was the default; a new key starts everyone on folders
+	const [view, setView] = useState<ListView>(() => storage.get<ListView>("contractView") ?? "tree");
 	// folders opened or closed by hand; the rest follow the default (see `isOpen`)
 	const [folders, setFolders] = useState<Record<string, boolean>>(() => storage.get<Record<string, boolean>>("folders") ?? {});
 	const present = CATS.filter((c) => contracts.some((x) => x.deployable && x.category === c));
@@ -297,7 +298,7 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 	};
 	const show = (v: ListView) => {
 		setView(v);
-		storage.set("listView", v);
+		storage.set("contractView", v);
 	};
 	// a search shows every match; otherwise a top folder without src contracts (lib/, test/, script/) starts closed
 	const isOpen = (f: Folder, depth: number) => !!q || (folders[f.path] ?? !(depth === 0 && !f.categories.has("src")));
@@ -364,11 +365,11 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 					/>
 				</div>
 				<div className="flex shrink-0 rounded-md border p-0.5" role="group" aria-label="List view">
-					<Button type="button" size="icon-sm" variant={view === "flat" ? "secondary" : "ghost"} className="size-7" title="By file" aria-pressed={view === "flat"} onClick={() => show("flat")}>
-						<List />
-					</Button>
 					<Button type="button" size="icon-sm" variant={view === "tree" ? "secondary" : "ghost"} className="size-7" title="By folder" aria-pressed={view === "tree"} onClick={() => show("tree")}>
 						<FolderTree />
+					</Button>
+					<Button type="button" size="icon-sm" variant={view === "flat" ? "secondary" : "ghost"} className="size-7" title="By file" aria-pressed={view === "flat"} onClick={() => show("flat")}>
+						<List />
 					</Button>
 				</div>
 			</div>
