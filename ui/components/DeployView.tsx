@@ -4,7 +4,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
 import { toFunctionSignature } from "viem";
-import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResult, Verifier } from "../api.ts";
+import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResult, UpgradeInfo, Verifier } from "../api.ts";
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
 import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
@@ -21,7 +21,7 @@ import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
 import { chosenLibraries, LibrariesSection } from "./Libraries.tsx";
 import type { ProxyDraft } from "./ProxySection.tsx";
-import { chosenInitializer, InitializerSection, ProxyStep, useImplementation, useWrites } from "./ProxySection.tsx";
+import { CallSection, chosenInitializer, ProxyStep, useImplementation, useWrites } from "./ProxySection.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
@@ -109,11 +109,17 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const baseLabel = draft.label.trim() || contract.name;
 	const impl = useImplementation(contract, baseLabel, proxyOn);
 	const writes = useWrites(contract);
-	const initFn = proxyOn ? chosenInitializer(writes, draft.proxy?.initializer) : undefined;
+	// the label is already a proxy: upgrade it (unless a new proxy was chosen), calling nothing by default
+	const target = proxyOn && impl?.existing && draft.proxy?.mode !== "new" ? impl.existing : undefined;
+	const initFn = !proxyOn ? undefined : target ? (draft.proxy?.call ? writes?.find((f) => toFunctionSignature(f) === draft.proxy?.call) : undefined) : chosenInitializer(writes, draft.proxy?.initializer);
 	const initParams = (initFn?.inputs ?? []) as readonly Param[];
-	const initArgs = draft.proxy?.args.length === initParams.length ? draft.proxy.args : defaultValues(initParams);
-	/** deploying the proxy now (its implementation is on chain), as opposed to the implementation */
+	const given = target ? draft.proxy?.callArgs : draft.proxy?.args;
+	const initArgs = given?.length === initParams.length ? given : defaultValues(initParams);
+	/** deploying the proxy (or upgrading) now, its implementation on chain, as opposed to the implementation */
 	const proxyStep = proxyOn && !!impl?.record;
+	/** upgrading, and the proxy already points at this code */
+	const upToDate = !!target && !!impl?.record && impl.record.address.toLowerCase() === target.implementation.toLowerCase();
+	const setProxy = (patch: Partial<ProxyDraft>) => setDraft({ proxy: { on: proxyOn, args: draft.proxy?.args ?? [], ...draft.proxy, ...patch } });
 
 	const localErrors = useMemo(
 		() => (proxyStep ? collectErrors(initParams, initArgs).map((e) => ({ ...e, path: `init.${e.path}` })) : collectErrors(params, draft.args)),
@@ -124,6 +130,14 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 
 	const input = (from: Address): PrepareInput => {
 		const common = { contract: contract.id, value: draft.value.trim() || undefined, method, salt: method === "create2" ? draft.salt.trim() || undefined : undefined, from };
+		if (target && impl?.record) {
+			// the upgrade: the recorded proxy points at the implementation, then calls the chosen function
+			return {
+				...common,
+				args: [],
+				upgrade: { label: target.label, version: target.version, implementation: impl.record.address, call: initFn ? toFunctionSignature(initFn) : undefined, args: cleanValues(initParams, initArgs) },
+			};
+		}
 		if (proxyOn && impl?.record) {
 			// the proxy, pointing at the implementation, calling the initializer
 			return {
@@ -156,7 +170,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	useEffect(() => {
 		if (phase.kind === "signing" || phase.kind === "pending") return;
 		const id = ++seq.current;
-		if (localErrors.length) {
+		if (localErrors.length || upToDate) {
 			setPreview(undefined);
 			setPreviewing(false);
 			return;
@@ -180,7 +194,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			setPreviewing(false);
 		}, 300);
 		return () => clearTimeout(t);
-	}, [JSON.stringify(draft), w.account, contract.id, app.refreshKey, localErrors.length, proxyOn && impl ? `${impl.record?.address}` : "", JSON.stringify(writes?.length)]);
+	}, [JSON.stringify(draft), w.account, contract.id, app.refreshKey, localErrors.length, proxyOn && impl ? `${impl.record?.address}:${impl.existing?.implementation}` : "", upToDate, JSON.stringify(writes?.length)]);
 
 	const serverErrors = useMemo(() => new Map((preview?.errors ?? []).filter((e) => e.path).map((e) => [e.path!, e.message])), [preview]);
 
@@ -292,7 +306,27 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 					</div>
 				</Section>
 
-				{proxyOn && writes && <InitializerSection fns={writes} draft={{ on: true, initializer: draft.proxy?.initializer, args: initArgs }} onChange={(p) => setDraft({ proxy: p })} ctx={formCtx} />}
+				{proxyOn && writes && (target ? (
+					<CallSection
+						title="Call on upgrade"
+						blurb={`Optional: a function the proxy calls on the new implementation as it switches to it (a reinitializer, say), with upgradeToAndCall.`}
+						fns={writes}
+						fn={initFn}
+						args={initArgs}
+						onChange={(call, callArgs) => setProxy({ call: call || undefined, callArgs })}
+						ctx={formCtx}
+					/>
+				) : (
+					<CallSection
+						title="Initializer"
+						blurb="The proxy calls this once, as it's deployed, in place of a constructor."
+						fns={writes}
+						fn={initFn}
+						args={initArgs}
+						onChange={(initializer, args) => setProxy({ initializer, args })}
+						ctx={formCtx}
+					/>
+				))}
 
 				<Section title="Record" icon={<Tag />}>
 					<div className="grid gap-4">
@@ -303,7 +337,14 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							</div>
 							<div className="grid gap-1.5">
 								<Label>Version</Label>
-								<Input inputMode="numeric" placeholder={preview?.version && (!proxyOn || proxyStep) ? String(preview.version) : ""} value={draft.version} onChange={(e) => setDraft({ version: e.target.value })} />
+								<Input
+									inputMode="numeric"
+									disabled={!!target}
+									title={target ? `upgrading ${target.label} v${target.version}: it keeps its version` : undefined}
+									placeholder={target ? String(target.version) : preview?.version && (!proxyOn || proxyStep) ? String(preview.version) : ""}
+									value={target ? "" : draft.version}
+									onChange={(e) => setDraft({ version: e.target.value })}
+								/>
 							</div>
 						</div>
 						<LabelVersions label={label} />
@@ -322,14 +363,34 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							<VerifyChoices title="Verify after deploy" value={verifyAfter} onChange={setVerifyAfter} />
 						)}
 						<label className="flex items-start gap-2 text-sm">
-							<Checkbox className="mt-0.5" checked={proxyOn} onCheckedChange={(c) => setDraft({ proxy: { on: c === true, initializer: draft.proxy?.initializer, args: draft.proxy?.args ?? [] } })} />
+							<Checkbox className="mt-0.5" checked={proxyOn} onCheckedChange={(c) => setProxy({ on: c === true })} />
 							<span>
 								Behind an ERC-1967 proxy
 								<span className="block text-xs text-muted-foreground">
-									UUPS: {proxyOn ? `${baseLabel}Impl` : `${contract.name}Impl`} is the implementation, and {proxyOn ? baseLabel : contract.name} is the proxy, which calls an initializer instead of a constructor.
+									{target
+										? `UUPS: ${baseLabel} v${target.version} is a proxy already; ${baseLabel}Impl is its implementation.`
+										: `UUPS: ${proxyOn ? baseLabel : contract.name}Impl is the implementation, and ${proxyOn ? baseLabel : contract.name} is the proxy, which calls an initializer instead of a constructor.`}
 								</span>
 							</span>
 						</label>
+						{proxyOn && impl?.existing && (
+							<div className="-mt-1 grid gap-2 pl-6 text-sm">
+								<label className="flex items-start gap-2">
+									<input type="radio" className="mt-1" name="proxy-mode" checked={!!target} onChange={() => setProxy({ mode: "upgrade" })} />
+									<span>
+										Upgrade {impl.existing.label} <Ver n={impl.existing.version} />
+										<span className="block text-xs text-muted-foreground">Point it at this build's {contract.name}; it keeps its address and record.</span>
+									</span>
+								</label>
+								<label className="flex items-start gap-2">
+									<input type="radio" className="mt-1" name="proxy-mode" checked={!target} onChange={() => setProxy({ mode: "new" })} />
+									<span>
+										Deploy a new proxy
+										<span className="block text-xs text-muted-foreground">{baseLabel} at the next version, with its own address and initializer.</span>
+									</span>
+								</label>
+							</div>
+						)}
 						<SectionDivider title="Creation Method" />
 						<div className="grid gap-1.5">
 							<div className="grid gap-2 text-sm">
@@ -356,7 +417,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			<Section title="Preview" icon={<Eye />} className="xl:sticky xl:top-20">
 				<div className="grid gap-3">
 					<NoWalletAlert />
-					{proxyOn && impl && phase.kind !== "done" && <ProxyStep impl={impl} label={baseLabel} />}
+					{proxyOn && impl && phase.kind !== "done" && <ProxyStep impl={impl} label={baseLabel} upgrading={!!target} />}
 					<PreviewBody
 						contract={contract}
 						preview={preview}
@@ -376,7 +437,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						<Action
 							phase={phase}
 							ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account}
-							label={preview?.label ? `${preview.label} v${preview.version}${proxyOn ? (preview.proxy ? " behind a proxy" : " (implementation)") : ""}` : undefined}
+							label={preview?.label ? `${preview.label} v${preview.version}${proxyOn && !preview.upgrade ? (preview.proxy ? " behind a proxy" : " (implementation)") : ""}` : undefined}
+							verb={preview?.upgrade ? "Upgrade" : "Deploy"}
 							onDeploy={deploy}
 							onChain={!!preview?.onChain && !previewing}
 							onRecord={record}
@@ -412,13 +474,18 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 
 	if (phase.kind === "done") {
 		const r = phase.record;
+		// a fresh deployment has no upgrades: this was one
+		const up = r.upgrades?.at(-1);
 		return (
 			<div className="grid gap-2.5">
 				<div className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
-					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> {r.adopted ? "recorded" : "deployed"}
+					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> {up ? "upgraded" : r.adopted ? "recorded" : "deployed"}
 				</div>
-				<Block icon={<MapPin />} label="Deployed address"><Hex value={r.address} nowrap className="text-success" /></Block>
-				{r.transactionHash ? (
+				<Block icon={<MapPin />} label={up ? "Proxy address" : "Deployed address"}><Hex value={r.address} nowrap className="text-success" /></Block>
+				{up && <Row wide label="Implementation"><Implementation u={up} /></Row>}
+				{up ? (
+					<Row wide label="Transaction"><Hex value={up.transactionHash} kind="tx" short /></Row>
+				) : r.transactionHash ? (
 					<Row wide label="Transaction"><Hex value={r.transactionHash} kind="tx" short /></Row>
 				) : (
 					r.adopted && <Row wide label="Transaction"><span className="text-xs text-muted-foreground">not found (no archive state, or sent from a contract)</span></Row>
@@ -478,7 +545,15 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				<div key={i} className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive [overflow-wrap:anywhere]"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {e.message}</div>
 			))}
 			{placed.length > 0 && <p className="text-sm text-destructive">Fix the highlighted field{placed.length === 1 ? "" : "s"}.</p>}
-			{p.predictedAddress && (
+			{p.upgrade && p.predictedAddress && (
+				<>
+					<Block icon={<MapPin />} label="Proxy address"><Hex value={p.predictedAddress} nowrap /></Block>
+					<Row label="Implementation"><Implementation u={p.upgrade} /></Row>
+					{p.upgrade.call && <Row label="Then calls"><span className="font-mono text-xs">{p.upgrade.call}</span></Row>}
+					<SectionDivider />
+				</>
+			)}
+			{p.predictedAddress && !p.upgrade && (
 				<>
 					<Block
 						icon={<MapPin />}
@@ -550,6 +625,19 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	);
 }
 
+/** "0x1234…abcd → BoxImpl v2": an upgrade's implementations (the new one by its record, when there is one). */
+function Implementation({ u }: { u: UpgradeInfo }) {
+	const { deployments } = useApp();
+	const was = deployments.find((d) => d.address.toLowerCase() === u.from.toLowerCase() && !d.proxy);
+	return (
+		<span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+			{was ? <span title={u.from}>{was.label} <Ver n={was.version} /></span> : <Hex value={u.from} short />}
+			<span className="text-muted-foreground">→</span>
+			{u.implementationLabel && u.implementationVersion !== undefined ? <span>{u.implementationLabel} <Ver n={u.implementationVersion} /></span> : <Hex value={u.to} short />}
+		</span>
+	);
+}
+
 /**
  * A NatSpec @notice (and @title) in the comment color, then @dev a size smaller, set off by a left
  * border like a quote block; nothing when there's neither.
@@ -606,13 +694,17 @@ function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: 
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-72">
 				<DropdownMenuLabel className="text-xs text-muted-foreground">This deployment</DropdownMenuLabel>
-				<DropdownMenuItem onClick={() => hex(p.tx?.data, `${name}.calldata.txt`)}>
-					<SendHorizontal /> Transaction data <span className="ml-auto text-xs text-muted-foreground">{p.method === "create2" ? "salt + init" : "init"}</span>
+				<DropdownMenuItem onClick={() => hex(p.tx?.data, `${name}.${p.upgrade ? "upgrade" : "calldata"}.txt`)}>
+					<SendHorizontal /> Transaction data <span className="ml-auto text-xs text-muted-foreground">{p.upgrade ? "upgradeToAndCall" : p.method === "create2" ? "salt + init" : "init"}</span>
 				</DropdownMenuItem>
-				<DropdownMenuItem onClick={() => hex(p.initcode, `${name}.initcode.txt`)}><Binary /> Init code <span className="ml-auto text-xs text-muted-foreground">bytecode + args</span></DropdownMenuItem>
-				<DropdownMenuItem disabled={!p.argsEncoded || p.argsEncoded === "0x"} onClick={() => hex(p.argsEncoded, `${name}.constructor-args.txt`)}>
-					<Parentheses /> Constructor args <span className="ml-auto text-xs text-muted-foreground">ABI-encoded</span>
-				</DropdownMenuItem>
+				{!p.upgrade && (
+					<>
+						<DropdownMenuItem onClick={() => hex(p.initcode, `${name}.initcode.txt`)}><Binary /> Init code <span className="ml-auto text-xs text-muted-foreground">bytecode + args</span></DropdownMenuItem>
+						<DropdownMenuItem disabled={!p.argsEncoded || p.argsEncoded === "0x"} onClick={() => hex(p.argsEncoded, `${name}.constructor-args.txt`)}>
+							<Parentheses /> Constructor args <span className="ml-auto text-xs text-muted-foreground">ABI-encoded</span>
+						</DropdownMenuItem>
+					</>
+				)}
 				<DropdownMenuSeparator />
 				<DropdownMenuLabel className="text-xs text-muted-foreground">{contract.name}</DropdownMenuLabel>
 				<DropdownMenuItem onClick={() => fetchFile("/api/abi", `${contract.name}.abi.json`)}><Braces /> ABI <span className="ml-auto text-xs text-muted-foreground">JSON</span></DropdownMenuItem>
@@ -625,10 +717,11 @@ function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: 
 	);
 }
 
-function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocalErrors, onChain, onRecord }: {
+function Action({ phase, ready, label, verb = "Deploy", onDeploy, onAgain, onShowErrors, hasLocalErrors, onChain, onRecord }: {
 	phase: Phase;
 	ready: boolean;
 	label?: string;
+	verb?: "Deploy" | "Upgrade";
 	/** already deployed at its CREATE2 address with no record: record it (no wallet needed) */
 	onChain?: boolean;
 	onRecord(): void;
@@ -681,7 +774,7 @@ function Action({ phase, ready, label, onDeploy, onAgain, onShowErrors, hasLocal
 				disabled={!ready}
 				onClick={() => (hasLocalErrors ? onShowErrors() : onDeploy())}
 			>
-				<Rocket /> {realMainnet ? "Deploy to mainnet" : label ? `Deploy ${label}` : "Deploy"}
+				<Rocket /> {realMainnet ? (verb === "Upgrade" ? "Upgrade on mainnet" : "Deploy to mainnet") : label ? `${verb} ${label}` : verb}
 			</Button>
 		);
 	}

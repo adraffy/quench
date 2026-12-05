@@ -1,7 +1,7 @@
 // What a deployment script gets from `import … from "quench"`.
 // Served as a Bun virtual module by src/script/load.ts; nothing is installed in the user's project.
 
-import type { Builtins, DeployOpts, Plan, PromptOpts, UnitDef } from "./types.ts";
+import type { Builtins, DeployOpts, Plan, PromptOpts, UnitDef, UpgradeOpts } from "./types.ts";
 import { BUILTINS } from "./types.ts";
 
 const KEY_RE = /^[A-Za-z_$][\w$]*$/;
@@ -26,6 +26,9 @@ class PlanBuilder {
 	use(key: string, label: string, opts: { version?: number } = {}) {
 		return this.add({ key, kind: "use", label, version: opts.version });
 	}
+	upgrade(key: string, label: string, contract: string, opts?: UnitDef["opts"]) {
+		return this.add({ key, kind: "upgrade", label, contract, opts });
+	}
 	at(key: string, contract: string, address: UnitDef["address"]) {
 		return this.add({ key, kind: "at", contract, address });
 	}
@@ -49,7 +52,7 @@ export function isPlan(x: unknown): x is { units: UnitDef[] } {
 	return x instanceof PlanBuilder;
 }
 
-export type { DeployOpts };
+export type { DeployOpts, UpgradeOpts };
 
 // handy helpers, so scripts rarely need their own dependencies
 export {

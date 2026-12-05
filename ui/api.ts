@@ -125,10 +125,16 @@ export type CheckResult = {
 	code: "ok" | "missing" | "different" | "error";
 	error?: string;
 	build?: "same" | "changed" | "gone";
+	/** a proxy pointing at another implementation than recorded */
+	implementation?: string;
 };
 
 /** An ERC-1967 proxy's record: which implementation it points at, and what it called on deploying. */
 export type ProxyInfo = { kind: "erc1967"; implementation: Address; implementationLabel?: string; implementationVersion?: number; initializer?: string };
+
+/** A proxy's upgrade: its implementation from and to, and the function called on the new one. */
+export type UpgradeInfo = { from: Address; to: Address; implementationLabel?: string; implementationVersion?: number; call?: string };
+export type UpgradeRecord = UpgradeInfo & { transactionHash: Hex; block: number; timestamp: string };
 
 export type Deployment = {
 	label: string;
@@ -144,6 +150,8 @@ export type Deployment = {
 	library?: boolean;
 	/** an ERC-1967 proxy: its ABI is the implementation's */
 	proxy?: ProxyInfo;
+	/** a proxy's upgrades, oldest first (`proxy` and the ABI follow the latest) */
+	upgrades?: UpgradeRecord[];
 	block: number;
 	timestamp: string;
 	transactionHash?: Hex;
@@ -221,6 +229,8 @@ export type PrepareInput = {
 	libraries?: Record<string, string>;
 	/** deploy behind an ERC-1967 proxy: `contract` is the implementation, at `implementation` */
 	proxy?: { implementation: string; initializer?: string; args?: unknown[] };
+	/** upgrade the proxy recorded as `label` (latest, or `version`) to `implementation`, an already deployed `contract`, calling `call` with `args` */
+	upgrade?: { label: string; version?: number; implementation: string; call?: string; args?: unknown[] };
 	from: Address;
 };
 
@@ -234,6 +244,8 @@ export type PrepareResult = {
 	libraries?: Record<string, Address>;
 	/** behind a proxy: the proxy contract deployed, what it points at and calls */
 	proxy?: ProxyInfo & { contract: string };
+	/** an upgrade of the proxy `label` v`version` (at `predictedAddress`), not a deployment */
+	upgrade?: UpgradeInfo;
 	/** bytes of code on chain, and of init code the deployment runs */
 	size?: { code: number; initcode: number };
 	tx?: { to: Address | null; data: Hex; value: string };
@@ -261,6 +273,9 @@ export type PlanStep = {
 	kind: "deploy" | "call";
 	contract?: string;
 	label?: string;
+	/** deploy: the record's version and method */
+	version?: number;
+	method?: "create2" | "create";
 	address: Address;
 	fn?: string;
 	args?: unknown[];
@@ -300,7 +315,7 @@ export type UnitStatus = "deployed" | "adopted" | "reused" | "done" | "skipped" 
 export type PlanUnit = {
 	n: number;
 	key: string;
-	kind: "prompt" | "deploy" | "use" | "at" | "call" | "compute";
+	kind: "prompt" | "deploy" | "use" | "at" | "call" | "compute" | "upgrade";
 	status: UnitStatus;
 	deps: string[];
 	contract?: string;
@@ -324,6 +339,8 @@ export type PlanUnit = {
 	/** deploy behind a proxy: the implementation it points at (deployed or reused first), and the call it made */
 	implementation?: { label: string; version: number; address: Address; status: PlanUnit["status"] };
 	proxy?: ProxyInfo;
+	/** upgrade: the proxy's implementation, from and to (label, version and address are the proxy's) */
+	upgrade?: UpgradeInfo;
 	value?: unknown;
 	source?: "set" | "default";
 	steps: PlanStep[];

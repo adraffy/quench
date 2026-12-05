@@ -14,7 +14,8 @@ import { globalConfigDir, globalEnvFile, readSettings, setGlobalEnv, writeSettin
 import { ensNamer, ensResolver } from "./ens.ts";
 import { librarySlots, sameCode } from "./link.ts";
 import { storageLayout } from "./storage.ts";
-import { bundledProxy, bundledProxyCopy, proxyContract } from "./proxy.ts";
+import { bundledProxy, bundledProxyCopy, implementationOf, proxyContract } from "./proxy.ts";
+import { prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
 import { allowedPath, fileManager, isLocalClient, reveal } from "./reveal.ts";
 import type { ExportFormat } from "./export.ts";
@@ -124,6 +125,7 @@ function summarize(r: StoredDeployment) {
 		method: r.method,
 		libraries: r.libraries,
 		proxy: r.proxy,
+		upgrades: r.upgrades,
 		/** a library's code starts with its call protection (legacy pipeline); the page also asks the build */
 		library: /^0x730{40}3014/i.test(r.deployedBytecode ?? "") || undefined,
 		block: r.block,
@@ -249,9 +251,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		try {
 			// already recorded (e.g. quench stopped right after writing the record): nothing to do
 			const done = ctx.store.get(p.label, p.version);
-			const record = done && done.address.toLowerCase() === p.predicted.toLowerCase() && done.transactionHash === entry.txHash
-				? done
-				: await finalize(ctx, p, entry.txHash);
+			const recorded = p.upgrade ? !!done?.upgrades?.some((u) => u.transactionHash === entry.txHash) : done?.address.toLowerCase() === p.predicted.toLowerCase() && done?.transactionHash === entry.txHash;
+			const record = done && recorded ? done : await finalize(ctx, p, entry.txHash);
 			// keep editor types' labels current, if the project uses them
 			if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
 			Object.assign(entry, { status: "confirmed", record: summarize(record), updatedAt: Date.now() });
@@ -605,7 +606,13 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				}
 			}
 			const proxy = proxyContract(ctx.contracts);
-			return json({ label, record: found ?? null, proxy: { contract: proxy.fqn, bundled: !!proxy.bundled } });
+			// `proxy`: the proxy's label; its latest record, when that's a proxy quench can upgrade here
+			const p = params.get("proxy") ? ctx.store.latest(params.get("proxy")!) : undefined;
+			const existing =
+				p?.proxy && (!p.readonly || ctx.store.ephemeral)
+					? { label: p.label, version: p.version, address: p.address, implementation: (await implementationOf(ctx.chain.client, p.address).catch(() => undefined)) ?? p.proxy.implementation, implementationLabel: p.proxy.implementationLabel, implementationVersion: p.proxy.implementationVersion }
+					: null;
+			return json({ label, record: found ?? null, proxy: { contract: proxy.fqn, bundled: !!proxy.bundled }, existing });
 		}
 		if (method === "GET" && path === "/api/libraries") {
 			const c = ctx.contracts.find((x) => x.id === new URL(req.url).searchParams.get("contract"));
@@ -662,7 +669,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			}
 			gc();
 			ctx.store.reload();
-			const { result, prepared: p } = await prepare(ctx, body);
+			const { result, prepared: p } = body.upgrade ? await prepareUpgrade(ctx, body) : await prepare(ctx, body);
 			if (p) prepared.set(p.id, p);
 			return json(result);
 		}

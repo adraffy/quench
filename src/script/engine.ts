@@ -25,7 +25,9 @@ import { codeHash } from "../codehash.ts";
 import type { Libraries } from "../link.ts";
 import { libraryName, linkContract } from "../link.ts";
 import type { ProxyInfo } from "../proxy.ts";
-import { initData, initializerOf, proxyContract } from "../proxy.ts";
+import { implementationOf, initData, initializerOf, proxyContract } from "../proxy.ts";
+import type { UpgradeInfo } from "../proxyupgrade.ts";
+import { prepareUpgrade, upgradeFunction } from "../proxyupgrade.ts";
 import type { Context, Method, Prepared } from "../deploy.ts";
 import { adopt, defaultSalt, describeRevert, finalize, isInsufficientFunds, prepare, resolveLibraries } from "../deploy.ts";
 import { fromVar } from "../env.ts";
@@ -44,13 +46,16 @@ import { oversizedBatch, TX_GAS_CAP } from "./batch.ts";
 import type { StepEvent } from "./events.ts";
 import { EventDecoder } from "./events.ts";
 import { loadScript } from "./load.ts";
-import type { AnyHandle, Builtins, DeployOpts, Receipt, TxOpts, UnitDef, UnitKind } from "./types.ts";
+import type { AnyHandle, Builtins, DeployOpts, Receipt, TxOpts, UnitDef, UnitKind, UpgradeOpts } from "./types.ts";
 
 /** A transaction a unit sends. */
 export type Step = {
 	kind: "deploy" | "call";
 	contract?: string;
 	label?: string;
+	/** deploy: the record's version and how it's deployed (a unit's steps can be two deployments: an implementation, then its proxy) */
+	version?: number;
+	method?: Method;
 	address: Address;
 	/** call: function signature */
 	fn?: string;
@@ -126,6 +131,18 @@ export function batchCalls(plan: Plan, { atomic = true }: { atomic?: boolean } =
  * `calls[i]` (one hash for all of them when the wallet sent the batch as one transaction);
  * a missing hash ends what's recorded (that call and the rest are asked for one by one).
  */
+/** What the journal keeps about a batched deploy step: the step's own record (an implementation's, behind a proxy), else its unit's. */
+function deployOf(call: BatchCall, u: UnitPlan) {
+	const method = call.step.method ?? u.method;
+	return {
+		address: call.step.address,
+		label: call.step.label ?? u.label,
+		version: call.step.version ?? u.version,
+		method,
+		salt: method === "create2" ? (call.tx.data.slice(0, 66) as Hex) : undefined,
+	};
+}
+
 export function journalBatch(target: Context, scriptPath: string, plan: Plan, batchId: string, calls: BatchCall[], hashes: (Hex | undefined)[]) {
 	const journal = Journal.openWritable(target.store.dir, scriptName(target, scriptPath), target.chain.chain.id, plan.sender);
 	let recorded = 0;
@@ -134,7 +151,7 @@ export function journalBatch(target: Context, scriptPath: string, plan: Plan, ba
 		if (!hash) break;
 		const u = plan.units[call.n - 1]!;
 		const deploy = call.step.kind === "deploy"
-			? { address: call.step.address, label: u.label, version: u.version, method: u.method, salt: u.method === "create2" ? (call.tx.data.slice(0, 66) as Hex) : undefined }
+			? deployOf(call, u)
 			: {};
 		journal.set(call.unit, call.index, { kind: call.step.kind, tx: call.tx, hash, status: "sent", batch: batchId, ...deploy });
 		recorded++;
@@ -187,6 +204,8 @@ export type UnitPlan = {
 	/** deploy behind a proxy: the proxy (this unit's address) points at this implementation, deployed or reused first */
 	implementation?: { label: string; version: number; address: Address; status: UnitStatus };
 	proxy?: ProxyInfo;
+	/** upgrade: the proxy's implementation, from and to (this unit's label, version and address are the proxy's) */
+	upgrade?: UpgradeInfo;
 	/** the unit's value, JSON-safe (handles as addresses) */
 	value?: unknown;
 	/** prompt: where the value came from */
@@ -480,7 +499,7 @@ export function proposeToSafe(target: Context, scriptPath: string, plan: Plan, c
 		calls.map((call) => {
 			const u = plan.units[call.n - 1]!;
 			const deploy = call.step.kind === "deploy"
-				? { address: call.step.address, label: u.label, version: u.version, method: u.method, salt: u.method === "create2" ? (call.tx.data.slice(0, 66) as Hex) : undefined }
+				? deployOf(call, u)
 				: {};
 			return { unit: call.unit, index: call.index, step: { kind: call.step.kind, tx: call.tx, status: "proposed" as const, ...deploy } };
 		}),
@@ -696,6 +715,8 @@ class Runner {
 				if (opts.proxy) return this.deployBehindProxy(def.contract!, unwrap(args) as unknown[], opts, up);
 				return this.deploy(def.contract!, unwrap(args) as unknown[], opts, up);
 			}
+			case "upgrade":
+				return this.upgrade(def.label!, def.contract!, (await resolve(def.opts ?? {})) as UpgradeOpts, up);
 			case "use": {
 				const store = this.sim.store;
 				const r = def.version !== undefined ? store.get(def.label!, def.version) : store.latest(def.label!);
@@ -868,7 +889,10 @@ class Runner {
 		const implLabel = p.implementation?.as ?? `${label}Impl`;
 		// its own view of the unit (label, version, status), sharing the unit's steps, deps and logs
 		const implUp = { ...up, steps: up.steps, deps: up.deps, logs: up.logs, warnings: undefined } as UnitPlan;
-		const implementation = await this.deploy(name, args, { as: implLabel, version: p.implementation?.version, method: opts.method, libraries: opts.libraries }, implUp, { pageVersion: false });
+		const implementation = await this.deploy(name, args, { as: implLabel, version: p.implementation?.version, method: opts.method, libraries: opts.libraries }, implUp, {
+			pageVersion: false,
+			autoVersion: p.implementation?.version === undefined,
+		});
 		if (implUp.warnings) up.warnings = [...(up.warnings ?? []), ...implUp.warnings];
 		up.implementation = { label: implLabel, version: implUp.version!, address: implementation.address, status: implUp.status };
 
@@ -893,21 +917,151 @@ class Runner {
 		});
 	}
 
-	private async deploy(name: string, args: unknown[], opts: DeployOpts, up: UnitPlan, { behind, pageVersion = true }: { behind?: Behind; pageVersion?: boolean } = {}): Promise<AnyHandle> {
+	/**
+	 * Upgrade the proxy recorded as `label` to `name`: deploy or reuse the implementation (as
+	 * `<label>Impl`), then send the proxy's upgradeToAndCall, unless it already points there. The
+	 * unit is the proxy: its label, address and a handle with the new implementation's ABI.
+	 */
+	private async upgrade(label: string, name: string, opts: UpgradeOpts, up: UnitPlan): Promise<AnyHandle> {
+		const store = this.sim.store;
+		const which = `${label}${opts.version !== undefined ? ` v${opts.version}` : ""}`;
+		const r = opts.version !== undefined ? store.get(label, opts.version) : store.latest(label);
+		if (!r) throw new ScriptError(`nothing recorded as ${which} on ${this.plan.chain.name}: deploy it behind a proxy first ({ proxy: true })`);
+		if (!r.proxy) throw new ScriptError(`${r.label} v${r.version} isn't a proxy quench deployed (deploy one with { proxy: true })`);
+		const proxy = r.address;
+		const deployer = this.plan.units.find((u) => u !== up && u.address?.toLowerCase() === proxy.toLowerCase());
+		if (deployer && !up.deps.includes(deployer.key)) up.deps.push(deployer.key);
+		const impl = this.contract(name);
+		const i = opts.implementation ?? {};
+		const implLabel = i.as ?? `${r.label}Impl`;
+
+		// the implementation: its own view of the unit (label, version, status), sharing its steps, deps and logs
+		const implUp = { ...up, steps: up.steps, deps: up.deps, logs: up.logs, warnings: undefined } as UnitPlan;
+		const implementation = await this.deploy(name, unwrap([...(i.args ?? [])]) as unknown[], { as: implLabel, version: i.version, method: opts.method, libraries: opts.libraries }, implUp, {
+			pageVersion: false,
+			autoVersion: i.version === undefined,
+		});
+		if (implUp.warnings) up.warnings = [...(up.warnings ?? []), ...implUp.warnings];
+		if (implUp.libraries) up.libraries = implUp.libraries;
+		const to = implementation.address;
+		up.implementation = { label: implLabel, version: implUp.version!, address: to, status: implUp.status };
+
+		let fn: AbiFunction | undefined;
+		try {
+			fn = opts.call ? initializerOf(impl, opts.call) : undefined;
+		} catch (err) {
+			throw new ScriptError(`${r.label}: ${(err as Error).message}`);
+		}
+		if (!fn && opts.args?.length) throw new ScriptError(`${r.label}: args without a function to call; name it: { call: "…", args }`);
+		const callArgs = fn ? await this.coerce(fn.inputs, [...(opts.args ?? [])], `${r.label}.${fn.name}`) : [];
+		const data = initData(fn, callArgs);
+		Object.assign(up, { contract: impl.name, label: r.label, version: r.version, address: proxy, value: proxy, args: jsonSafe(callArgs), params: paramsOf(fn?.inputs ?? []) });
+		const handle = () => this.handle({ address: proxy, abi: impl.abi, name: impl.name, label: r.label, version: r.version });
+
+		const current = await implementationOf(this.client, proxy);
+		const info: UpgradeInfo = {
+			from: current ?? r.proxy.implementation,
+			to,
+			implementationLabel: implLabel,
+			implementationVersion: implUp.version,
+			...(fn ? { call: toFunctionSignature(fn) } : {}),
+		};
+		up.upgrade = info;
+		const upgradeFn = upgradeFunction(r.abi, data !== "0x");
+		const value = opts.value !== undefined ? parseInteger(opts.value as string) : 0n;
+		const draft = (tx: Step["tx"]): StepDraft => ({
+			kind: "call",
+			contract: impl.name,
+			label: r.label,
+			address: proxy,
+			fn: upgradeFn ? toFunctionSignature(upgradeFn) : "upgradeToAndCall(address,bytes)",
+			args: jsonSafe(upgradeFn?.inputs.length === 1 ? [to] : [to, data]) as unknown[],
+			params: paramsOf(upgradeFn?.inputs ?? []),
+			value: value ? value.toString() : undefined,
+			tx,
+		});
+
+		if (current?.toLowerCase() === to.toLowerCase()) {
+			const prior = sentStep(this.journal.get(up.key, up.steps.length));
+			if (prior?.kind === "call" && prior.tx.to?.toLowerCase() === proxy.toLowerCase()) {
+				// this plan sent the upgrade, in a run that stopped later on (or before recording it)
+				let gas = prior.gasUsed ?? "0";
+				if (r.proxy.implementation.toLowerCase() !== to.toLowerCase()) {
+					info.from = r.proxy.implementation;
+					const p: Prepared = {
+						id: crypto.randomUUID(),
+						contract: impl,
+						args: [],
+						argsEncoded: "0x",
+						initcode: "0x",
+						label: r.label,
+						version: r.version,
+						method: r.method,
+						from: this.sender,
+						tx: { to: proxy, data: prior.tx.data, value: BigInt(prior.tx.value) },
+						predicted: proxy,
+						upgrade: info,
+						createdAt: Date.now(),
+					};
+					this.progress(up, "confirming", prior.hash);
+					const record = await finalize(this.sim, p, prior.hash);
+					if (this.b.live) this.b.onRecord?.(record);
+				}
+				if (this.b.live && prior.status !== "confirmed") {
+					const receipt = await this.client.getTransactionReceipt({ hash: prior.hash });
+					gas = receipt.gasUsed.toString();
+					this.journal.set(up.key, up.steps.length, { ...prior, status: "confirmed", gasUsed: gas, block: receipt.blockNumber.toString() });
+				}
+				up.steps.push({ ...draft(prior.tx), gas, hash: prior.hash, ...(this.inBatch(prior) ? { batched: true } : { replayed: true }), ...(prior.batch === "safe" ? { safe: true } : {}) });
+				return handle();
+			}
+			if (r.proxy.implementation.toLowerCase() !== to.toLowerCase()) {
+				up.warnings = [...(up.warnings ?? []), `${r.label} v${r.version} already points at ${to} on chain, but its record says ${r.proxy.implementation}: it was upgraded some other way`];
+			}
+			up.status = "reused";
+			return handle();
+		}
+
+		const { result, prepared } = await prepareUpgrade(this.sim, {
+			contract: impl.id,
+			from: this.sender,
+			value: value ? value.toString() : undefined,
+			upgrade: { label: r.label, version: r.version, implementation: to, call: info.call, data },
+		});
+		if (!prepared) {
+			const why = result.errors.map((e) => (e.path && !e.path.startsWith("upgrade.") ? `${e.path}: ${e.message}` : e.message)).join("; ");
+			throw new ScriptError(`${r.label} v${r.version}: ${why}`);
+		}
+		if (result.warnings.length) up.warnings = [...(up.warnings ?? []), ...result.warnings];
+		const tx = { to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value.toString() };
+		const receipt = await this.sendStep(up, draft(tx), { abi: [...r.abi, ...impl.abi] });
+		const record = await finalize(this.sim, prepared, receipt.hash);
+		if (this.b.live) this.b.onRecord?.(record);
+		return handle();
+	}
+
+	/**
+	 * Deploy `name` as `opts.as` v`opts.version`, or reuse it if that's recorded identically.
+	 * `autoVersion`: the version recorded with this code and args, else the next (an implementation's).
+	 */
+	private async deploy(
+		name: string,
+		args: unknown[],
+		opts: DeployOpts,
+		up: UnitPlan,
+		{ behind, pageVersion = true, autoVersion = false }: { behind?: Behind; pageVersion?: boolean; autoVersion?: boolean } = {},
+	): Promise<AnyHandle> {
 		const store = this.sim.store;
 		// behind a proxy, the proxy is what's deployed; it's shown (and used) as the implementation
 		const c = behind ? proxyContract(this.sim.contracts) : this.contract(name);
 		const shown = behind?.impl ?? c;
 		const label = opts.as ?? shown.name;
 		const set = pageVersion ? this.b.versions?.[up.key] : undefined;
-		const version = set ?? opts.version ?? 1;
+		let version = set ?? opts.version ?? 1;
 		const nextVersion = Math.max(0, ...store.versions(label).map((r) => r.version)) + 1;
 		const params = paramsOf((behind ? behind.fn?.inputs : c.ctor?.inputs) ?? []);
 		Object.assign(up, { label, version, nextVersion, params, ...(set !== undefined ? { versionSet: true } : {}) });
 		if (!Number.isSafeInteger(version) || version < 1) throw new ScriptError(`${label}: version must be a positive integer`);
-		const other = this.deployedHere.get(`${label}@${version}`);
-		if (other) throw new ScriptError(`"${other}" already deploys ${label} v${version}; give this one its own label: { as: "…" }`);
-		this.deployedHere.set(`${label}@${version}`, up.key);
 
 		// libraries: the plan's choice, else where they are (deployed at salt 0, by an earlier unit say,
 		// or recorded with this code); the linked code is what's compared, sent and recorded
@@ -916,12 +1070,23 @@ class Runner {
 		const initcode = encodeDeployData({ abi: lc.abi, bytecode: lc.bytecode, args: values } as never);
 		const argsEncoded = `0x${initcode.slice(lc.bytecode.length)}` as Hex;
 		const hash = codeHash(lc.bytecode, lc.deployedBytecode);
+		let same = false;
+		if (autoVersion) {
+			const found = store.versions(label).findLast((r) => r.codeHash?.toLowerCase() === hash.toLowerCase() && r.argsEncoded?.toLowerCase() === argsEncoded.toLowerCase());
+			same = !!found;
+			version = found?.version ?? nextVersion;
+			up.version = version;
+		}
+		const other = this.deployedHere.get(`${label}@${version}`);
+		// reusing what an earlier unit deployed is fine; deploying the same label and version twice isn't
+		if (other && !same) throw new ScriptError(`"${other}" already deploys ${label} v${version}; give this one its own label: { as: "…" }`);
+		if (!other) this.deployedHere.set(`${label}@${version}`, up.key);
 		const shownArgs = jsonSafe(behind ? behind.initArgs : values) as unknown[];
 		Object.assign(up, { contract: shown.name, label, version, args: shownArgs });
 
 		const value = opts.value !== undefined ? parseInteger(opts.value as string) : 0n;
 		const method: Method = opts.method ?? "create2";
-		const base = { kind: "deploy" as const, contract: shown.name, label, args: shownArgs, value: value ? value.toString() : undefined };
+		const base = { kind: "deploy" as const, contract: shown.name, label, version, method, args: shownArgs, value: value ? value.toString() : undefined };
 		const handle = (address: Address) => this.handle({ address, abi: shown.abi, name: shown.name, label, version });
 		// the record of a proxy carries the implementation's ABI, and which implementation it is
 		const proxied = behind ? { proxy: behind.info, abi: behind.impl.abi } : {};

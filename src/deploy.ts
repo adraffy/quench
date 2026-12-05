@@ -33,6 +33,8 @@ import { LIBRARY_SALT, libraryContract, librarySlots, linkContract } from "./lin
 import { codeMatches } from "./check.ts";
 import { factoryOwnership } from "./owner.ts";
 import type { ProxyInfo } from "./proxy.ts";
+import type { UpgradeInfo } from "./proxyupgrade.ts";
+import { finalizeUpgrade } from "./proxyupgrade.ts";
 import { initData, initializerOf, proxyContract } from "./proxy.ts";
 import { quenchVersion } from "./upgrade.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
@@ -55,6 +57,11 @@ export type PrepareInput = {
 	 * when it has one, "" for none) with `args`, or `data` when it's encoded already
 	 */
 	proxy?: { implementation: string; initializer?: string; args?: unknown[]; data?: Hex };
+	/**
+	 * upgrade the proxy recorded as `label` (latest, or `version`) to `implementation`, an already
+	 * deployed `contract`, then call `call` (a name or signature) with `args`; see prepareUpgrade
+	 */
+	upgrade?: { label: string; version?: number; implementation: string; call?: string; args?: unknown[]; data?: Hex };
 	from: Address;
 };
 
@@ -73,6 +80,8 @@ export type Prepared = {
 	/** behind a proxy: `contract` is the proxy, and the record gets the implementation's ABI */
 	proxy?: ProxyInfo;
 	abi?: Abi;
+	/** an upgrade of the recorded proxy `label` v`version` (at `predicted`), not a deployment */
+	upgrade?: UpgradeInfo;
 	from: Address;
 	tx: { to: Address | null; data: Hex; value: bigint };
 	predicted: Address;
@@ -90,6 +99,8 @@ export type PrepareResult = {
 	libraries?: Libraries;
 	/** behind a proxy: the proxy contract, and what it points at and calls */
 	proxy?: ProxyInfo & { contract: string };
+	/** an upgrade: the proxy's implementation, from and to */
+	upgrade?: UpgradeInfo;
 	tx?: Prepared["tx"];
 	/** Creation code + ABI-encoded constructor args (what the factory or CREATE runs). */
 	initcode?: Hex;
@@ -181,6 +192,54 @@ export function isInsufficientFunds(err: unknown): boolean {
 
 function isEoaCode(code: Hex | undefined) {
 	return !code || code === "0x" || code.toLowerCase().startsWith("0xef0100"); // EIP-7702 delegation
+}
+
+/** Gas (an estimate failing is an error), fees, cost (with the rollup L1 fee) for sending `tx` as `call`. */
+export async function estimateCosts(
+	client: Context["chain"]["client"],
+	call: { account: Address; to?: Address; data: Hex; value: bigint },
+	tx: Prepared["tx"],
+	from: Address,
+	errorsFrom: Contract,
+	errors: PrepareResult["errors"],
+	warnings: string[],
+): Promise<Pick<PrepareResult, "gas" | "fees" | "cost" | "l1Fee">> {
+	let gas: bigint | undefined;
+	let fees: PrepareResult["fees"];
+	let cost: PrepareResult["cost"];
+	let l1Cost: PrepareResult["l1Fee"];
+	try {
+		gas = await client.estimateGas(call);
+	} catch (err) {
+		errors.push({ message: `gas estimate: ${describeRevert(err, errorsFrom)}` });
+	}
+	try {
+		const block = await client.getBlock();
+		const linea = await lineaGasPrice(client, block.baseFeePerGas ?? 0n);
+		if (linea !== undefined) {
+			// Linea: the L1 data part of its priority fee is the L1 fee below
+			fees = { maxFeePerGas: linea, maxPriorityFeePerGas: linea - (block.baseFeePerGas ?? 0n), baseFeePerGas: block.baseFeePerGas ?? 0n };
+		} else {
+			try {
+				const f = await client.estimateFeesPerGas();
+				fees = { maxFeePerGas: f.maxFeePerGas!, maxPriorityFeePerGas: f.maxPriorityFeePerGas, baseFeePerGas: block.baseFeePerGas ?? undefined };
+			} catch {
+				fees = { maxFeePerGas: await client.getGasPrice() };
+			}
+		}
+		if (gas) {
+			const likelyPrice = fees.baseFeePerGas !== undefined ? fees.baseFeePerGas + (fees.maxPriorityFeePerGas ?? 0n) : fees.maxFeePerGas;
+			cost = { max: gas * fees.maxFeePerGas, likely: gas * likelyPrice };
+			const l1 = await l1Fee(client, { ...tx, gas, maxFeePerGas: fees.maxFeePerGas, maxPriorityFeePerGas: fees.maxPriorityFeePerGas, from }, likelyPrice);
+			if (l1) {
+				l1Cost = { wei: l1.wei, inGas: l1.kind === "arbitrum" };
+				if (l1.kind !== "arbitrum") cost = { max: cost.max + l1.wei, likely: cost.likely + l1.wei };
+			}
+		}
+	} catch (err) {
+		warnings.push(`could not fetch fees: ${(err as Error).message.split("\n")[0]}`);
+	}
+	return { gas, fees, cost, l1Fee: l1Cost };
 }
 
 /**
@@ -419,50 +478,12 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	if (tooBig.length && errors.length) errors.unshift(...tooBig.map((message) => ({ message })));
 	else warnings.push(...tooBig.map((m) => `${m}, but ${ctx.chain.chain.name} accepted it in the simulation`));
 
-	let gas: bigint | undefined;
-	let fees: PrepareResult["fees"];
-	let cost: PrepareResult["cost"];
-	let l1Cost: PrepareResult["l1Fee"];
 	let ownership: string[] | undefined;
 	if (!errors.length && method === "create2") {
 		ownership = await factoryOwnership(client, through.abi, tx, from);
 		warnings.push(...ownership);
 	}
-	if (!errors.length) {
-		try {
-			gas = await client.estimateGas(call);
-		} catch (err) {
-			errors.push({ message: `gas estimate: ${describeRevert(err, through)}` });
-		}
-		try {
-			const block = await client.getBlock();
-			const linea = await lineaGasPrice(client, block.baseFeePerGas ?? 0n);
-			if (linea !== undefined) {
-				// Linea: the L1 data part of its priority fee is the L1 fee below
-				fees = { maxFeePerGas: linea, maxPriorityFeePerGas: linea - (block.baseFeePerGas ?? 0n), baseFeePerGas: block.baseFeePerGas ?? 0n };
-			} else {
-				try {
-					const f = await client.estimateFeesPerGas();
-					fees = { maxFeePerGas: f.maxFeePerGas!, maxPriorityFeePerGas: f.maxPriorityFeePerGas, baseFeePerGas: block.baseFeePerGas ?? undefined };
-				} catch {
-					fees = { maxFeePerGas: await client.getGasPrice() };
-				}
-			}
-			if (gas) {
-				const likelyPrice = fees.baseFeePerGas !== undefined
-					? fees.baseFeePerGas + (fees.maxPriorityFeePerGas ?? 0n)
-					: fees.maxFeePerGas;
-				cost = { max: gas * fees.maxFeePerGas, likely: gas * likelyPrice };
-				const l1 = await l1Fee(client, { ...tx, gas, maxFeePerGas: fees.maxFeePerGas, maxPriorityFeePerGas: fees.maxPriorityFeePerGas, from }, likelyPrice);
-				if (l1) {
-					l1Cost = { wei: l1.wei, inGas: l1.kind === "arbitrum" };
-					if (l1.kind !== "arbitrum") cost = { max: cost.max + l1.wei, likely: cost.likely + l1.wei };
-				}
-			}
-		} catch (err) {
-			warnings.push(`could not fetch fees: ${(err as Error).message.split("\n")[0]}`);
-		}
-	}
+	const { gas, fees, cost, l1Fee: l1Cost } = errors.length ? {} : await estimateCosts(client, call, tx, from, through, errors, warnings);
 
 	const base = { size, label, version, method, salt, libraries: libs, proxy: shown, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost, ownership };
 	if (errors.length) return done(base);
@@ -559,6 +580,7 @@ async function creationBlock(client: Context["chain"]["client"], address: Addres
 
 /** Wait for the deployment tx, check it did what was prepared, and record it. */
 export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout = 15 * 60_000, adopted = false } = {}): Promise<StoredDeployment> {
+	if (p.upgrade) return finalizeUpgrade(ctx, p, hash, { timeout });
 	const { client } = ctx.chain;
 	let receipt;
 	try {

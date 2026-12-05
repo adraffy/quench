@@ -162,6 +162,17 @@ export function generateTypes(all: Contract[], labels: Record<string, string> = 
 	L.push("\t/** deploy behind an ERC-1967 proxy: this contract is the implementation (`<label>Impl`); the proxy calls `initializer` (default: initialize) with `args` */");
 	L.push("\tproxy?: true | { initializer?: string; args?: readonly unknown[]; implementation?: { as?: string; version?: number } };");
 	L.push("};");
+	L.push("export type UpgradeOpts = TxOpts & {");
+	L.push("\t/** the proxy's version (default: its latest) */");
+	L.push("\tversion?: number;");
+	L.push("\t/** a function to call on the new implementation as the proxy switches to it (a reinitializer), and its arguments */");
+	L.push("\tcall?: string;");
+	L.push("\targs?: readonly unknown[];");
+	L.push("\t/** the new implementation's record (default: `<label>Impl`, the version recorded with this code, else the next) and constructor arguments */");
+	L.push("\timplementation?: { as?: string; version?: number; args?: readonly unknown[] };");
+	L.push("\tmethod?: \"create2\" | \"create\";");
+	L.push("\tlibraries?: Record<string, Address | { readonly address: Address }>;");
+	L.push("};");
 	L.push("");
 	L.push("/** A contract on chain: its functions as methods. Views return values; others send a transaction (in a call unit). */");
 	L.push("export type Handle<C extends keyof Contracts> = Contracts[C] & {");
@@ -246,6 +257,8 @@ export interface Plan<E = Builtins> {
 	/** An existing deployment from the records (latest version, or \`{ version }\`). */
 	use<K extends string, L extends keyof Labels>(key: K, label: L, opts?: { version?: number }): With<E, K, HandleOf<Labels[L]>>;
 	use<K extends string, C extends keyof Contracts>(key: K, label: string, opts: { version?: number; contract: C }): With<E, K, Handle<C>>;
+	/** Upgrade the UUPS proxy recorded as \`label\` to \`contract\` (deployed or reused as \`<label>Impl\`); nothing is sent if it already points there. */
+	upgrade<K extends string, C extends keyof Deployable>(key: K, label: keyof Labels | (string & {}), contract: C, opts?: Arg<E, UpgradeOpts>): With<E, K, Handle<C>>;
 	/** Any contract by name (for its ABI) and address. */
 	at<K extends string, C extends keyof Contracts>(key: K, contract: C, address: Arg<E, AddressLike>): With<E, K, Handle<C>>;
 	/** Transactions: call contract methods; each transaction is a step of the plan. */

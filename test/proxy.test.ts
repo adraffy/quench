@@ -9,11 +9,12 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 import type { Contract } from "../src/artifacts.ts";
 import type { AppContext } from "../src/app.ts";
 import { createContext } from "../src/app.ts";
-import { buildStatus } from "../src/check.ts";
+import { buildStatus, checkRecords } from "../src/check.ts";
 import { finalize, prepare } from "../src/deploy.ts";
 import { BUNDLED_PROXY_DIR, bundledProxy, bundledProxyCopy, implementationOf, proxyContract } from "../src/proxy.ts";
+import { prepareUpgrade } from "../src/proxyupgrade.ts";
 import type { SignRequest } from "../src/script/engine.ts";
-import { execute, simulate } from "../src/script/engine.ts";
+import { batchCalls, execute, journalBatch, simulate } from "../src/script/engine.ts";
 import { EXAMPLE, startAnvil, tempProject } from "./helpers.ts";
 
 describe("the bundled proxy", () => {
@@ -55,10 +56,10 @@ describe("behind a proxy, on anvil", () => {
 	let project: ReturnType<typeof tempProject>;
 	let ctx: AppContext;
 	let from: Address;
-	const box = parseAbi(["function value() view returns (uint256)", "function owner() view returns (address)"]);
+	const box = parseAbi(["function value() view returns (uint256)", "function owner() view returns (address)", "function step() view returns (uint256)"]);
 	const send = async (tx: { to: Address | null; data: Hex }) =>
 		(await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from, ...(tx.to ? { to: tx.to } : {}), data: tx.data }] } as never)) as Hex;
-	const read = async (address: Address, functionName: "value" | "owner") =>
+	const read = async (address: Address, functionName: "value" | "owner" | "step") =>
 		decodeFunctionResult({ abi: box, functionName, data: (await ctx.chain.client.call({ to: address, data: encodeFunctionData({ abi: box, functionName }) })).data! });
 
 	beforeAll(async () => {
@@ -128,5 +129,120 @@ export default plan()
 
 		const again = await simulate(ctx, file, { from });
 		expect(again.units[0]).toMatchObject({ status: "reused", implementation: { status: "reused" } });
+	}, 60_000);
+
+	test("the picker's upgrade: Box v1 to BoxV2 (as BoxImpl v2), calling migrate; the record follows", async () => {
+		const impl = await prepare(ctx, { contract: "BoxV2", label: "BoxImpl", version: 2, from });
+		expect(impl.result.errors).toEqual([]);
+		const v2 = await finalize(ctx, impl.prepared!, await send(impl.prepared!.tx));
+		const v1 = ctx.store.get("BoxImpl", 1)!;
+		const upgrade = (u: Partial<NonNullable<Parameters<typeof prepareUpgrade>[1]["upgrade"]>>, sender = from) =>
+			prepareUpgrade(ctx, { contract: "BoxV2", from: sender, upgrade: { label: "Box", implementation: v2.address, ...u } });
+
+		// not a proxy, nothing recorded, no code, no such function, not the owner
+		expect((await upgrade({ label: "BoxImpl" })).result.errors[0]).toEqual({ path: "upgrade.label", message: "BoxImpl v2 isn't a proxy quench deployed" });
+		expect((await upgrade({ label: "Nope" })).result.errors[0]?.message).toBe("nothing recorded as Nope on Anvil");
+		expect((await upgrade({ implementation: from })).result.errors[0]).toEqual({ path: "upgrade.implementation", message: `no code at ${from}: deploy BoxV2 first` });
+		expect((await upgrade({ call: "setup" })).result.errors[0]).toEqual({ path: "upgrade.call", message: "BoxV2 has no function setup" });
+		expect((await upgrade({ call: "migrate", args: ["x"] })).result.errors[0]?.path).toBe("init.step_");
+		expect((await upgrade({ call: "migrate", args: ["5"] }, ctx.anvil!.accounts[1]!)).result.errors[0]?.message).toContain("NotOwner");
+
+		const p = await upgrade({ call: "migrate", args: ["5"] });
+		expect(p.result.errors).toEqual([]);
+		expect(p.result).toMatchObject({ label: "Box", version: 1, upgrade: { from: v1.address, to: v2.address, implementationLabel: "BoxImpl", implementationVersion: 2, call: "migrate(uint256)" } });
+		const proxy = ctx.store.get("Box", 1)!;
+		const r = await finalize(ctx, p.prepared!, await send(p.prepared!.tx));
+		expect(r.address).toBe(proxy.address);
+		expect(r.proxy).toMatchObject({ implementation: v2.address, implementationLabel: "BoxImpl", implementationVersion: 2, initializer: "initialize(address,uint256)" });
+		expect(r.upgrades).toHaveLength(1);
+		expect(r.upgrades![0]).toMatchObject({ from: v1.address, to: v2.address, call: "migrate(uint256)", transactionHash: expect.stringMatching(/^0x/) });
+		expect(r.abi.some((x) => x.type === "function" && x.name === "increment")).toBe(true);
+		expect(await implementationOf(ctx.chain.client, proxy.address)).toBe(v2.address);
+		expect(await read(proxy.address, "step")).toBe(5n);
+		expect(await read(proxy.address, "value")).toBe(42n);
+
+		// again: it already points there
+		expect((await upgrade({})).result.errors[0]?.message).toBe(`Box v1 already points at ${v2.address}`);
+
+		// upgraded some other way: check flags it, and the next upgrade warns
+		const fn = parseAbi(["function upgradeToAndCall(address, bytes)"]);
+		await send({ to: proxy.address, data: encodeFunctionData({ abi: fn, functionName: "upgradeToAndCall", args: [v1.address, "0x"] }) });
+		const [checked] = await checkRecords(ctx.chain.client, [ctx.store.get("Box", 1)!]);
+		expect(checked).toMatchObject({ code: "ok", implementation: v1.address });
+		expect((await upgrade({})).result.warnings[0]).toContain("it was upgraded some other way");
+		await send({ to: proxy.address, data: encodeFunctionData({ abi: fn, functionName: "upgradeToAndCall", args: [v2.address, "0x"] }) });
+		expect((await checkRecords(ctx.chain.client, [ctx.store.get("Box", 1)!]))[0]!.implementation).toBeUndefined();
+	}, 60_000);
+
+	test("a plan's upgrade, live: the implementation is reused (same code as BoxImpl v2), the upgrade sent; a rerun sends nothing", async () => {
+		const file = join(project.dir, "deploy", "planupgrade.ts");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan()
+	.upgrade("box", "PlanBox", "BoxV2", { call: "migrate", args: [3], implementation: { as: "BoxImpl" } })
+	.call("increment", ({ box }) => box.increment());
+`);
+		const expected = await simulate(ctx, file, { from });
+		expect(expected.error).toBeUndefined();
+		const [unit] = expected.units;
+		expect(unit).toMatchObject({ status: "done", label: "PlanBox", version: 1, contract: "BoxV2", implementation: { label: "BoxImpl", version: 2, status: "reused" }, upgrade: { call: "migrate(uint256)" } });
+		expect(unit!.steps.map((s) => s.fn)).toEqual(["upgradeToAndCall(address,bytes)"]);
+		expect(ctx.store.get("PlanBox", 1)!.proxy?.implementationVersion).toBe(1); // the simulation didn't touch the real record
+
+		const submit = async (req: SignRequest) => send({ to: req.tx.to, data: req.tx.data });
+		const run = execute(ctx, file, { expected, submit });
+		await run.done;
+		expect(run.plan.error).toBeUndefined();
+		const proxy = ctx.store.get("PlanBox", 1)!;
+		expect(proxy.proxy).toMatchObject({ implementationLabel: "BoxImpl", implementationVersion: 2 });
+		expect(proxy.upgrades).toHaveLength(1);
+		expect(await read(proxy.address, "value")).toBe(46n); // 43, then increment by 3
+
+		const again = await simulate(ctx, file, { from });
+		expect(again.error).toBeUndefined();
+		expect(again.units[0]).toMatchObject({ status: "reused", implementation: { status: "reused" } });
+		expect(again.units[0]!.steps).toEqual([]);
+	}, 60_000);
+
+	test("a plan's upgrade of something that isn't a proxy, or with args and no call", async () => {
+		const file = join(project.dir, "deploy", "badupgrade.ts");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan().upgrade("box", "BoxImpl", "BoxV2");
+`);
+		expect((await simulate(ctx, file, { from })).error?.message).toBe("BoxImpl v2 isn't a proxy quench deployed (deploy one with { proxy: true })");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan().upgrade("box", "PlanBox", "BoxV2", { args: [1] });
+`);
+		expect((await simulate(ctx, file, { from })).error?.message).toBe("PlanBox: args without a function to call; name it: { call: \"…\", args }");
+	}, 60_000);
+
+	test("a batch: a proxy deployed and upgraded, then replayed by the live run (each step journaled with its own record)", async () => {
+		const file = join(project.dir, "deploy", "batchbox.ts");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan()
+	.deploy("box", "Box", [], ({ wallet }) => ({ as: "BatchBox", proxy: { args: [wallet, 1] } }))
+	.upgrade("box2", "BatchBox", "BoxV2", { call: "migrate", args: [2] })
+	.call("increment", ({ box2 }) => box2.increment());
+`);
+		const expected = await simulate(ctx, file, { from });
+		expect(expected.error).toBeUndefined();
+		const calls = batchCalls(expected);
+		if (typeof calls === "string") throw new Error(calls);
+		expect(calls.map((c) => `${c.unit}#${c.index}:${c.step.label}`)).toEqual(["box#0:BatchBoxImpl", "box#1:BatchBox", "box2#0:BatchBoxImpl", "box2#1:BatchBox", "increment#0:BatchBox"]);
+		const hashes: Hex[] = [];
+		for (const c of calls) hashes.push(await send(c.tx));
+		expect(journalBatch(ctx, file, expected, "bb", calls, hashes)).toBe(5);
+
+		const asked: SignRequest[] = [];
+		const run = execute(ctx, file, { expected, submit: async (req) => (asked.push(req), send(req.tx)), batch: "bb" });
+		await run.done;
+		expect(run.plan.error).toBeUndefined();
+		expect(asked).toEqual([]);
+		expect(run.plan.units.map((u) => `${u.key}:${u.status}:${u.steps.map((s) => (s.batched ? "b" : "-")).join("")}`)).toEqual(["box:deployed:bb", "box2:done:bb", "increment:done:b"]);
+		const proxy = ctx.store.get("BatchBox", 1)!;
+		expect(proxy.transactionHash).toBe(hashes[1]);
+		expect(ctx.store.get("BatchBoxImpl", 1)?.transactionHash).toBe(hashes[0]);
+		expect(proxy.proxy).toMatchObject({ implementationLabel: "BatchBoxImpl", implementationVersion: 2 });
+		expect(proxy.upgrades?.[0]?.transactionHash).toBe(hashes[3]);
+		expect(await read(proxy.address, "value")).toBe(3n);
 	}, 60_000);
 });

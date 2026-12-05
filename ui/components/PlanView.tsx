@@ -85,7 +85,7 @@ function knownAddresses(plan: Plan, records: readonly Deployment[]): Known {
 		if (!u.address) continue;
 		// a deploy or use() is its record; an at() is known by the unit's name
 		if (u.implementation) known.set(u.implementation.address.toLowerCase(), { label: u.implementation.label, version: u.implementation.version, unit: u.key });
-		if ((u.kind === "deploy" || u.kind === "use") && u.label) known.set(u.address.toLowerCase(), { label: u.label, version: u.version, unit: u.key });
+		if ((u.kind === "deploy" || u.kind === "use" || u.kind === "upgrade") && u.label) known.set(u.address.toLowerCase(), { label: u.label, version: u.version, unit: u.key });
 		else if (u.kind === "at") known.set(u.address.toLowerCase(), { label: u.key, unit: u.key });
 	}
 	return known;
@@ -928,7 +928,9 @@ function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | nul
 		}
 		if (live.status === "failed") return { text: run.status === "stopped" ? "stopped" : "failed", tone: "destructive", icon: <XCircle /> };
 		if (live.status === "deployed") return { text: !live.steps.every((s) => s.replayed) ? "deployed" : live.steps.every((s) => s.safe) ? "recorded (executed by the Safe)" : "deployed earlier", tone: "success", icon: <CheckCircle2 /> };
-		if (live.status === "reused") return { text: "reused", tone: "muted", icon: <CheckCircle2 /> };
+		if (live.status === "reused") return { text: live.kind === "upgrade" ? "already upgraded" : "reused", tone: "muted", icon: <CheckCircle2 /> };
+		if (live.kind === "upgrade" && live.steps.length && live.steps.every((s) => s.replayed)) return { text: earlier(live.steps), tone: "success", icon: <CheckCircle2 /> };
+		if (live.kind === "upgrade") return { text: "upgraded", tone: "success", icon: <CheckCircle2 /> };
 		if (live.status === "adopted") return { text: "recorded (already on chain)", tone: "success", icon: <CheckCircle2 /> };
 		if (live.status === "skipped") return { text: "skipped", tone: "muted" };
 		return { text: "done", tone: "success", icon: <CheckCircle2 /> };
@@ -943,7 +945,7 @@ function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | nul
 		case "adopted":
 			return { text: "already on chain · will be recorded", tone: "primary" };
 		case "reused":
-			return { text: "reuse", tone: "muted" };
+			return { text: u.kind === "upgrade" ? "already points there" : "reuse", tone: "muted" };
 		case "deployed":
 			if (!u.steps.every((s) => s.replayed)) return { text: `deploy · ${u.method?.toUpperCase()}`, tone: "primary" };
 			return u.steps.every((s) => s.safe) ? { text: "executed by the Safe · will be recorded", tone: "primary" } : { text: "sent earlier", tone: "muted" };
@@ -953,6 +955,8 @@ function unitStatus(u: PlanUnit, live: PlanUnit | undefined, run: RunState | nul
 		return n ? { text: `${n} transaction${n === 1 ? "" : "s"}`, tone: "primary" } : { text: u.steps.length ? earlier(u.steps) : "no transactions", tone: "muted" };
 	}
 	if (u.kind === "prompt") return { text: u.source === "set" ? "input" : "default", tone: "muted" };
+	if (u.kind === "upgrade" && u.steps.length && u.steps.every((s) => s.replayed)) return { text: earlier(u.steps), tone: "muted" };
+	if (u.kind === "upgrade") return { text: "upgrade", tone: "primary" };
 	return { text: u.kind, tone: "muted" };
 }
 
@@ -964,6 +968,7 @@ function nodeInfo(u: PlanUnit, live: PlanUnit | undefined, run: RunState | null,
 	const value = fmtValue(shown.value);
 	const what =
 		shown.kind === "deploy" || shown.kind === "use" ? (shown.label ? <>{shown.label} <Ver n={shown.version ?? "?"} /></> : null)
+		: shown.kind === "upgrade" ? (shown.label ? <>{shown.label} <Ver n={shown.version ?? "?"} /> → {shown.contract}</> : null)
 		: shown.kind === "at" ? shown.contract
 		: shown.kind === "call" ? (calls.length ? calls.join(", ") : <span className="text-muted-foreground">no transactions</span>)
 		: value ? <span className="font-mono text-value">{value}</span> : null;
@@ -1003,7 +1008,9 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 	const usd = price && "usd" in price ? price.usd : undefined;
 	// a deploy's transaction (behind a proxy: the proxy's, after the implementation's)
 	const single = shown.kind === "deploy" && (shown.steps.length === 1 || shown.implementation) ? shown.steps.at(-1) : undefined;
-	const implStep = shown.implementation && shown.steps.length > 1 ? shown.steps[0] : undefined;
+	const implStep = shown.kind === "upgrade" ? shown.steps.find((s) => s.kind === "deploy") : shown.implementation && shown.steps.length > 1 ? shown.steps[0] : undefined;
+	/** an upgrade's transaction: the proxy's upgradeToAndCall */
+	const upStep = shown.kind === "upgrade" ? shown.steps.find((s) => s.kind === "call") : undefined;
 
 	let what: React.ReactNode = null;
 	if (shown.kind === "deploy" || shown.kind === "use") {
@@ -1019,6 +1026,14 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 				)}
 			</span>
 		) : null;
+	} else if (shown.kind === "upgrade") {
+		what = shown.label ? (
+			<span>
+				<span className="font-medium">{shown.label}</span> <Ver n={shown.version ?? "?"} />
+				<span className="text-muted-foreground"> → </span>
+				{shown.contract}
+			</span>
+		) : null;
 	} else if (shown.kind === "at") {
 		what = <span className="font-medium">{shown.contract}</span>;
 	} else if (shown.kind === "prompt" || shown.kind === "compute") {
@@ -1031,6 +1046,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 	const countsTxs = u.kind === "call" && settled;
 	const plannedDeploy = u.kind === "deploy" && u.status === "deployed" && !u.steps.every((s) => s.replayed);
 	const showStatus = !!run || !(plannedDeploy || countsTxs || (settled && (u.kind === "compute" || u.kind === "use" || u.kind === "at")));
+	const implStatus = (i: NonNullable<PlanUnit["implementation"]>) => (i.status === "reused" ? "reused" : i.status === "adopted" ? "already on chain" : implStep?.replayed ? earlier([implStep]) : "deployed first");
 	// gas, ether, USD: separate items, spaced by the line's gap like the rest of it (no bullets)
 	const spend = (s: PlanStep) => {
 		const wei = run ? undefined : weiOf(s);
@@ -1083,7 +1099,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 				</span>
 			</div>
 			<div className="grid min-w-0 grid-cols-1 gap-1 pl-6 text-xs">
-				{shown.address && (shown.kind === "deploy" || shown.kind === "use" || shown.kind === "at") && (
+				{shown.address && (shown.kind === "deploy" || shown.kind === "use" || shown.kind === "at" || shown.kind === "upgrade") && (
 					<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
 						{/* the deployment's address: the same colour as the picker's predicted address */}
 						<Hex value={shown.address} short className="text-warning sm:hidden" />
@@ -1094,7 +1110,39 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
 					</div>
 				)}
-				{shown.implementation && (
+				{shown.kind === "upgrade" && shown.implementation && (
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+						<span className="inline-flex items-center gap-1.5">
+							implementation <span className="text-foreground">{shown.implementation.label}</span> <Ver n={shown.implementation.version} />
+							<Hex value={shown.implementation.address} short />
+						</span>
+						<span>{implStatus(shown.implementation)}</span>
+						{implStep && !implStep.replayed && !implStep.batched && spend(implStep)}
+					</div>
+				)}
+				{upStep && (
+					<div className="grid min-w-0 gap-0.5">
+						<div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
+							<span className="min-w-0 truncate font-mono text-foreground">↳ {upStep.label}.{upStep.fn?.split("(")[0]}</span>
+							{shown.upgrade && (
+								<span className="inline-flex items-center gap-1.5">
+									from <Hex value={shown.upgrade.from} short />
+									{known?.get(shown.upgrade.from.toLowerCase()) && <KnownChip address={shown.upgrade.from} record={known.get(shown.upgrade.from.toLowerCase())!} onPick={onPick} />}
+								</span>
+							)}
+							{upStep.replayed ? <span>{earlier([upStep])}</span> : upStep.batched ? <span>in the batch</span> : spend(upStep)}
+							{upStep.hash && run && !upStep.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={upStep.hash} kind="tx" short /></span>}
+						</div>
+						{shown.upgrade?.call && (
+							<div className="pl-4 text-muted-foreground">
+								then calls <span className="font-mono text-foreground">{shown.upgrade.call.split("(")[0]}</span>
+								{shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} known={known} onPick={onPick} />}
+							</div>
+						)}
+						{upStep.events && upStep.events.length > 0 && <div className="pl-4"><Events step={upStep} known={known} onPick={onPick} /></div>}
+					</div>
+				)}
+				{shown.kind === "deploy" && shown.implementation && (
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
 						<span>
 							behind an ERC-1967 proxy
@@ -1104,7 +1152,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 							implementation <span className="text-foreground">{shown.implementation.label}</span> <Ver n={shown.implementation.version} />
 							<Hex value={shown.implementation.address} short />
 						</span>
-						<span>{shown.implementation.status === "reused" ? "reused" : shown.implementation.status === "adopted" ? "already on chain" : implStep?.replayed ? earlier([implStep]) : "deployed first"}</span>
+						<span>{implStatus(shown.implementation)}</span>
 						{implStep && !implStep.replayed && !implStep.batched && spend(implStep)}
 					</div>
 				)}

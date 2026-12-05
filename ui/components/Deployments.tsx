@@ -71,8 +71,12 @@ export function Deployments() {
 											<span>
 												{d.artifact.split(":").at(-1)}
 												{d.proxy && (
-													<span className="text-muted-foreground" title={`an ERC-1967 proxy, pointing at ${d.proxy.implementation}`}>
+													<span
+														className="text-muted-foreground"
+														title={[`an ERC-1967 proxy, pointing at ${d.proxy.implementation}`, ...(d.upgrades ?? []).map((u) => `${u.timestamp.slice(0, 10)}: upgraded from ${u.from} to ${u.implementationLabel ? `${u.implementationLabel} v${u.implementationVersion}` : u.to}${u.call ? `, calling ${u.call}` : ""}`)].join("\n")}
+													>
 														{" → "}{d.proxy.implementationLabel ? `${d.proxy.implementationLabel} v${d.proxy.implementationVersion}` : d.proxy.implementation.slice(0, 10) + "…"}
+														{d.upgrades?.length ? ` (upgraded${d.upgrades.length > 1 ? ` ${d.upgrades.length}×` : ""})` : ""}
 													</span>
 												)}
 												{d.libraries && <span className="text-muted-foreground"> + {Object.keys(d.libraries).map((l) => l.split(":").at(-1)).join(", ")}</span>}
@@ -123,6 +127,7 @@ function CheckStatus({ r, loading }: { r?: CheckResult; loading: boolean }) {
 	return (
 		<span className="grid gap-0.5 text-xs whitespace-nowrap">
 			{line}
+			{r.implementation && <span className="text-destructive" title={`its ERC-1967 slot points at ${r.implementation}, not the implementation its record names: it was upgraded some other way`}>other implementation</span>}
 			{r.build === "changed" && <span className="text-warning" title={`the build has different code for ${contract}; deploying it would make v${r.version + 1}`}>build differs</span>}
 			{r.build === "gone" && <span className="text-muted-foreground" title={`${contract} isn't in the build anymore`}>not in the build</span>}
 		</span>

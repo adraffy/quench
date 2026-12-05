@@ -26,7 +26,7 @@ function planNames(plan: Plan) {
 	for (const u of plan.units) {
 		if (u.implementation) names.set(u.implementation.address.toLowerCase(), `${u.implementation.label} v${u.implementation.version}`);
 		if (!u.address) continue;
-		names.set(u.address.toLowerCase(), (u.kind === "deploy" || u.kind === "use") && u.label ? `${u.label} v${u.version}` : u.key);
+		names.set(u.address.toLowerCase(), (u.kind === "deploy" || u.kind === "use" || u.kind === "upgrade") && u.label ? `${u.label} v${u.version}` : u.key);
 	}
 	return names;
 }
@@ -56,6 +56,8 @@ function what(u: UnitPlan) {
 			const v = `${u.label} v${u.version}`;
 			return u.contract && u.contract !== u.label ? `${v} (${u.contract})` : v;
 		}
+		case "upgrade":
+			return u.label ? `${u.label} v${u.version} → ${u.contract}` : "upgrade";
 		case "at":
 			return u.contract ?? "at";
 		default:
@@ -73,6 +75,8 @@ function result(u: UnitPlan, plan: Plan) {
 			return u.status === "reused" ? c.cyan("reuse") : u.status === "adopted" ? c.cyan("adopt (already on chain)") : c.green(`deploy (${u.method})`);
 		case "use":
 			return c.cyan("use");
+		case "upgrade":
+			return u.status === "reused" ? c.cyan("already upgraded") : c.green("upgrade");
 		case "at":
 			return c.gray("at");
 		case "prompt": {
@@ -126,9 +130,18 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 		);
 		if (u.deps.length) out.push(c.gray(`       depends on ${u.deps.join(", ")}`));
 		if (u.libraries) out.push(c.gray(`       links ${Object.entries(u.libraries).map(([n, a]) => `${n} ${short(a)}`).join(", ")}`));
-		if (u.implementation) {
+		if (u.implementation && u.kind === "deploy") {
 			const i = u.implementation;
 			out.push(c.gray(`       behind an ERC-1967 proxy${u.proxy?.initializer ? `, calling ${u.proxy.initializer.split("(")[0]}` : ""}; implementation ${i.label} v${i.version} ${short(i.address)} (${i.status === "reused" ? "reused" : i.status === "adopted" ? "adopted" : "deployed"})`));
+		}
+		if (u.kind === "upgrade" && u.implementation) {
+			const i = u.implementation;
+			const call = u.upgrade?.call ? `, then calls ${u.upgrade.call.split("(")[0]}` : "";
+			out.push(c.gray(`       implementation ${i.label} v${i.version} ${short(i.address)} (${i.status === "reused" ? "reused" : i.status === "adopted" ? "adopted" : "deployed"})${u.upgrade ? `; was ${names.get(u.upgrade.from.toLowerCase()) ?? short(u.upgrade.from)}` : ""}${call}`));
+			for (const s of u.steps) {
+				out.push(`       ${pad(c.gray(`↳ ${s.kind === "deploy" ? `${s.label} (implementation)` : `${s.label}.${s.fn?.split("(")[0]}`}`), keyW + whatW + resW + 4)}  ${pad(short(s.address), 13)}  ${padStart(fmtGas(s.gas), 7)}  ${cost(s.gas)}`);
+				for (const l of eventLines(s, names)) out.push(`         ${l}`);
+			}
 		}
 		// behind a proxy: the implementation's and the proxy's transactions
 		if (u.kind === "deploy" && u.steps.length > 1) {
