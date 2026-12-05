@@ -128,6 +128,8 @@ export type Deployment = {
 	method: "create2" | "create";
 	/** the libraries linked into it (fully qualified name → address) */
 	libraries?: Record<string, Address>;
+	/** its code is a library's (the page also checks the build, for via-IR libraries) */
+	library?: boolean;
 	block: number;
 	timestamp: string;
 	transactionHash?: Hex;

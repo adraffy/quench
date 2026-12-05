@@ -170,7 +170,8 @@ function DeployLibrary({ slot, verifyAfter, onSent }: { slot: LibrarySlot; verif
 			<Button
 				type="button"
 				size="sm"
-				variant="outline"
+				// like the main Deploy button: the primary color, red when it sends on real mainnet
+				variant={app.session.chain.id === 1 && !app.session.anvil ? "destructive" : "default"}
 				className="h-7"
 				disabled={!w.account || busy || sending}
 				title={w.account ? undefined : "connect a wallet"}

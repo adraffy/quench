@@ -3,7 +3,7 @@
 import { Loader2, Plus, Trash2, Type, Wallet, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AbiParameter, Address } from "viem";
-import { formatEther, keccak256, pad, stringToHex, toBytes } from "viem";
+import { formatEther, keccak256, numberToHex, pad, stringToHex, toBytes } from "viem";
 import { namehash } from "viem/ens";
 import { coerceValue, intRange, looksLikeName, parseInteger, ValueError } from "../../src/values.ts";
 import type { Candidates, EnsResult } from "../api.ts";
@@ -311,22 +311,35 @@ function AddressSuggestions({ param, ctx, onPick }: { param: Param; ctx: FormCtx
 	);
 }
 
+/** A number as a 32-byte word, as uint256 encodes it (123 → 0x…007b); undefined unless it's a whole number that fits. */
+function wordOf(text: string): string | undefined {
+	if (!text.trim()) return undefined;
+	try {
+		const n = parseInteger(text);
+		return n >= 0n && n < 1n << 256n ? pad(numberToHex(n), { size: 32 }) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 function Bytes32Helper({ onPick }: { onPick(v: string): void }) {
 	const [open, setOpen] = useState(false);
 	const [text, setText] = useState("");
 	if (!open) {
 		return (
 			<Button type="button" variant="link" size="xs" className="h-auto justify-self-start p-0 text-xs" onClick={() => setOpen(true)}>
-				<Type /> from text…
+				<Type /> Compute from…
 			</Button>
 		);
 	}
+	const number = wordOf(text);
 	return (
 		<div className="flex flex-wrap items-center gap-1.5">
-			<Input className="h-7 w-48 text-xs" placeholder="text" value={text} onChange={(e) => setText(e.target.value)} />
+			<Input className="h-7 w-48 text-xs" placeholder="text or a number" value={text} onChange={(e) => setText(e.target.value)} />
 			<Button type="button" size="xs" variant="secondary" onClick={() => onPick(keccak256(toBytes(text)))}>keccak256</Button>
 			<Button type="button" size="xs" variant="secondary" onClick={() => onPick(namehash(text))}>namehash</Button>
 			<Button type="button" size="xs" variant="secondary" disabled={toBytes(text).length > 32} onClick={() => onPick(pad(stringToHex(text), { dir: "right", size: 32 }))}>utf-8</Button>
+			<Button type="button" size="xs" variant="secondary" disabled={!number} title={number ?? "a whole number from 0 to 2²⁵⁶−1"} onClick={() => number && onPick(number)}>decimal</Button>
 			<Button type="button" size="icon-xs" variant="ghost" onClick={() => setOpen(false)}><X /></Button>
 		</div>
 	);

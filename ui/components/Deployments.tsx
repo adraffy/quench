@@ -5,7 +5,7 @@ import { api, apiBlob } from "../api.ts";
 import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
-import { Hex, Ver } from "./common.tsx";
+import { ContractIcon, Hex, Ver } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Card } from "./ui/card.tsx";
@@ -13,7 +13,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { VerifyStatus } from "./Verify.tsx";
 
 export function Deployments() {
-	const { session, deployments, pending, refreshKey, out } = useApp();
+	const { session, contracts, deployments, pending, refreshKey, out } = useApp();
+	// a record's contract is a library if the build says so, or (no longer in the build) its code does
+	const libraries = new Set(contracts.filter((c) => c.library).flatMap((c) => [c.id, c.fqn]));
 	const checks = useChecks(refreshKey, out?.rev);
 	const rows = [...deployments].sort((a, b) => b.block - a.block || a.label.localeCompare(b.label));
 	// sent but not recorded yet (or failed): newest first, above the records
@@ -38,7 +40,9 @@ export function Deployments() {
 									<td className="px-4 py-2.5 whitespace-nowrap">
 										<span className="font-medium">{p.label}</span> <Ver n={p.version} />
 									</td>
-									<td className="px-4 py-2.5 font-mono text-xs">{p.contract.split(":").at(-1)?.split("@")[0]}</td>
+									<td className="px-4 py-2.5 font-mono text-xs">
+										<span className="flex items-center gap-1.5"><ContractIcon library={libraries.has(p.contract)} className="size-3.5" />{p.contract.split(":").at(-1)?.split("@")[0]}</span>
+									</td>
 									<td className="px-4 py-2.5"><Hex value={p.address} nowrap /></td>
 									<td className="px-4 py-2.5" colSpan={session.anvil ? 3 : 4}>
 										{p.status === "pending" ? (
@@ -62,8 +66,13 @@ export function Deployments() {
 
 									</td>
 									<td className="px-4 py-2.5 font-mono text-xs" title={[d.artifact, ...Object.entries(d.libraries ?? {}).map(([l, a]) => `linked to ${l} at ${a}`)].join("\n")}>
-										{d.artifact.split(":").at(-1)}
-										{d.libraries && <span className="text-muted-foreground"> + {Object.keys(d.libraries).map((l) => l.split(":").at(-1)).join(", ")}</span>}
+										<span className="flex items-center gap-1.5">
+											<ContractIcon library={libraries.has(d.artifact) || d.library} className="size-3.5" />
+											<span>
+												{d.artifact.split(":").at(-1)}
+												{d.libraries && <span className="text-muted-foreground"> + {Object.keys(d.libraries).map((l) => l.split(":").at(-1)).join(", ")}</span>}
+											</span>
+										</span>
 									</td>
 									<td className="px-4 py-2.5"><Hex value={d.address} nowrap /></td>
 									<td className="px-4 py-2.5 whitespace-nowrap" title={`block ${d.block}`}>{new Date(d.timestamp).toLocaleString()}</td>

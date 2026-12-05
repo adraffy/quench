@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// @notice Name registry under a root node. Shows bytes32 (try "from text… → namehash"),
+/// @notice Name registry under a root node. Shows bytes32 (try "Compute from… → namehash"),
 /// an enum, and a string array in quench's constructor form.
 contract Registry {
     enum Mode {
