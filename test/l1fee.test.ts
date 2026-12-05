@@ -60,7 +60,7 @@ describe("on an OP-stack chain", () => {
 		await setCode(anvil.url, "0x420000000000000000000000000000000000000F", ORACLE_CODE);
 		project = tempProject(EXAMPLE);
 		ctx = await createContext({ cwd: project.dir, rpc: anvil.url, quiet: true });
-	});
+	}, 60_000);
 	afterAll(() => {
 		ctx?.cleanup();
 		anvil?.stop();

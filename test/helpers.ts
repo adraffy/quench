@@ -1,6 +1,7 @@
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawnAnvil } from "../src/anvil.ts";
 
 export const FIXTURE = join(import.meta.dir, "fixtures", "project");
 
@@ -19,21 +20,7 @@ export function tempProject(from = FIXTURE) {
 	return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-export async function startAnvil(extra: string[] = []) {
-	const port = 20000 + Math.floor(Math.random() * 20000);
-	const proc = Bun.spawn(["anvil", "--port", String(port), "--silent", ...extra], { stdout: "ignore", stderr: "ignore" });
-	const url = `http://127.0.0.1:${port}`;
-	for (let i = 0; i < 100; i++) {
-		try {
-			const res = await fetch(url, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
-			});
-			if (res.ok) return { url, stop: () => proc.kill() };
-		} catch {}
-		await Bun.sleep(50);
-	}
-	proc.kill();
-	throw new Error("anvil did not start");
+/** An anvil for a test, on a port the OS picks (a random one could be taken, and anvil would just exit). */
+export function startAnvil(extra: string[] = []) {
+	return spawnAnvil({ args: extra });
 }
