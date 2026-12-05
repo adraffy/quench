@@ -168,6 +168,13 @@ function isEoaCode(code: Hex | undefined) {
 }
 
 /** Each library `c` links: the address given, else its default (see `librarySlots`), checked against the chain. */
+export async function resolveLibraries(ctx: Context, c: Contract, given: Record<string, string> = {}) {
+	const errors: PrepareResult["errors"] = [];
+	const warnings: string[] = [];
+	const libraries = await chooseLibraries(ctx, c, given, errors, warnings);
+	return { libraries, errors, warnings };
+}
+
 async function chooseLibraries(
 	ctx: Context,
 	c: Contract,

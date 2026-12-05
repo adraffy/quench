@@ -310,6 +310,8 @@ export type PlanUnit = {
 	conflict?: boolean;
 	/** e.g. the CREATE2 factory would own the contract */
 	warnings?: string[];
+	/** deploy: the libraries linked in, by name */
+	libraries?: Record<string, Address>;
 	value?: unknown;
 	source?: "set" | "default";
 	steps: PlanStep[];

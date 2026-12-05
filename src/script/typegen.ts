@@ -155,6 +155,8 @@ export function generateTypes(contracts: Contract[], labels: Record<string, stri
 	L.push("\tversion?: number;");
 	L.push("\tsalt?: Hex;");
 	L.push("\tmethod?: \"create2\" | \"create\";");
+	L.push("\t/** the libraries it links, by name: an address or a handle (default: deployed at salt 0, e.g. by an earlier unit, or recorded with this code) */");
+	L.push("\tlibraries?: Record<string, Address | { readonly address: Address }>;");
 	L.push("};");
 	L.push("");
 	L.push("/** A contract on chain: its functions as methods. Views return values; others send a transaction (in a call unit). */");
@@ -183,7 +185,7 @@ export function generateTypes(contracts: Contract[], labels: Record<string, stri
 	L.push("/** Constructor arguments of the deployable contracts. */");
 	L.push("export interface Deployable {");
 	for (const [k, c] of entries) {
-		if (!c.deployable || c.links?.length) continue;
+		if (!c.deployable) continue;
 		L.push(`\t${str(k)}: [${params(c.ctor?.inputs ?? [])}];`);
 	}
 	L.push("}");

@@ -22,9 +22,10 @@ import { findContracts } from "../artifacts.ts";
 import { spawnAnvil } from "../anvil.ts";
 import { resolveChain } from "../chain.ts";
 import { codeHash } from "../codehash.ts";
-import { libraryName } from "../link.ts";
+import type { Libraries } from "../link.ts";
+import { libraryName, linkContract } from "../link.ts";
 import type { Context, Method, Prepared } from "../deploy.ts";
-import { adopt, defaultSalt, describeRevert, finalize, isInsufficientFunds, prepare } from "../deploy.ts";
+import { adopt, defaultSalt, describeRevert, finalize, isInsufficientFunds, prepare, resolveLibraries } from "../deploy.ts";
 import { fromVar } from "../env.ts";
 import { QuenchError } from "../errors.ts";
 import type { StoredDeployment } from "../store.ts";
@@ -176,6 +177,8 @@ export type UnitPlan = {
 	conflict?: boolean;
 	/** things to know before sending, e.g. the CREATE2 factory would own the contract */
 	warnings?: string[];
+	/** deploy: the libraries linked in, by name */
+	libraries?: Record<string, Address>;
 	/** the unit's value, JSON-safe (handles as addresses) */
 	value?: unknown;
 	/** prompt: where the value came from */
@@ -856,11 +859,13 @@ class Runner {
 		if (other) throw new ScriptError(`"${other}" already deploys ${label} v${version}; give this one its own label: { as: "…" }`);
 		this.deployedHere.set(`${label}@${version}`, up.key);
 
-		if (c.links?.length) throw new ScriptError(`${c.name} calls the library ${c.links.map(libraryName).join(", ")}; plans can't link libraries yet: deploy it from the picker`);
+		// libraries: the plan's choice, else where they are (deployed at salt 0, by an earlier unit say,
+		// or recorded with this code); the linked code is what's compared, sent and recorded
+		const { libraries, linked: lc } = await this.libraries(c, label, opts, up);
 		const values = await this.coerce(c.ctor?.inputs ?? [], args, `deploy("${name}")`);
-		const initcode = encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args: values } as never);
-		const argsEncoded = `0x${initcode.slice(c.bytecode.length)}` as Hex;
-		const hash = codeHash(c.bytecode, c.deployedBytecode);
+		const initcode = encodeDeployData({ abi: lc.abi, bytecode: lc.bytecode, args: values } as never);
+		const argsEncoded = `0x${initcode.slice(lc.bytecode.length)}` as Hex;
+		const hash = codeHash(lc.bytecode, lc.deployedBytecode);
 		Object.assign(up, { contract: c.name, label, version, args: jsonSafe(values) });
 
 		const value = opts.value !== undefined ? parseInteger(opts.value as string) : 0n;
@@ -876,7 +881,7 @@ class Runner {
 			const sameArgs = existing.argsEncoded?.toLowerCase() === argsEncoded.toLowerCase();
 			if (!sameCode || !sameArgs) {
 				up.conflict = true;
-				throw new ScriptError(this.versionDiff(c, label, version, existing, sameCode, argsEncoded));
+				throw new ScriptError(this.versionDiff(c, label, version, existing, sameCode, argsEncoded, libraries));
 			}
 			const code = await this.client.getCode({ address: existing.address });
 			if (!code || code === "0x") throw new ScriptError(`${label} v${version} is recorded at ${existing.address} (${existing.file}), but there's no code there`);
@@ -903,7 +908,7 @@ class Runner {
 					this.progress(up, "confirming", prior.hash);
 					const p: Prepared = {
 						id: crypto.randomUUID(),
-						contract: c,
+						contract: lc,
 						args: values,
 						argsEncoded,
 						initcode,
@@ -911,6 +916,7 @@ class Runner {
 						version,
 						method,
 						salt: prior.salt,
+						...(c.links?.length ? { libraries } : {}),
 						from: this.sender,
 						tx: { to: prior.tx.to, data: prior.tx.data, value: BigInt(prior.tx.value) },
 						predicted: prior.address,
@@ -935,6 +941,7 @@ class Runner {
 			version,
 			method: opts.method,
 			salt: opts.salt,
+			libraries,
 			from: this.sender,
 		});
 		if (!prepared) {
@@ -959,6 +966,42 @@ class Runner {
 		if (this.b.live) this.b.onRecord?.(record);
 		Object.assign(up, { status: "deployed", address: record.address, method: prepared.method, value: record.address });
 		return handle(record.address);
+	}
+
+	/**
+	 * The libraries `c` links, resolved (the plan's `libraries`, else where each is: at its salt-0
+	 * address, as an earlier unit would have put it, or recorded with this code), and `c` linked to them.
+	 * Shown on the unit; an earlier unit that deployed one becomes a dependency.
+	 */
+	private async libraries(c: Contract, label: string, opts: DeployOpts, up: UnitPlan): Promise<{ libraries: Libraries; linked: Contract }> {
+		if (!c.links?.length) {
+			if (opts.libraries && Object.keys(opts.libraries).length) throw new ScriptError(`${label}: ${c.name} doesn't link any library`);
+			return { libraries: {}, linked: c };
+		}
+		const given: Record<string, string> = {};
+		for (const [k, v] of Object.entries(opts.libraries ?? {})) {
+			const fqn = c.links.find((l) => l === k || libraryName(l) === k);
+			if (!fqn) throw new ScriptError(`${label}: ${c.name} doesn't link "${k}"; it links ${c.links.map(libraryName).join(", ")}`);
+			given[fqn] = typeof v === "string" ? v : v.address;
+		}
+		const r = await resolveLibraries(this.sim, c, given);
+		if (r.errors.length) {
+			const why = r.errors.map((e) => {
+				const fqn = e.path?.replace(/^libraries\./, "");
+				const name = fqn ? libraryName(fqn) : "";
+				return fqn && / isn't deployed /.test(e.message)
+					? `${name} isn't deployed on ${this.plan.chain.name}: deploy it in an earlier unit (.deploy("${name[0]!.toLowerCase()}${name.slice(1)}", "${name}")), or give its address ({ libraries: { ${name}: "0x…" } })`
+					: e.message;
+			});
+			throw new ScriptError(`${label}: ${why.join("; ")}`);
+		}
+		if (r.warnings.length) up.warnings = [...(up.warnings ?? []), ...r.warnings];
+		up.libraries = Object.fromEntries(Object.entries(r.libraries).map(([fqn, a]) => [libraryName(fqn), a]));
+		for (const a of Object.values(r.libraries)) {
+			const from = this.plan.units.find((u) => u !== up && u.address?.toLowerCase() === a.toLowerCase());
+			if (from && !up.deps.includes(from.key)) up.deps.push(from.key);
+		}
+		return { libraries: r.libraries, linked: linkContract(c, r.libraries) };
 	}
 
 	private handle(info: HandleInfo, txOpts: TxOpts = {}): AnyHandle {
@@ -1048,12 +1091,16 @@ class Runner {
 		c: Contract,
 		label: string,
 		version: number,
-		existing: { address: Address; timestamp: string; argsEncoded: Hex; artifact: string },
+		existing: { address: Address; timestamp: string; argsEncoded: Hex; artifact: string; libraries?: Record<string, Address> },
 		sameCode: boolean,
 		argsEncoded: Hex,
+		libraries: Libraries = {},
 	) {
 		const lines: string[] = [];
-		if (!sameCode) lines.push(existing.artifact !== c.fqn ? `contract  ${existing.artifact} → ${c.fqn}` : "code      changed");
+		const relinked = (c.links ?? []).filter((l) => existing.libraries?.[l]?.toLowerCase() !== libraries[l]?.toLowerCase());
+		if (!sameCode && existing.artifact === c.fqn && relinked.length) {
+			for (const l of relinked) lines.push(`library ${libraryName(l)}  ${existing.libraries?.[l] ?? "(none)"} → ${libraries[l]}`);
+		} else if (!sameCode) lines.push(existing.artifact !== c.fqn ? `contract  ${existing.artifact} → ${c.fqn}` : "code      changed");
 		if (existing.argsEncoded?.toLowerCase() !== argsEncoded.toLowerCase()) {
 			const inputs = c.ctor?.inputs ?? [];
 			try {

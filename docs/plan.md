@@ -14,7 +14,7 @@ A browser-signed deployment tool for Foundry projects. Run one command in a forg
 
 ## Non-goals (for now)
 
-Proxies/upgrades, multi-chain in one run, general contract interaction UI, watch mode. (Library linking is in the picker; plans don't link yet, see [What's next](#whats-next).)
+Proxies/upgrades, multi-chain in one run, general contract interaction UI, watch mode.
 
 ## CLI
 
@@ -216,8 +216,6 @@ Fixes and gaps:
 - **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
-- **Library linking in plans**: deploy each library at salt 0 as a unit, like the picker, and link it into the contracts that call it (plans refuse a linked contract today).
-- **Deploy all missing libraries** from the picker's *Libraries* section at once (one batch where the wallet can), instead of one button per library.
 - **Live values in the Storage tab** for a deployed record: each slot's value read from the chain.
 - **Propose to the Safe directly** (Safe Transaction Service) instead of downloading a Transaction Builder file; needs an owner's signature in the browser.
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
