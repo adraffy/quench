@@ -246,17 +246,18 @@ export function App() {
 type ListView = "flat" | "tree";
 
 /** A folder of the tree view: its subfolders and its files (each file's contracts), by name. */
-type Folder = { path: string; folders: Map<string, Folder>; files: Map<string, ContractInfo[]> };
+type Folder = { path: string; folders: Map<string, Folder>; files: Map<string, ContractInfo[]>; categories: Set<Category> };
 
 function folderTree(list: readonly ContractInfo[]): Folder {
-	const root: Folder = { path: "", folders: new Map(), files: new Map() };
+	const root: Folder = { path: "", folders: new Map(), files: new Map(), categories: new Set() };
 	for (const c of list) {
 		const parts = c.path.split("/");
 		const file = parts.pop()!;
 		let dir = root;
 		for (const p of parts) {
 			let next = dir.folders.get(p);
-			if (!next) dir.folders.set(p, (next = { path: dir.path ? `${dir.path}/${p}` : p, folders: new Map(), files: new Map() }));
+			if (!next) dir.folders.set(p, (next = { path: dir.path ? `${dir.path}/${p}` : p, folders: new Map(), files: new Map(), categories: new Set() }));
+			next.categories.add(c.category);
 			dir = next;
 		}
 		dir.files.set(file, [...(dir.files.get(file) ?? []), c]);
@@ -276,10 +277,12 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 	const [query, setQuery] = useState(() => storage.get<string>("query") ?? "");
 	const [cats, setCats] = useState<Set<Category>>(() => new Set(storage.get<Category[]>("categories") ?? ["src"]));
 	const [view, setView] = useState<ListView>(() => storage.get<ListView>("listView") ?? "tree");
-	const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(storage.get<string[]>("collapsedFolders") ?? []));
+	// folders opened or closed by hand; the rest follow the default (see `isOpen`)
+	const [folders, setFolders] = useState<Record<string, boolean>>(() => storage.get<Record<string, boolean>>("folders") ?? {});
 	const present = CATS.filter((c) => contracts.some((x) => x.deployable && x.category === c));
-	// with one category there's nothing to filter (and a saved filter that excludes it mustn't hide everything)
-	const filtering = present.length > 1;
+	// the folder view filters by folding instead; with one category there's nothing to filter
+	// (and a saved filter that excludes it mustn't hide everything)
+	const filtering = view === "flat" && present.length > 1;
 	const q = query.toLowerCase();
 	const list = contracts.filter((c) => c.deployable && (!filtering || cats.has(c.category)) && (!q || c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q)));
 	const groups = new Map<string, ContractInfo[]>();
@@ -296,26 +299,25 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 		setView(v);
 		storage.set("listView", v);
 	};
-	const fold = (path: string) => {
-		const next = new Set(collapsed);
-		if (next.has(path)) next.delete(path);
-		else next.add(path);
-		setCollapsed(next);
-		storage.set("collapsedFolders", [...next]);
+	// a search shows every match; otherwise a top folder without src contracts (lib/, test/, script/) starts closed
+	const isOpen = (f: Folder, depth: number) => !!q || (folders[f.path] ?? !(depth === 0 && !f.categories.has("src")));
+	const fold = (f: Folder, depth: number) => {
+		const next = { ...folders, [f.path]: !isOpen(f, depth) };
+		setFolders(next);
+		storage.set("folders", next);
 	};
 
 	const row = (c: ContractInfo, indent = 0.5) => <ContractRow key={c.id} c={c} indent={indent} selected={c.id === selected} onSelect={onSelect} />;
 
-	// a search shows every match, so folders open while searching
 	const folder = (f: Folder, depth: number): React.ReactNode => (
 		<>
 			{byName(f.folders).map(([name, sub]) => {
-				const open = !!q || !collapsed.has(sub.path);
+				const open = isOpen(sub, depth);
 				return (
 					<div key={sub.path}>
 						<button
 							type="button"
-							onClick={() => fold(sub.path)}
+							onClick={() => fold(sub, depth)}
 							className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left font-mono text-xs text-muted-foreground hover:bg-accent"
 							style={{ paddingLeft: `${folderIndent(depth)}rem` }}
 							title={sub.path}
