@@ -146,13 +146,14 @@ The `codeHash` ignores the metadata hash, so editing comments or moving/renaming
 ## Picker mode (no plan)
 
 1. **Contract picker.** Deployable contracts from `out/` (non-abstract, non-empty bytecode), by folder (`lib/`, `test/`, `script/` closed at first) or by file (with `src` / `lib` / `test` / `script` filters). Each shows its deployment count on this chain; libraries have their own icon.
-2. **Constructor form generated from the ABI**, one typed field per param:
+2. **Libraries**, when the contract links any: for each, the salt-0 address (with **Deploy**), its recorded deployments, or any address.
+3. **Constructor form generated from the ABI**, one typed field per param, with NatSpec (the contract's under its name, each `@param` under its field):
    - `address` — suggested deployments whose ABI implements the param's interface (`contract IFoo`), all deployments, your wallet, or any address.
    - `uintN` / `intN` — range-checked, with `1.5 ether` / `2 gwei` / `1e18` input.
    - `bool` checkbox, `string` text, `bytes`/`bytesN` hex with length check (+ *Compute from…*: keccak, namehash, text, a number).
    - `T[]` / `T[N]` add/remove rows; `tuple` nested fieldset; `payable` → value field.
-3. **Label + version.** Label defaults to the contract name (editable); version defaults to the next unused one. The label's recorded versions are listed, with a history dialog.
-4. **Preview** — predicted address, gas, cost, downloads. **Deploy** → status → recorded as `<label>/v<N>.json`. **Verify** checkboxes.
+4. **Label + version.** Label defaults to the contract name (editable); version defaults to the next unused one. The label's recorded versions are listed, with a history dialog.
+5. **Preview** — predicted address, gas, cost, code size (against EIP-170), warnings, downloads. **Deploy** → status → recorded as `<label>/v<N>.json` (or **Record**, when it's already at its CREATE2 address). **Verify** checkboxes.
 
 Details in [picker.md](picker.md).
 
