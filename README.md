@@ -192,7 +192,7 @@ Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The recor
 A contract that calls a library's `external` or `public` functions is linked to a deployed copy of that library. (A library of `internal` functions is copied into the contracts that use it, so there's nothing to deploy, and quench doesn't list it.)
 
 - **Deploying a library** works like any contract, but it goes where `forge script` puts libraries: CREATE2 with salt 0. Its address depends only on its code, so it's the same on every chain, and a library someone else deployed that way is found too.
-- **A contract that links libraries** gets a *Libraries* section with one choice per library: the address it would have at salt 0 (with **Deploy Stats** when it isn't on this chain yet), each recorded deployment of it (flagged when it was built from other code than the current build), or any other address. The default is the salt-0 address once it has code, else the newest record built from the same code.
+- **A contract that links libraries** gets a *Libraries* section with one choice per library: the address it would have at salt 0 (with **Deploy** when it isn't on this chain yet, which then links it), each recorded deployment of it (flagged when it was built from other code than the current build), or any other address. The default is the salt-0 address once it has code, else the newest record built from the same code.
 - The record lists the libraries linked in (`"libraries": { "src/libraries/Stats.sol:Stats": "0x…" }`), and verification passes them to `forge verify-contract --libraries`.
 - A library that links other libraries is handled the same way: deploy the inner one first.
 - Plans can't link libraries yet; deploy those contracts from the picker.

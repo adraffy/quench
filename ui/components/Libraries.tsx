@@ -84,7 +84,9 @@ function Slot({ slot, pick, onChange, used, error, verifyAfter }: {
 					return (
 						<label key={key} className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", !c.onChain && "text-muted-foreground")}>
 							<input type="radio" name={name} disabled={!c.onChain} checked={selected === key} onChange={() => onChange({ pick: c.address })} />
-							<Hex value={c.address} short />
+							{/* the full address, except on phones where it wouldn't fit beside the radio */}
+							<Hex value={c.address} short className="sm:hidden" />
+							<Hex value={c.address} nowrap className="hidden sm:inline-flex" />
 							{c.records.map((r) => (
 								<span key={`${r.label}@${r.version}`} className="whitespace-nowrap">{r.label} <Ver n={r.version} /></span>
 							))}
@@ -97,7 +99,7 @@ function Slot({ slot, pick, onChange, used, error, verifyAfter }: {
 							{c.onChain ? (
 								used?.toLowerCase() === key && <CheckCircle2 className="size-3.5 text-success" aria-label="linked" />
 							) : c.deterministic && slot.contract ? (
-								<DeployLibrary slot={slot} verifyAfter={verifyAfter} />
+								<DeployLibrary slot={slot} verifyAfter={verifyAfter} onSent={() => onChange({ pick: c.address })} />
 							) : (
 								<span className="text-xs">no code on this chain</span>
 							)}
@@ -127,7 +129,7 @@ function Slot({ slot, pick, onChange, used, error, verifyAfter }: {
 }
 
 /** Deploy the build's library where it links from (salt 0), right from the slot. */
-function DeployLibrary({ slot, verifyAfter }: { slot: LibrarySlot; verifyAfter: Verifier[] }) {
+function DeployLibrary({ slot, verifyAfter, onSent }: { slot: LibrarySlot; verifyAfter: Verifier[]; onSent(): void }) {
 	const app = useApp();
 	const w = useWallet();
 	const [busy, setBusy] = useState(false);
@@ -143,6 +145,7 @@ function DeployLibrary({ slot, verifyAfter }: { slot: LibrarySlot; verifyAfter: 
 			const p = await api<PrepareResult>("/api/prepare", { contract: slot.contract, args: [], method: "create2", from: w.account });
 			if (p.onChain && p.prepareId) {
 				await api("/api/adopt", { prepareId: p.prepareId, verify });
+				onSent();
 				await app.refreshDeployments();
 			} else if (!p.ok || !p.tx || !p.prepareId) {
 				setError(p.errors[0]?.message ?? "can't deploy it");
@@ -150,6 +153,7 @@ function DeployLibrary({ slot, verifyAfter }: { slot: LibrarySlot; verifyAfter: 
 				const hash = await sendTransaction({ to: p.tx.to, data: p.tx.data, value: BigInt(p.tx.value) });
 				const { pending } = await api<{ pending: PendingDeploy }>("/api/submitted", { prepareId: p.prepareId, txHash: hash, background: true, verify });
 				app.trackPending(pending);
+				onSent();
 			}
 		} catch (err) {
 			if (!isUserRejection(err)) setError(err instanceof ApiError ? err.message : (err as Error).message.split("\n")[0]);
@@ -172,7 +176,7 @@ function DeployLibrary({ slot, verifyAfter }: { slot: LibrarySlot; verifyAfter: 
 					go();
 				}}
 			>
-				{busy || sending ? <Loader2 className="animate-spin" /> : <Rocket />} Deploy {slot.name}
+				{busy || sending ? <Loader2 className="animate-spin" /> : <Rocket />} Deploy
 			</Button>
 			{error && <span className="text-xs text-destructive">{error}</span>}
 		</span>

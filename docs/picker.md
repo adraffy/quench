@@ -141,7 +141,7 @@ The UI calls prepare (debounced) whenever the form becomes valid, so the preview
 - every record whose `artifact` is the library, grouped by address, each marked `sameCode` when the build linked to that record's own `libraries` hashes to its `codeHash`;
 - whether each has code on this chain.
 
-`default` is the salt-0 address if it has code, else the newest record with the same code that has code; with neither, prepare says to deploy the library first. The form's *Libraries* section shows the choices as radios plus an *Other address* field, and a **Deploy <Library>** button on the salt-0 choice when it isn't deployed (prepare + send + `/api/submitted`, like the main button, with the library's default label and version). The record keeps `libraries` (fqn → address); `buildStatus` and the Libraries choices compare code after linking the build to the record's libraries; verification adds `--libraries <fqn>:<address>` for each.
+`default` is the salt-0 address if it has code, else the newest record with the same code that has code; with neither, prepare says to deploy the library first. The form's *Libraries* section shows the choices as radios plus an *Other address* field, and a **Deploy** button on the salt-0 choice when it isn't deployed (prepare + send + `/api/submitted`, like the main button, with the library's default label and version), which then selects that choice. The record keeps `libraries` (fqn → address); `buildStatus` and the Libraries choices compare code after linking the build to the record's libraries; verification adds `--libraries <fqn>:<address>` for each.
 
 ## Constructor form
 
