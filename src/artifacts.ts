@@ -25,8 +25,6 @@ export type Contract = {
 	category: Category;
 	/** Has creation bytecode (not an interface or abstract contract). */
 	deployable: boolean;
-	/** Why a deployable contract can't be deployed by quench yet. */
-	blocked?: string;
 	/** A Solidity library (deployed on its own and linked into the contracts that call it). */
 	library?: true;
 	/** Libraries this contract's code calls, by fully qualified name: their addresses are linked in before deploying. */

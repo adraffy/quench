@@ -402,12 +402,11 @@ function ContractRow({ c, indent, selected, onSelect }: { c: ContractInfo; inden
 	return (
 		<button
 			type="button"
-			title={c.blocked ?? (c.library ? `${c.id} (library)` : c.links?.length ? `${c.id}\nlinks ${c.links.map((l) => l.split(":").at(-1)).join(", ")}` : c.id)}
+			title={c.library ? `${c.id} (library)` : c.links?.length ? `${c.id}\nlinks ${c.links.map((l) => l.split(":").at(-1)).join(", ")}` : c.id}
 			onClick={() => onSelect(c.id)}
 			className={cn(
 				"flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-sm hover:bg-accent",
 				selected && "bg-primary/10 font-medium text-foreground",
-				c.blocked && "text-muted-foreground",
 			)}
 			style={{ paddingLeft: `${indent}rem` }}
 		>

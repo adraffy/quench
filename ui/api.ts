@@ -94,7 +94,6 @@ export type ContractInfo = {
 	path: string;
 	category: "src" | "lib" | "test" | "script" | "other";
 	deployable: boolean;
-	blocked?: string;
 	/** a Solidity library: deployed on its own (salt 0 by default) and linked into the contracts that call it */
 	library?: boolean;
 	/** libraries this contract links, by fully qualified name */

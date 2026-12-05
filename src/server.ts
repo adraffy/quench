@@ -143,7 +143,6 @@ function contractInfo(c: Contract, deployments: number) {
 		path: c.path,
 		category: c.category,
 		deployable: c.deployable,
-		blocked: c.blocked,
 		library: c.library,
 		links: c.links,
 		ctor: c.ctor ?? null,

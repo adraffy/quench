@@ -28,21 +28,31 @@ src/
   chain.ts        --chain/--rpc resolution, viem PublicClient
   store.ts        deployments/<chainId>/<label>/v<N>.json
   codehash.ts     strip CBOR metadata, hash creation code
-  deploy.ts       prepare (CREATE2/CREATE, salt, prediction, simulation, gas) and finalize
+  link.ts         libraries: placeholders, linking, salt-0 addresses, the form's library choices
+  deploy.ts       prepare (libraries, CREATE2/CREATE, salt, prediction, simulation, gas) and finalize
+  owner.ts        CREATE2 ownership check (would the factory be owner()/admin?)
+  l1fee.ts        rollup L1 data fee (OP stack, Arbitrum, Linea)
   pending.ts      sent-but-unrecorded deploys, saved to disk
   verify.ts       `forge verify-contract`
+  blockscout.ts   a chain's Blockscout explorer
+  check.ts        records vs code on chain and vs the build (Status, `quench check`)
+  export.ts       records as JSON, Markdown or TypeScript (Export menu, `quench export`)
   sources.ts      a contract's source files and NatSpec, from its metadata
+  storage.ts      a contract's storage layout
+  reveal.ts       "Show file" for a browser on this machine
   ens.ts          ENS names in address fields
   outwatch.ts     notices out/ rebuilt under quench
-  price.ts        ETH/USD
+  price.ts        gas token → USD
   server.ts       Bun.serve: UI, /api/*, auth
 ui/               React + Tailwind + shadcn/ui, bundled by Bun at startup
   App.tsx         contract list, tabs, polling, heartbeat
   wallet.ts       EIP-6963 discovery, built-in anvil wallet, chain switch, EIP-5792
-  components/     DeployView (form, record, preview), AbiForm (fields per ABI type), ContractDialog (source, ABI, storage),
-                  Deployments, LabelHistory, AboutDialog, SettingsDialog, OutBanner
+  components/     DeployView (form, record, preview), AbiForm (fields per ABI type), Libraries (library slots),
+                  ContractDialog (source, ABI, storage), Deployments, Verify, LabelHistory, Header, AboutDialog,
+                  SettingsDialog, OutBanner
 test/
-  example/        small forge project (interfaces, structs, arrays, enum, payable, two contracts in one file, two contracts with the same name)
+  example/        small forge project (interfaces, structs, arrays, enum, payable, two contracts in one file, two contracts with the same name,
+                  an internal and an external library, a helper in test/)
 ```
 
 ## Startup sequence
@@ -68,8 +78,7 @@ type Contract = {
   name: string;          // "B"
   path: string;          // "src/A.sol"
   category: "src" | "lib" | "test" | "script" | "other";  // by path prefix, using forge config dirs
-  deployable: boolean;   // bytecode.object !== "0x" (abstract contracts & interfaces are "0x"); false for a library of internal functions only (empty ABI)
-  blocked?: string;      // why a deployable contract can't be deployed by quench yet
+  deployable: boolean;   // bytecode.object !== "0x" (abstract contracts & interfaces are "0x"); false for a library of internal functions only (no functions in its ABI)
   library?: true;        // code starts with call protection (PUSH20 0 ADDRESS EQ, legacy pipeline), the source declares `library Name` (via-IR has no call protection), or another contract links it
   links?: string[];      // fully qualified names from bytecode + deployedBytecode linkReferences
   abi: Abi;
@@ -93,14 +102,17 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 
 | Route | Purpose |
 |---|---|
-| `GET /api/session` | chain (id, name, explorer, testnet), RPC (redacted), CREATE2 availability, verifiers, anvil info, plan (plan mode) |
+| `GET /api/session` | chain (id, name, native currency, explorer, testnet, public RPC), RPC (redacted), CREATE2 availability and factory, verifiers, anvil info, `script` (the plan, in plan mode), `project` (its folder name), `reveal` (the file manager, for a local browser; else null) |
 | `GET /api/contracts` | `Contract[]` (minus internals) + deployment count per contract |
 | `GET /api/deployments` | all records on this chain |
+| `GET /api/check` | each record against the chain, and each label's latest against the build (`src/check.ts`; the Status column) |
 | `GET /api/candidates?type=IA` | deployments whose ABI implements `IA` (see below) |
 | `GET /api/ens?name=x.eth` | the name's address for this chain (`{name, address, via, error?}`), cached for a minute |
 | `GET /api/ens/name?address=` | the address's primary name (reverse resolution, verified forward; the chain's ENSIP-19 name, else the default), cached five minutes |
 | `GET /api/code?address=` | whether an account has code (smart account → no CREATE) |
-| `POST /api/prepare` | `{ contract, args, value, label, version, method, salt?, from }` → `{ prepareId, tx, predictedAddress, initcode, argsEncoded, gas, fees, cost, warnings[], errors[] }` |
+| `POST /api/prepare` | `{ contract, args, value, label, version, method, salt?, libraries?, from }` → `{ ok, prepareId, label, version, method, salt, libraries, tx, predictedAddress, initcode, argsEncoded, gas, fees, cost, l1Fee, ownership, onChain, warnings[], errors[] }` |
+| `POST /api/adopt` | `{ prepareId, verify? }` records a deployment already at its CREATE2 address (prepare said `onChain`) |
+| `GET /api/libraries?contract=` | the libraries the contract links and the choices for each (see [Libraries](#libraries)) |
 | `POST /api/submitted` | `{ prepareId, txHash, background?, verify? }` → tracks it as pending, waits for the receipt, checks, writes the record |
 | `GET /api/pending` | deploys sent but not recorded yet, and recently finished ones |
 | `GET/POST /api/verify` | verification jobs / start one `{ label, version, verifier }` |
@@ -109,12 +121,13 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/storage?contract=` | storage layout (`src/storage.ts`): the artifact's `storageLayout` if forge wrote one, else `forge inspect <fqn> storageLayout --json` with the build's profile (in memory; out/ untouched), flagged `edited` when a source changed since the build; cached per artifact |
 | `GET /api/source?contract=&path=` | one of those files' text; only files in the contract's metadata that resolve inside the project |
 | `GET /api/artifact`, `/api/standard-json`, `/api/abi` | downloads |
-| `GET/POST /api/settings`, `GET /api/price` | Etherscan key; the gas token's USD price (`src/price.ts`: a fixed table of tokens, since symbols collide across exchanges) |
+| `GET/POST /api/settings`, `GET /api/price` | Etherscan key and `showPrices`; the gas token's USD price (`src/price.ts`: a fixed table of tokens, since symbols collide across exchanges; `{disabled}` when prices are off) |
 | `POST /api/dev/rpc` | anvil only: the built-in wallet's RPC (a fixed list of methods; sends only from anvil's accounts) |
 | `GET /api/ping` | heartbeat (every 3s): the page shows a banner when quench stops, and `out` says whether `out/` changed under quench (`src/outwatch.ts`) |
 | `POST /api/rebuild` | `forge build` with quench's profile (or reload `out/` with `--no-build`), then use the new artifacts; refused during a plan run |
 | `GET /api/export?format=json\|md\|ts[&all][&abi]` | this chain's records as a file (`src/export.ts`, shared with `quench export`) |
 | `GET /api/about` | versions (quench; Foundry from `forge --version`; compilers) and where things are (project, records, settings, RPC) |
+| `/api/plan…`, `/api/run…` | plan mode: see [script.md](script.md#server--ui) |
 
 In picker mode the **browser** drives: prepare → wallet → submitted. (In plan mode the server drives; see [script.md](script.md).)
 
@@ -122,7 +135,7 @@ Once a transaction is submitted the server owns it: it waits for the receipt, ch
 
 ## Prepare (the core of the preview)
 
-1. Look up the contract; reject if not deployable / blocked. Link its libraries (`src/link.ts`): each `links` entry gets the address the form chose, else its default (below). No code there is an error; code that isn't the build's library is a warning. The placeholders `__$<first 17 bytes of keccak256(fqn)>$__` in both bytecodes are replaced, and the linked copy is used from here on (initcode, record, code hash).
+1. Look up the contract; reject if it isn't deployable. Link its libraries (`src/link.ts`): each `links` entry gets the address the form chose, else its default (below). No code there is an error; code that isn't the build's library is a warning. The placeholders `__$<first 17 bytes of keccak256(fqn)>$__` in both bytecodes are replaced, and the linked copy is used from here on (initcode, record, code hash).
 2. Encode: `initcode = bytecode ++ abi.encode(ctorArgs)` via viem `encodeDeployData`. Encoding errors → `errors[]` with the param path (`cfg.c[2]`).
 3. Version rules: `version` must not exist for `label` and must be higher than all recorded versions → else `errors[]`.
 4. Tx + address:
@@ -130,8 +143,8 @@ Once a transaction is submitted the server owns it: it waits for the receipt, ch
    - **CREATE:** `to = null`, `data = initcode`, address from `from` + pending nonce. Only offered when `from` has no code (EOA, or EIP-7702 delegated EOA).
 5. Predicted address already has code: with CREATE2 it's this exact deployment (the address commits to salt + init code), so the result says `onChain` and the preview offers **Record Label vN** (`POST /api/adopt {prepareId, verify}` → `adopt()`: finds the creating transaction by binary search for the first block with code, then a transaction there to the factory with this data; without archive state, or when the factory was called from inside a contract, the record has no transaction). With CREATE it's an error.
 6. Simulate: `eth_call` the tx from `from`. Revert → decode against the contract's ABI errors → `errors[]`.
-7. Gas: `eth_estimateGas`; fees: `estimateFeesPerGas`; cost = gas × maxFeePerGas (and the likely cost at base fee + tip). On rollups, the L1 data fee (`src/l1fee.ts`): an OP-stack chain (code at the `GasPriceOracle` predeploy `0x420…0F`) charges `getL1Fee(unsigned tx)` on top, which is added to the cost; on Arbitrum (code at ArbSys `0x…64`), `eth_estimateGas` already includes it as gas, so it's only shown (`NodeInterface.gasEstimateL1Component`). On Linea (chain 59144 or 59141, with Linea's costs in the block's `extraData`), the priority fee is 1.2 × (fixed cost + variable cost × compressed size ÷ gas): the fee shown is the base fee plus 1.2 × the fixed cost, and the rest, from `linea_estimateGas` (as the sender, else with no sender, since Linea refuses a sender without ether), is the L1 data fee added to the cost.
-8. CREATE2 ownership check (`src/owner.ts`): one `eth_call` runs a small probe contract, placed with a state override, that deploys through the factory and then reads `owner()` and `hasRole(DEFAULT_ADMIN_ROLE, factory)` on the new contract in the same call. If the factory would be the owner or admin, the preview warns (`ownership`, also in `warnings`). State overrides work on more RPCs than `eth_simulateV1`; if the RPC refuses them, there's no warning.
+7. CREATE2 ownership check (`src/owner.ts`): one `eth_call` runs a small probe contract, placed with a state override, that deploys through the factory and then reads `owner()` and `hasRole(DEFAULT_ADMIN_ROLE, factory)` on the new contract in the same call. If the factory would be the owner or admin, the preview warns (`ownership`, also in `warnings`). State overrides work on more RPCs than `eth_simulateV1`; if the RPC refuses them, there's no warning.
+8. Gas: `eth_estimateGas`; fees: `estimateFeesPerGas`; cost = gas × maxFeePerGas (and the likely cost at base fee + tip). On rollups, the L1 data fee (`src/l1fee.ts`): an OP-stack chain (code at the `GasPriceOracle` predeploy `0x420…0F`) charges `getL1Fee(unsigned tx)` on top, which is added to the cost; on Arbitrum (code at ArbSys `0x…64`), `eth_estimateGas` already includes it as gas, so it's only shown (`NodeInterface.gasEstimateL1Component`). On Linea (chain 59144 or 59141, with Linea's costs in the block's `extraData`), the priority fee is 1.2 × (fixed cost + variable cost × compressed size ÷ gas): the fee shown is the base fee plus 1.2 × the fixed cost, and the rest, from `linea_estimateGas` (as the sender, else with no sender, since Linea refuses a sender without ether), is the L1 data fee added to the cost.
 
 The UI calls prepare (debounced) whenever the form becomes valid, so the preview stays live.
 
@@ -153,11 +166,11 @@ Generated recursively from the ABI param tree. Client-side validation with viem 
 |---|---|---|
 | `address` | text + suggestions | **Suggested** (by `internalType`), **all deployments**, **my address**, or typed. Checksummed; invalid checksum is an error. Or an ENS name: the field shows what it resolves to (`/api/ens`), and the server resolves it again in `/api/prepare` (`src/ens.ts`). |
 | `uintN` / `intN` | text | Accepts `123`, `1e18`, `0x…`, `1.5 ether`, `2 gwei`; shows the parsed value and range (`uint96`: 0 … 2⁹⁶−1). |
-| `bool` | toggle | |
-| `string` | text / textarea | |
-| `bytes` | hex | even length |
+| `bool` | checkbox | |
+| `string` | text | one line |
+| `bytes` | textarea | hex, even length |
 | `bytesN` | hex | exact length; `bytes32` has "Compute from…": keccak256, namehash, right-padded utf-8 text, or a number as a left-padded word (123 → `0x…7b`) |
-| enum (`internalType: "enum B.Kind"`, ABI type `uint8`) | number | Shows the enum name. Member names need the AST (`forge build --ast`) — later. |
+| enum (`internalType: "enum B.Kind"`, ABI type `uint8`) | number | Shows the enum name. Member names need the AST; see [plan.md](plan.md#whats-next). |
 | `tuple` | fieldset | `internalType` struct name as the legend |
 | `T[]` | list | add / remove rows |
 | `T[N]` | fixed list | exactly N rows |
@@ -179,7 +192,7 @@ The same applies inside tuples and arrays (`contract IA[]`). Plain `address` par
 
 1. UI: wallet `eth_sendTransaction(tx)` with `from` = connected account.
 2. UI: `POST /api/submitted` with the hash (in the background); shows "Waiting for confirmation" with the tx hash. The deploy also appears in the *Deployments* tab as confirming.
-3. Server: wait for the receipt; require `status = success` and code at the predicted address; write `deployments/<chainId>/<label>/v<N>.json` atomically (temp file + rename, fail if it exists); start the ticked verifications.
+3. Server: wait for the receipt; require `status = success` and code at the predicted address; write `deployments/<chainId>/<label>/v<N>.json` atomically (temp file + hard link, which fails if the file exists; updates to a record use temp file + rename); start the ticked verifications.
 4. UI: done card with the deployed address, transaction, record path and verification status. Coming back to the contract later shows it until dismissed.
 
 Rejected in wallet → back to the form, nothing written. Reverted on chain → error shown, nothing written.
@@ -188,7 +201,7 @@ Rejected in wallet → back to the form, nothing written. Reverted on chain → 
 
 `codeHash = keccak256(creation bytecode with the CBOR metadata removed)`. solc appends CBOR metadata to the runtime code, ending in a 2-byte length. Take that length from the end of `deployedBytecode`, find those same bytes in the creation bytecode, and remove them. If `cbor_metadata = false` or `bytecode_hash = "none"`, there's nothing to strip. Contracts that create other contracts (`new X`) embed X's metadata too; stripping those is later.
 
-Not needed for the picker itself (it never reuses), but it's written into every record so script mode can compare against picker deployments.
+It's written into every record. Plans compare it to reuse a version; the picker uses it for the library choices (`sameCode`) and the Deployments tab's "build differs" (`/api/check`). For a linked contract, the build is linked to the record's `libraries` before hashing.
 
 ## Verification
 
@@ -199,6 +212,8 @@ forge verify-contract <address> <path:Name> \
   --compiler-version <from artifact metadata> \
   --num-of-optimizations <runs if enabled> \
   --verifier etherscan|sourcify|blockscout --watch
+  [--evm-version <v>] [--via-ir]             # as recorded
+  [--libraries <path:Name>:<address> …]      # each linked library
   [--verifier-url https://<explorer>/api/]   # blockscout
 ```
 
@@ -215,7 +230,7 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 
 - **Header:** the project's folder name (with the quench icon), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet (its primary ENS name when it has one); banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
 - **Left:** contract list with search, shown by folder (the default: the source tree, collapsible; a top folder without `src` contracts, such as `lib/`, `test/` or `script/`, starts closed, and every folder opens while searching; a file with one same-named contract is one row) or by file, with `src` / `lib` / `test` / `script` filters when more than one of them has contracts (the folder view needs none: close a folder instead). Badges: deployment count. Contracts have a blue file icon and libraries a brown book (`text-contract`, `text-library`); a contract's tooltip names the libraries it links. Abstract contracts, interfaces and internal-only libraries hidden.
-- **Main:** contract name, path and compiler, *Show file* (local clients only), *Source*, *ABI* and *Storage* buttons → *Constructor* → *Record* (label, version, recorded versions + history; under a "Verify after deploy" divider, one checkbox per verifier; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata and downloads, warnings such as the CREATE2 ownership check, then Deploy below a divider).
+- **Main:** contract name, path and compiler, *Show file* (local clients only), *Source*, *ABI* and *Storage* buttons → *Libraries* (when it links any) → *Constructor* → *Record* (label, version, recorded versions + history; under a "Verify after deploy" divider, one checkbox per verifier; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata and downloads, warnings such as the CREATE2 ownership check, then Deploy below a divider).
 - **Deployments tab:** confirming deploys first, then records on this chain: label + version, contract, full address, date, method, status (on chain, no code, or different code, plus "build differs" on a label's latest version when the build has other code; the same check as `quench check`), verification (hidden on anvil); an **Export** menu (JSON, JSON with ABIs, TypeScript, Markdown) for this chain.
 
 ## Testing
@@ -225,13 +240,12 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 - **CLI:** spawn `src/cli.ts` and check output and exit codes.
 - Later: Playwright E2E against the real UI with the built-in anvil wallet.
 
-## Risks / unknowns
+## Limitations
 
-- **Smart-account wallets:** `eth_sendTransaction` from Ambire may return a hash only after bundling, and `from` on chain may differ from what the server expects (relayer vs account). The `/api/submitted` check needs to accept that. Test with Ambire early.
+- **Smart-account wallets:** the transaction on chain may come from a relayer or bundler, not the account. A CREATE2 deployment is proven by the code at its address, so that's fine; CREATE isn't offered to a smart account.
 - **The ownership check** needs `eth_call` state overrides (geth, reth, anvil and the public RPCs tried all support them) and only knows `owner()` and `hasRole`; other ownership schemes aren't checked.
 - **CREATE2 factory missing** on some chains — CREATE2 is disabled there (the banner says so).
 - **L2 costs:** L1 data fees are estimated for OP-stack, Arbitrum and Linea chains; other rollups (zkSync, Scroll, …) aren't recognized, so their costs leave it out. Arbitrum's precompiles don't run on an anvil fork, so there it's unknown.
-- **Enum member names** need the AST; v1 shows numbers.
 
 ## Decisions made
 
