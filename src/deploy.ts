@@ -22,7 +22,7 @@ import type { Project } from "./project.ts";
 import type { DeploymentRecord, StoredDeployment } from "./store.ts";
 import { Store } from "./store.ts";
 import { ensResolver, resolveNames } from "./ens.ts";
-import { l1Fee } from "./l1fee.ts";
+import { l1Fee, lineaGasPrice } from "./l1fee.ts";
 import { factoryOwnership } from "./owner.ts";
 import { quenchVersion } from "./upgrade.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
@@ -296,21 +296,27 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		}
 		try {
 			const block = await client.getBlock();
-			try {
-				const f = await client.estimateFeesPerGas();
-				fees = { maxFeePerGas: f.maxFeePerGas!, maxPriorityFeePerGas: f.maxPriorityFeePerGas, baseFeePerGas: block.baseFeePerGas ?? undefined };
-			} catch {
-				fees = { maxFeePerGas: await client.getGasPrice() };
+			const linea = await lineaGasPrice(client, block.baseFeePerGas ?? 0n);
+			if (linea !== undefined) {
+				// Linea: the L1 data part of its priority fee is the L1 fee below
+				fees = { maxFeePerGas: linea, maxPriorityFeePerGas: linea - (block.baseFeePerGas ?? 0n), baseFeePerGas: block.baseFeePerGas ?? 0n };
+			} else {
+				try {
+					const f = await client.estimateFeesPerGas();
+					fees = { maxFeePerGas: f.maxFeePerGas!, maxPriorityFeePerGas: f.maxPriorityFeePerGas, baseFeePerGas: block.baseFeePerGas ?? undefined };
+				} catch {
+					fees = { maxFeePerGas: await client.getGasPrice() };
+				}
 			}
 			if (gas) {
 				const likelyPrice = fees.baseFeePerGas !== undefined
 					? fees.baseFeePerGas + (fees.maxPriorityFeePerGas ?? 0n)
 					: fees.maxFeePerGas;
 				cost = { max: gas * fees.maxFeePerGas, likely: gas * likelyPrice };
-				const l1 = await l1Fee(client, { ...tx, gas, maxFeePerGas: fees.maxFeePerGas, maxPriorityFeePerGas: fees.maxPriorityFeePerGas }, likelyPrice);
+				const l1 = await l1Fee(client, { ...tx, gas, maxFeePerGas: fees.maxFeePerGas, maxPriorityFeePerGas: fees.maxPriorityFeePerGas, from }, likelyPrice);
 				if (l1) {
 					l1Cost = { wei: l1.wei, inGas: l1.kind === "arbitrum" };
-					if (l1.kind === "op") cost = { max: cost.max + l1.wei, likely: cost.likely + l1.wei };
+					if (l1.kind !== "arbitrum") cost = { max: cost.max + l1.wei, likely: cost.likely + l1.wei };
 				}
 			}
 		} catch (err) {
@@ -366,13 +372,13 @@ export async function adopt(ctx: Context, p: Prepared, { findTx = true } = {}): 
 		bytecode: c.bytecode,
 		deployedBytecode: c.deployedBytecode,
 		metadata: c.rawMetadata,
+		quench: quenchVersion(),
 		label: p.label,
 		version: p.version,
 		artifact: c.fqn,
 		chainId: ctx.chain.chain.id,
 		block: Number(block.number),
 		txIndex: 0,
-		quench: quenchVersion(),
 		timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
 		adopted: true,
 		method: p.method,
@@ -458,13 +464,13 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 		bytecode: c.bytecode,
 		deployedBytecode: c.deployedBytecode,
 		metadata: c.rawMetadata,
+		quench: quenchVersion(),
 		label: p.label,
 		version: p.version,
 		artifact: c.fqn,
 		chainId: ctx.chain.chain.id,
 		block: Number(receipt.blockNumber),
 		txIndex: receipt.transactionIndex,
-		quench: quenchVersion(),
 		timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
 		deployer: p.from,
 		method: p.method,
