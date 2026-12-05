@@ -8,7 +8,7 @@ import type { ContractInfo, StorageLayout } from "../api.ts";
 import { api, apiBlob } from "../api.ts";
 import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
-import { CopyButton, copyText } from "./common.tsx";
+import { CopyButton, copyText, ShowFile } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
@@ -37,11 +37,12 @@ const loadDetail = (id: string) => {
 	return p;
 };
 
-/** "Source", "ABI" and "Storage" buttons that open the dialog on that tab. */
+/** "Show file" (on quench's machine), then "Source", "ABI" and "Storage" buttons that open the dialog on that tab. */
 export function ContractButtons({ contract }: { contract: ContractInfo }) {
 	const [tab, setTab] = useState<ContractTab>();
 	return (
 		<>
+			<ShowFile path={contract.path} />
 			<Button variant="outline" size="xs" onClick={() => setTab("source")}><FileCode2 /> Source</Button>
 			<Button variant="outline" size="xs" onClick={() => setTab("abi")}><Braces /> ABI</Button>
 			<Button variant="outline" size="xs" onClick={() => setTab("storage")}><Database /> Storage</Button>
@@ -157,7 +158,10 @@ function SourcesView({ contract, sources }: { contract: ContractInfo; sources: S
 						{file.license && <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{file.license}</Badge>}
 						{file.lines !== undefined && <span className="text-muted-foreground">{file.lines.toLocaleString("en-US")} lines</span>}
 						{file.changed && <span className="flex items-center gap-1 text-warning"><AlertTriangle className="size-3" /> edited since it was compiled; rebuild to deploy this version</span>}
-						{text !== undefined && <span className="ml-auto"><CopyButton text={text} /></span>}
+						<span className="ml-auto flex items-center gap-1">
+							{file.readable && <ShowFile path={file.path} />}
+							{text !== undefined && <CopyButton text={text} />}
+						</span>
 					</div>
 				)}
 				<div className="min-h-0 flex-1 overflow-auto">

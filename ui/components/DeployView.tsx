@@ -13,7 +13,7 @@ import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
-import { CopyButton, Hex, Hint, Row, Ver } from "./common.tsx";
+import { CopyButton, Hex, Hint, Row, ShowFile, Ver } from "./common.tsx";
 import { ContractButtons } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
@@ -356,7 +356,13 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				) : (
 					r.adopted && <Row wide label="Transaction"><span className="text-xs text-muted-foreground">not found (no archive state, or sent from a contract)</span></Row>
 				)}
-				<Row wide label="Record">{r.ephemeral ? <span className="text-muted-foreground" title={r.file}>temp (anvil)</span> : <span className="font-mono text-xs">{r.file}</span>}</Row>
+				<Row wide label="Record">
+					{r.ephemeral ? (
+						<span className="text-muted-foreground" title={r.file}>temp (anvil)</span>
+					) : (
+						<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className="font-mono text-xs break-all">{r.file}</span><ShowFile path={r.file} /></span>
+					)}
+				</Row>
 				{!session.anvil && <Row wide label="Verify"><VerifyStatus d={r} /></Row>}
 			</div>
 		);

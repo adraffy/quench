@@ -10,10 +10,11 @@ import { CREATE2_FACTORY, redact } from "./chain.ts";
 import { checkRecords } from "./check.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { adopt, finalize, prepare } from "./deploy.ts";
-import { globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
+import { globalConfigDir, globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
 import { librarySlots } from "./link.ts";
 import { storageLayout } from "./storage.ts";
+import { allowedPath, fileManager, isLocalClient, reveal } from "./reveal.ts";
 import type { ExportFormat } from "./export.ts";
 import { exportFilename, FORMATS, renderExport } from "./export.ts";
 import { QuenchError } from "./errors.ts";
@@ -387,7 +388,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		for (const [k, p] of prepared) if (now - p.createdAt > PREPARED_TTL) prepared.delete(k);
 	};
 
-	const api = async (req: Request, path: string): Promise<Response> => {
+	/** `local`: the page is on this machine (see `isLocalClient`), so it may ask to show files */
+	const api = async (req: Request, path: string, local: boolean): Promise<Response> => {
 		const method = req.method;
 		if (method === "GET" && path === "/api/ping") {
 			return json({ ok: true, started, out: outWatch.status() });
@@ -413,6 +415,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				script: script ? { path: script.name } : null,
 				/** the folder with foundry.toml, for the page title */
 				project: { name: basename(ctx.project.root) },
+				/** this page is on the machine quench runs on: it can show files (POST /api/reveal) in this file manager */
+				reveal: local ? fileManager() : null,
 			});
 		}
 		if (method === "GET" && path === "/api/contracts") {
@@ -553,6 +557,15 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const code = await ctx.chain.client.getCode({ address });
 			// EIP-7702 delegated EOAs (0xef0100…) still sign as EOAs
 			return json({ contract: !!code && code !== "0x" && !code.toLowerCase().startsWith("0xef0100") });
+		}
+		if (method === "POST" && path === "/api/reveal") {
+			if (!local) return fail(403, "files can only be shown to a browser on the machine quench runs on");
+			const body = await readBody<{ path?: string }>(req);
+			if (typeof body?.path !== "string") return fail(400, "path is required");
+			const file = allowedPath(body.path, ctx.project.root, [ctx.project.root, ctx.store.dir, globalConfigDir()]);
+			if (!file) return fail(404, "no such file in the project, its records or quench's settings");
+			reveal(file);
+			return json({ ok: true });
 		}
 		if (method === "GET" && path === "/api/storage") {
 			const c = ctx.contracts.find((x) => x.id === new URL(req.url).searchParams.get("contract"));
@@ -887,7 +900,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		return fail(404, "not found");
 	};
 
-	const fetch = async (req: Request): Promise<Response> => {
+	const fetch = async (req: Request, srv: ReturnType<typeof Bun.serve>): Promise<Response> => {
 		const url = new URL(req.url);
 		// DNS-rebinding guard when bound to loopback: only answer requests addressed to
 		// localhost. On other interfaces the Host varies, and the token is the guard.
@@ -900,7 +913,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (url.pathname.startsWith("/api/")) {
 			if (req.headers.get("authorization") !== `Bearer ${token}`) return fail(401, "missing or bad token");
 			try {
-				return await api(req, url.pathname);
+				return await api(req, url.pathname, isLocalClient(srv.requestIP(req)?.address));
 			} catch (err) {
 				console.error(err);
 				return fail(500, (err as Error).message);

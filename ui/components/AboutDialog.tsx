@@ -6,7 +6,7 @@ import type { About } from "../api.ts";
 import { api } from "../api.ts";
 import { useApp } from "../context.ts";
 import { compilerLabel } from "../lib/format.ts";
-import { Row } from "./common.tsx";
+import { Row, ShowFile } from "./common.tsx";
 import { QuenchIcon } from "./QuenchIcon.tsx";
 import { Button } from "./ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
@@ -58,16 +58,26 @@ function AboutDialog({ onClose }: { onClose(): void }) {
 							{info.compilers.length > 0 && <Row wide label="Compiler">{info.compilers.map(compilerLabel).join(", ")}</Row>}
 						</div>
 						<div className="grid gap-1.5 border-t pt-4">
-							<Row wide label="Project"><span className="font-mono text-xs break-all">{info.project.root}</span></Row>
+							<Row wide label="Project"><Folder path={info.project.root} /></Row>
 							{info.project.profile !== "default" && <Row wide label="Profile">{info.project.profile}</Row>}
 							<Row wide label="Chain">{session.chain.name} <span className="text-muted-foreground">({session.chain.id})</span></Row>
 							<Row wide label="RPC"><span className="font-mono text-xs break-all">{info.rpc.url}</span></Row>
-							<Row wide label="Records">{info.records ? <span className="font-mono text-xs break-all">{info.records}</span> : <span className="text-muted-foreground">a temp folder (anvil)</span>}</Row>
-							<Row wide label="Settings"><span className="font-mono text-xs break-all">{info.configDir}</span></Row>
+							<Row wide label="Records">{info.records ? <Folder path={info.records} /> : <span className="text-muted-foreground">a temp folder (anvil)</span>}</Row>
+							<Row wide label="Settings"><Folder path={info.configDir} /></Row>
 						</div>
 					</div>
 				)}
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** A folder's path, and a button to show it (when the page is on quench's machine). */
+function Folder({ path }: { path: string }) {
+	return (
+		<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+			<span className="font-mono text-xs break-all">{path}</span>
+			<ShowFile path={path} label="Show" />
+		</span>
 	);
 }
