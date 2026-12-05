@@ -492,11 +492,14 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	);
 }
 
-/** A NatSpec @notice (and @title) in the comment color, then @dev a size smaller; nothing when there's neither. */
+/**
+ * A NatSpec @notice (and @title) in the comment color, then @dev a size smaller, set off by a left
+ * border like a quote block; nothing when there's neither.
+ */
 function Docs({ doc, title, className }: { doc?: { notice?: string; details?: string }; title?: string; className?: string }) {
 	if (!title && !doc?.notice && !doc?.details) return null;
 	return (
-		<div className={cn("grid gap-1", className)}>
+		<div className={cn("grid gap-1 border-l-2 border-comment/50 py-0.5 pl-3", className)}>
 			{(title || doc?.notice) && (
 				<p className="text-sm">
 					{title && <span className="font-medium text-comment">{title}{doc?.notice ? ". " : ""}</span>}
