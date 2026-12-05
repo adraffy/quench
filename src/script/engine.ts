@@ -24,6 +24,8 @@ import { resolveChain } from "../chain.ts";
 import { codeHash } from "../codehash.ts";
 import type { Libraries } from "../link.ts";
 import { libraryName, linkContract } from "../link.ts";
+import type { ProxyInfo } from "../proxy.ts";
+import { initData, initializerOf, proxyContract } from "../proxy.ts";
 import type { Context, Method, Prepared } from "../deploy.ts";
 import { adopt, defaultSalt, describeRevert, finalize, isInsufficientFunds, prepare, resolveLibraries } from "../deploy.ts";
 import { fromVar } from "../env.ts";
@@ -151,6 +153,9 @@ export type SignRequest = {
 	tx: { to: Address | null; data: Hex; value: string; gas?: string };
 };
 
+/** Deploying behind a proxy: what the proxy's constructor gets, and what to show and record. */
+type Behind = { impl: Contract; implementation: Address; data: Hex; fn?: AbiFunction; initArgs: unknown[]; info: ProxyInfo };
+
 export type UnitStatus = "deployed" | "adopted" | "reused" | "done" | "skipped" | "failed" | "not run";
 
 export type UnitPlan = {
@@ -179,6 +184,9 @@ export type UnitPlan = {
 	warnings?: string[];
 	/** deploy: the libraries linked in, by name */
 	libraries?: Record<string, Address>;
+	/** deploy behind a proxy: the proxy (this unit's address) points at this implementation, deployed or reused first */
+	implementation?: { label: string; version: number; address: Address; status: UnitStatus };
+	proxy?: ProxyInfo;
 	/** the unit's value, JSON-safe (handles as addresses) */
 	value?: unknown;
 	/** prompt: where the value came from */
@@ -685,6 +693,7 @@ class Runner {
 					return undefined;
 				}
 				const opts = (await resolve(def.opts ?? {})) as DeployOpts;
+				if (opts.proxy) return this.deployBehindProxy(def.contract!, unwrap(args) as unknown[], opts, up);
 				return this.deploy(def.contract!, unwrap(args) as unknown[], opts, up);
 			}
 			case "use": {
@@ -846,14 +855,55 @@ class Runner {
 		return { gasUsed: r.gasUsed, block: r.blockNumber, logs: r.logs };
 	}
 
-	private async deploy(name: string, args: unknown[], opts: DeployOpts, up: UnitPlan): Promise<AnyHandle> {
+	/**
+	 * Deploy `name` behind an ERC-1967 proxy, as two steps of one unit: the implementation (deployed
+	 * or reused like any deploy, as `<label>Impl` unless named), then the proxy, which calls the
+	 * initializer with `opts.proxy.args`. The unit is the proxy: its label, address and a handle with
+	 * the implementation's ABI.
+	 */
+	private async deployBehindProxy(name: string, args: unknown[], opts: DeployOpts, up: UnitPlan): Promise<AnyHandle> {
+		const p = opts.proxy === true ? {} : opts.proxy!;
+		const impl = this.contract(name);
+		const label = opts.as ?? impl.name;
+		const implLabel = p.implementation?.as ?? `${label}Impl`;
+		// its own view of the unit (label, version, status), sharing the unit's steps, deps and logs
+		const implUp = { ...up, steps: up.steps, deps: up.deps, logs: up.logs, warnings: undefined } as UnitPlan;
+		const implementation = await this.deploy(name, args, { as: implLabel, version: p.implementation?.version, method: opts.method, libraries: opts.libraries }, implUp, { pageVersion: false });
+		if (implUp.warnings) up.warnings = [...(up.warnings ?? []), ...implUp.warnings];
+		up.implementation = { label: implLabel, version: implUp.version!, address: implementation.address, status: implUp.status };
+
+		let fn: AbiFunction | undefined;
+		try {
+			fn = initializerOf(impl, p.initializer);
+		} catch (err) {
+			throw new ScriptError(`${label}: ${(err as Error).message}`);
+		}
+		if (!fn && p.args?.length) throw new ScriptError(`${label}: ${impl.name} has no initialize(); name the function to call: { proxy: { initializer: "…", args } }`);
+		const initArgs = fn ? await this.coerce(fn.inputs, [...(p.args ?? [])], `${label}.${fn.name}`) : [];
+		const info: ProxyInfo = {
+			kind: "erc1967",
+			implementation: implementation.address,
+			implementationLabel: implLabel,
+			implementationVersion: implUp.version,
+			...(fn ? { initializer: toFunctionSignature(fn) } : {}),
+		};
+		up.proxy = info;
+		return this.deploy(name, [], { ...opts, libraries: undefined, proxy: undefined }, up, {
+			behind: { impl, implementation: implementation.address, data: initData(fn, initArgs), fn, initArgs, info },
+		});
+	}
+
+	private async deploy(name: string, args: unknown[], opts: DeployOpts, up: UnitPlan, { behind, pageVersion = true }: { behind?: Behind; pageVersion?: boolean } = {}): Promise<AnyHandle> {
 		const store = this.sim.store;
-		const c = this.contract(name);
-		const label = opts.as ?? c.name;
-		const set = this.b.versions?.[up.key];
+		// behind a proxy, the proxy is what's deployed; it's shown (and used) as the implementation
+		const c = behind ? proxyContract(this.sim.contracts) : this.contract(name);
+		const shown = behind?.impl ?? c;
+		const label = opts.as ?? shown.name;
+		const set = pageVersion ? this.b.versions?.[up.key] : undefined;
 		const version = set ?? opts.version ?? 1;
 		const nextVersion = Math.max(0, ...store.versions(label).map((r) => r.version)) + 1;
-		Object.assign(up, { label, version, nextVersion, params: paramsOf(c.ctor?.inputs ?? []), ...(set !== undefined ? { versionSet: true } : {}) });
+		const params = paramsOf((behind ? behind.fn?.inputs : c.ctor?.inputs) ?? []);
+		Object.assign(up, { label, version, nextVersion, params, ...(set !== undefined ? { versionSet: true } : {}) });
 		if (!Number.isSafeInteger(version) || version < 1) throw new ScriptError(`${label}: version must be a positive integer`);
 		const other = this.deployedHere.get(`${label}@${version}`);
 		if (other) throw new ScriptError(`"${other}" already deploys ${label} v${version}; give this one its own label: { as: "…" }`);
@@ -861,17 +911,20 @@ class Runner {
 
 		// libraries: the plan's choice, else where they are (deployed at salt 0, by an earlier unit say,
 		// or recorded with this code); the linked code is what's compared, sent and recorded
-		const { libraries, linked: lc } = await this.libraries(c, label, opts, up);
-		const values = await this.coerce(c.ctor?.inputs ?? [], args, `deploy("${name}")`);
+		const { libraries, linked: lc } = behind ? { libraries: {}, linked: c } : await this.libraries(c, label, opts, up);
+		const values = behind ? [behind.implementation, behind.data] : await this.coerce(c.ctor?.inputs ?? [], args, `deploy("${name}")`);
 		const initcode = encodeDeployData({ abi: lc.abi, bytecode: lc.bytecode, args: values } as never);
 		const argsEncoded = `0x${initcode.slice(lc.bytecode.length)}` as Hex;
 		const hash = codeHash(lc.bytecode, lc.deployedBytecode);
-		Object.assign(up, { contract: c.name, label, version, args: jsonSafe(values) });
+		const shownArgs = jsonSafe(behind ? behind.initArgs : values) as unknown[];
+		Object.assign(up, { contract: shown.name, label, version, args: shownArgs });
 
 		const value = opts.value !== undefined ? parseInteger(opts.value as string) : 0n;
 		const method: Method = opts.method ?? "create2";
-		const base = { kind: "deploy" as const, contract: c.name, label, args: jsonSafe(values) as unknown[], value: value ? value.toString() : undefined };
-		const handle = (address: Address) => this.handle({ address, abi: c.abi, name: c.name, label, version });
+		const base = { kind: "deploy" as const, contract: shown.name, label, args: shownArgs, value: value ? value.toString() : undefined };
+		const handle = (address: Address) => this.handle({ address, abi: shown.abi, name: shown.name, label, version });
+		// the record of a proxy carries the implementation's ABI, and which implementation it is
+		const proxied = behind ? { proxy: behind.info, abi: behind.impl.abi } : {};
 		// sent by an earlier, unfinished run of this plan (or executed by the Safe)?
 		const prior = sentStep(this.journal.get(up.key, up.steps.length));
 
@@ -917,6 +970,7 @@ class Runner {
 						method,
 						salt: prior.salt,
 						...(c.links?.length ? { libraries } : {}),
+						...proxied,
 						from: this.sender,
 						tx: { to: prior.tx.to, data: prior.tx.data, value: BigInt(prior.tx.value) },
 						predicted: prior.address,
@@ -934,14 +988,15 @@ class Runner {
 		}
 
 		const { result, prepared } = await prepare(this.sim, {
-			contract: c.id,
-			args: values,
+			contract: behind ? behind.impl.id : c.id,
+			args: behind ? [] : values,
+			...(behind ? { proxy: { implementation: behind.implementation, data: behind.data } } : {}),
 			value: value ? value.toString() : undefined,
 			label,
 			version,
 			method: opts.method,
 			salt: opts.salt,
-			libraries,
+			libraries: behind ? undefined : libraries,
 			from: this.sender,
 		});
 		if (!prepared) {
@@ -959,7 +1014,7 @@ class Runner {
 		if (result.ownership?.length) up.warnings = result.ownership;
 		const tx = { to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value.toString() };
 		const r = await this.sendStep(up, { ...base, address: prepared.predicted, tx }, {
-			abi: c.abi,
+			abi: behind ? [...c.abi, ...shown.abi] : c.abi,
 			deploy: { address: prepared.predicted, label, version, method: prepared.method, salt: prepared.salt },
 		});
 		const record = await finalize(this.sim, prepared, r.hash);

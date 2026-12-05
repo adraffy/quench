@@ -350,7 +350,7 @@ function printContext(ctx: AppContext, verbose: boolean) {
 		const why = { flag: "--profile", env: "FOUNDRY_PROFILE", auto: "[profile.quench] in foundry.toml", default: "" }[prof.source];
 		row("profile", `${c.bold(prof.name)} ${c.gray(`(${why})`)}`);
 	}
-	row("contracts", `${deployable} deployable in src ${c.gray(`(${ctx.contracts.length} artifacts)`)}`);
+	row("contracts", `${deployable} deployable in src ${c.gray(`(${ctx.contracts.filter((x) => !x.bundled).length} artifacts)`)}`);
 	if (ctx.staleArtifacts.length) {
 		const n = ctx.staleArtifacts.length;
 		row("", c.yellow(`ignored ${n} stale artifact${n === 1 ? "" : "s"} in out/ from an older build`) + c.gray(" — `forge clean` removes them"));

@@ -1,0 +1,11 @@
+# The ERC-1967 proxy quench deploys when the project's build has none. Its artifact in out/ is
+# committed (quench deploys that bytecode) and this folder is copied to verify it, so keep both
+# in step: `forge build` here after editing (test/proxy.test.ts checks they match).
+[profile.default]
+src = "quench"
+out = "out"
+libs = []
+solc = "0.8.30"
+evm_version = "paris"
+optimizer = true
+optimizer_runs = 200

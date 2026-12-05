@@ -11,6 +11,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - No private keys on the command line: your browser wallet signs.
 - Typed constructor forms generated from the ABI, with NatSpec beside each field and a live preview of the predicted address, gas, cost (optionally in USD) and code size.
 - Linked libraries handled for you: deployed where `forge script` puts them, and linked in the picker and in plans.
+- Upgradeable contracts behind an ERC-1967 proxy (UUPS), with its initializer, from the picker or a plan; the proxy is your build's, or one quench bundles and verifies.
 - Each contract's source, ABI and storage layout one click away.
 - ENS names wherever an address goes (`vitalik.eth`), in the form, in prompts and in plan arguments.
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
@@ -147,6 +148,17 @@ A contract that calls a library's `external` or `public` functions is linked to 
 - The record lists the libraries linked in (`"libraries": { "src/libraries/Stats.sol:Stats": "0x…" }`), and verification passes them to `forge verify-contract --libraries`.
 - **Deploy all**, when more than one is missing (or one needs another that's missing), deploys them all: as one batch when the wallet supports it ([EIP-5792](https://eips.ethereum.org/EIPS/eip-5792)), else one by one. A library that links other libraries is handled the same way, the inner ones first.
 - **In a plan**, deploy the library as a unit, then the contract that links it: `.deploy("stats", "Stats").deploy("ledger", "Ledger", [250])`. The library goes to salt 0 and the next unit finds it there (and depends on it). `{ libraries: { Stats: address or handle } }` names one explicitly.
+
+### Behind a proxy
+
+Tick **Behind an ERC-1967 proxy** in the *Record* section to deploy an upgradeable (UUPS) contract: the contract is the implementation, recorded as `<label>Impl`, and the label goes to an ERC-1967 proxy pointing at it, which calls an initializer (chosen in the *Initializer* section, `initialize` by default) instead of a constructor. Two steps, each with its own preview:
+
+1. **The implementation**, unless one with this build's code is already on chain (then it's reused).
+2. **The proxy**, which can only be simulated once its implementation exists.
+
+The proxy's record has the implementation's ABI (so its address works as the contract everywhere: suggestions, exports, plans) and a `proxy` field: which implementation, and the call it made. The Deployments tab shows it as `ERC1967Proxy → BoxImpl v1`.
+
+The proxy is your build's `ERC1967Proxy` when it has one (OpenZeppelin's, say; forge only builds a `lib/` contract something imports), else a minimal one bundled with quench ([vendor/erc1967](vendor/erc1967)), with the same constructor. quench verifies the bundled one from a copy of that folder, so Etherscan, Sourcify and Blockscout all work. Upgrading isn't in quench yet: call your implementation's `upgradeToAndCall` yourself.
 
 ### Source, ABI and storage
 
@@ -327,12 +339,13 @@ bun run try --chain sepolia      # …or on a real chain, with your browser wall
 bun run try test/example/deploy/example.ts --anvil         # the example plan, executed from the browser
 bun run try test/example/deploy/example.ts --anvil --dry   # …or just simulated
 bun run try test/example/deploy/libraries.ts --anvil --dry # a plan that deploys a library and links it
+bun run try test/example/deploy/proxy.ts --anvil --dry     # a plan that deploys Box behind a proxy
 bun test                         # unit + anvil integration tests (needs forge and anvil)
 bun run check                    # typecheck
 ```
 
 CI runs `bun run check` and `bun test` on every push to `main` and on pull requests; the tests use local anvil only, no public RPCs.
 
-`bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]), a payable splitter (array of structs), a counter and its factory in one file, another `Counter` in `src/legacy/` (same name, so it's picked by its full name), a treasury that sets `owner = msg.sender` (quench warns that CREATE2 would make the factory its owner), a ledger that uses an internal library (`Percent`) and links an external one (`Stats`), and a test helper in `test/` (`Rejector`). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
+`bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]), a payable splitter (array of structs), a counter and its factory in one file, another `Counter` in `src/legacy/` (same name, so it's picked by its full name), a treasury that sets `owner = msg.sender` (quench warns that CREATE2 would make the factory its owner), a ledger that uses an internal library (`Percent`) and links an external one (`Stats`), a box meant to sit behind a proxy (`Box`, UUPS), and a test helper in `test/` (`Rejector`). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
 
 Design notes in [docs/](docs): [plan.md](docs/plan.md) (overall), [picker.md](docs/picker.md) (picker mode), [script.md](docs/script.md) (deployment plans). Notes for coding agents (layout, conventions, how to test) are in [AGENTS.md](AGENTS.md).

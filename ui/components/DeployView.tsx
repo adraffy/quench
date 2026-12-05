@@ -3,6 +3,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
+import { toFunctionSignature } from "viem";
 import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResult, Verifier } from "../api.ts";
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
@@ -19,6 +20,9 @@ import { ContractButtons } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
 import { chosenLibraries, LibrariesSection } from "./Libraries.tsx";
+import type { ProxyDraft } from "./ProxySection.tsx";
+import { chosenInitializer, InitializerSection, ProxyStep, useImplementation, useWrites } from "./ProxySection.tsx";
+import { Checkbox } from "./ui/checkbox.tsx";
 import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
 import { Section, SectionDivider } from "./Section.tsx";
@@ -30,7 +34,7 @@ import { VerifyChoices, VerifyStatus } from "./Verify.tsx";
 // Used to preview before a wallet is connected (CREATE2 only: the sender doesn't affect the address).
 const PREVIEW_SENDER: Address = "0x0000000000000000000000000000000000000001";
 
-type Draft = { args: unknown[]; label: string; version: string; value: string; salt: string; method: "create2" | "create"; libs?: Record<string, LibraryPick> };
+type Draft = { args: unknown[]; label: string; version: string; value: string; salt: string; method: "create2" | "create"; libs?: Record<string, LibraryPick>; proxy?: ProxyDraft };
 
 type Phase =
 	| { kind: "idle" }
@@ -100,21 +104,53 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 		}
 	};
 
-	const localErrors = useMemo(() => collectErrors(params, draft.args), [params, draft.args]);
+	// behind a proxy: the implementation (`<label>Impl`) first, unless one with this code is on chain; then the proxy
+	const proxyOn = !!draft.proxy?.on;
+	const baseLabel = draft.label.trim() || contract.name;
+	const impl = useImplementation(contract, baseLabel, proxyOn);
+	const writes = useWrites(contract);
+	const initFn = proxyOn ? chosenInitializer(writes, draft.proxy?.initializer) : undefined;
+	const initParams = (initFn?.inputs ?? []) as readonly Param[];
+	const initArgs = draft.proxy?.args.length === initParams.length ? draft.proxy.args : defaultValues(initParams);
+	/** deploying the proxy now (its implementation is on chain), as opposed to the implementation */
+	const proxyStep = proxyOn && !!impl?.record;
+
+	const localErrors = useMemo(
+		() => (proxyStep ? collectErrors(initParams, initArgs).map((e) => ({ ...e, path: `init.${e.path}` })) : collectErrors(params, draft.args)),
+		[params, draft.args, proxyStep, initParams, initArgs],
+	);
 	const method = session.create2 ? draft.method : "create";
 	const canCreate = !w.smartAccount;
 
-	const input = (from: Address): PrepareInput => ({
-		contract: contract.id,
-		args: cleanValues(params, draft.args),
-		value: draft.value.trim() || undefined,
-		label: draft.label.trim() || undefined,
-		version: draft.version.trim() ? Number(draft.version) : undefined,
-		method,
-		salt: method === "create2" ? draft.salt.trim() || undefined : undefined,
-		libraries: chosenLibraries(draft.libs),
-		from,
-	});
+	const input = (from: Address): PrepareInput => {
+		const common = { contract: contract.id, value: draft.value.trim() || undefined, method, salt: method === "create2" ? draft.salt.trim() || undefined : undefined, from };
+		if (proxyOn && impl?.record) {
+			// the proxy, pointing at the implementation, calling the initializer
+			return {
+				...common,
+				args: [],
+				label: draft.label.trim() || undefined,
+				version: draft.version.trim() ? Number(draft.version) : undefined,
+				proxy: { implementation: impl.record.address, initializer: initFn ? toFunctionSignature(initFn) : "", args: cleanValues(initParams, initArgs) },
+			};
+		}
+		return {
+			...common,
+			args: cleanValues(params, draft.args),
+			// the implementation step: recorded as <label>Impl, at its next version
+			label: proxyOn ? `${baseLabel}Impl` : draft.label.trim() || undefined,
+			version: !proxyOn && draft.version.trim() ? Number(draft.version) : undefined,
+			libraries: chosenLibraries(draft.libs),
+		};
+	};
+
+	// the implementation is deployed: on to the proxy (its preview replaces the implementation's)
+	useEffect(() => {
+		if (proxyOn && phase.kind === "done" && phase.record.label === `${baseLabel}Impl`) {
+			if (phase.id) app.dismiss(phase.id);
+			setPhase({ kind: "idle" });
+		}
+	}, [proxyOn, phase.kind, baseLabel]);
 
 	// live preview
 	useEffect(() => {
@@ -144,7 +180,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			setPreviewing(false);
 		}, 300);
 		return () => clearTimeout(t);
-	}, [JSON.stringify(draft), w.account, contract.id, app.refreshKey, localErrors.length]);
+	}, [JSON.stringify(draft), w.account, contract.id, app.refreshKey, localErrors.length, proxyOn && impl ? `${impl.record?.address}` : "", JSON.stringify(writes?.length)]);
 
 	const serverErrors = useMemo(() => new Map((preview?.errors ?? []).filter((e) => e.path).map((e) => [e.path!, e.message])), [preview]);
 
@@ -197,8 +233,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 		}
 	}
 
-	const label = draft.label.trim() || preview?.label || contract.name;
-	const version = draft.version.trim() || (preview?.version ? String(preview.version) : "N");
+	// behind a proxy, the Record section is about the proxy, even while the implementation is previewed
+	const label = proxyOn ? baseLabel : draft.label.trim() || preview?.label || contract.name;
+	const version = draft.version.trim() || (preview?.version && (!proxyOn || proxyStep) ? String(preview.version) : "N");
 
 	return (
 		<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
@@ -255,6 +292,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 					</div>
 				</Section>
 
+				{proxyOn && writes && <InitializerSection fns={writes} draft={{ on: true, initializer: draft.proxy?.initializer, args: initArgs }} onChange={(p) => setDraft({ proxy: p })} ctx={formCtx} />}
+
 				<Section title="Record" icon={<Tag />}>
 					<div className="grid gap-4">
 						<div className="grid grid-cols-[1fr_6rem] gap-3">
@@ -264,7 +303,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							</div>
 							<div className="grid gap-1.5">
 								<Label>Version</Label>
-								<Input inputMode="numeric" placeholder={preview?.version ? String(preview.version) : ""} value={draft.version} onChange={(e) => setDraft({ version: e.target.value })} />
+								<Input inputMode="numeric" placeholder={preview?.version && (!proxyOn || proxyStep) ? String(preview.version) : ""} value={draft.version} onChange={(e) => setDraft({ version: e.target.value })} />
 							</div>
 						</div>
 						<LabelVersions label={label} />
@@ -282,6 +321,15 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						{!session.anvil && !isSolarVersion(contract.compiler) && (
 							<VerifyChoices title="Verify after deploy" value={verifyAfter} onChange={setVerifyAfter} />
 						)}
+						<label className="flex items-start gap-2 text-sm">
+							<Checkbox className="mt-0.5" checked={proxyOn} onCheckedChange={(c) => setDraft({ proxy: { on: c === true, initializer: draft.proxy?.initializer, args: draft.proxy?.args ?? [] } })} />
+							<span>
+								Behind an ERC-1967 proxy
+								<span className="block text-xs text-muted-foreground">
+									UUPS: {proxyOn ? `${baseLabel}Impl` : `${contract.name}Impl`} is the implementation, and {proxyOn ? baseLabel : contract.name} is the proxy, which calls an initializer instead of a constructor.
+								</span>
+							</span>
+						</label>
 						<SectionDivider title="Creation Method" />
 						<div className="grid gap-1.5">
 							<div className="grid gap-2 text-sm">
@@ -308,6 +356,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			<Section title="Preview" icon={<Eye />} className="xl:sticky xl:top-20">
 				<div className="grid gap-3">
 					<NoWalletAlert />
+					{proxyOn && impl && phase.kind !== "done" && <ProxyStep impl={impl} label={baseLabel} />}
 					<PreviewBody
 						contract={contract}
 						preview={preview}
@@ -327,7 +376,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						<Action
 							phase={phase}
 							ready={!!preview?.ok && !previewing && previewSender === w.account && !!w.account}
-							label={preview?.label ? `${preview.label} v${preview.version}` : undefined}
+							label={preview?.label ? `${preview.label} v${preview.version}${proxyOn ? (preview.proxy ? " behind a proxy" : " (implementation)") : ""}` : undefined}
 							onDeploy={deploy}
 							onChain={!!preview?.onChain && !previewing}
 							onRecord={record}
@@ -393,7 +442,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			<div className="grid gap-2 text-sm">
 				{missing.length > 0 && (
 					<p className="text-destructive">
-						Needs {missing.map((m, i) => <span key={m}>{i > 0 && ", "}<code className="font-mono text-[0.92em]">{m}</code></span>)}
+						Needs {missing.map((m, i) => <span key={m}>{i > 0 && ", "}<code className="font-mono text-[0.92em]">{m.replace(/^init\./, "")}</code></span>)}
 					</p>
 				)}
 				{invalid.slice(0, 4).map((e) => <p key={e.path} className="rounded-md bg-destructive/10 px-3 py-2 text-destructive [overflow-wrap:anywhere]">{e.path}: {e.message}</p>)}
@@ -406,7 +455,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 
 	// errors on constructor fields show under the field; others (salt, method, version, value) can be
 	// out of sight (e.g. in the collapsed Advanced section), so show their messages here
-	const argPaths = new Set([...argErrorPaths, "libraries"]);
+	const argPaths = new Set([...argErrorPaths, "libraries", "init"]);
 	const unplaced = p.errors.filter((e) => !e.path || !argPaths.has(e.path.split(/[.[]/)[0]!));
 	const placed = p.errors.filter((e) => e.path && argPaths.has(e.path.split(/[.[]/)[0]!));
 	const f = p.fees;

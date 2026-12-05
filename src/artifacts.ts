@@ -3,6 +3,7 @@ import { isAbsolute, join, relative } from "node:path";
 import type { Abi, Hex } from "viem";
 import { toFunctionSelector } from "viem";
 import type { Project } from "./project.ts";
+import { bundledProxy } from "./proxy.ts";
 
 export type AbiConstructor = Extract<Abi[number], { type: "constructor" }>;
 
@@ -29,6 +30,8 @@ export type Contract = {
 	library?: true;
 	/** Libraries this contract's code calls, by fully qualified name: their addresses are linked in before deploying. */
 	links?: string[];
+	/** quench's own ERC-1967 proxy (vendor/erc1967), not the project's: not listed in the picker */
+	bundled?: true;
 	abi: Abi;
 	ctor?: AbiConstructor;
 	bytecode: Hex;
@@ -115,54 +118,67 @@ export function selectorsOf(abi: Abi): Hex[] {
 	return abi.filter((x) => x.type === "function").map((x) => toFunctionSelector(x));
 }
 
+/** One forge artifact as a Contract; undefined when it isn't a compiled contract. */
+export function contractFromArtifact(
+	file: string,
+	{ category, artifactFile, isLib }: { category: (path: string) => Category; artifactFile: string; isLib: (path: string, name: string, runtime: Hex) => boolean },
+): Contract | undefined {
+	let a: Artifact;
+	try {
+		a = JSON.parse(readFileSync(file, "utf8"));
+	} catch {
+		return undefined;
+	}
+	const target = a.metadata?.settings?.compilationTarget;
+	if (!a.abi || !a.bytecode?.object || !target) return undefined;
+	const [path, name] = Object.entries(target)[0] ?? [];
+	if (!path || !name) return undefined;
+	const settings = a.metadata!.settings;
+	const bytecode = a.bytecode.object;
+	const runtime = a.deployedBytecode?.object ?? "0x";
+	const library = bytecode !== "0x" && bytecode.length > 2 && isLib(path, name, runtime);
+	// a library of internal functions only is copied into its callers: nothing to deploy
+	const deployable = bytecode !== "0x" && bytecode.length > 2 && !(library && !a.abi.some((x) => x.type === "function"));
+	const links = [...new Set([...linkNames(a.bytecode.linkReferences), ...linkNames(a.deployedBytecode?.linkReferences)])].sort();
+	const fqn = `${path}:${name}`;
+	return {
+		id: fqn,
+		fqn,
+		name,
+		path,
+		category: category(path),
+		deployable,
+		...(library ? { library: true as const } : {}),
+		...(links.length ? { links } : {}),
+		abi: a.abi,
+		ctor: a.abi.find((x): x is AbiConstructor => x.type === "constructor"),
+		bytecode,
+		deployedBytecode: runtime,
+		selectors: a.methodIdentifiers
+			? Object.values(a.methodIdentifiers).map((s) => `0x${s}` as Hex)
+			: selectorsOf(a.abi),
+		compiler: {
+			version: a.metadata!.compiler.version,
+			optimizer: { enabled: !!settings.optimizer?.enabled, runs: settings.optimizer?.runs ?? 200 },
+			evmVersion: settings.evmVersion,
+			viaIR: !!settings.viaIR,
+		},
+		rawMetadata: a.rawMetadata ?? "",
+		artifactFile,
+		mtime: statSync(file).mtimeMs,
+	};
+}
+
 export function loadArtifacts(project: Project): Contract[] {
 	const outDir = join(project.root, project.config.out);
 	const contracts: Contract[] = [];
 	for (const file of walk(outDir)) {
-		let a: Artifact;
-		try {
-			a = JSON.parse(readFileSync(file, "utf8"));
-		} catch {
-			continue;
-		}
-		const target = a.metadata?.settings?.compilationTarget;
-		if (!a.abi || !a.bytecode?.object || !target) continue;
-		const [path, name] = Object.entries(target)[0] ?? [];
-		if (!path || !name) continue;
-		const settings = a.metadata!.settings;
-		const bytecode = a.bytecode.object;
-		const runtime = a.deployedBytecode?.object ?? "0x";
-		const library = bytecode !== "0x" && bytecode.length > 2 && isLibrary(project, path, name, runtime);
-		// a library of internal functions only is copied into its callers: nothing to deploy
-		const deployable = bytecode !== "0x" && bytecode.length > 2 && !(library && !a.abi.some((x) => x.type === "function"));
-		const links = [...new Set([...linkNames(a.bytecode.linkReferences), ...linkNames(a.deployedBytecode?.linkReferences)])].sort();
-		const fqn = `${path}:${name}`;
-		contracts.push({
-			id: fqn,
-			fqn,
-			name,
-			path,
-			category: categorize(project, path),
-			deployable,
-			...(library ? { library: true as const } : {}),
-			...(links.length ? { links } : {}),
-			abi: a.abi,
-			ctor: a.abi.find((x): x is AbiConstructor => x.type === "constructor"),
-			bytecode,
-			deployedBytecode: runtime,
-			selectors: a.methodIdentifiers
-				? Object.values(a.methodIdentifiers).map((s) => `0x${s}` as Hex)
-				: selectorsOf(a.abi),
-			compiler: {
-				version: a.metadata!.compiler.version,
-				optimizer: { enabled: !!settings.optimizer?.enabled, runs: settings.optimizer?.runs ?? 200 },
-				evmVersion: settings.evmVersion,
-				viaIR: !!settings.viaIR,
-			},
-			rawMetadata: a.rawMetadata ?? "",
+		const c = contractFromArtifact(file, {
+			category: (path) => categorize(project, path),
 			artifactFile: relative(project.root, file),
-			mtime: statSync(file).mtimeMs,
+			isLib: (path, name, runtime) => isLibrary(project, path, name, runtime),
 		});
+		if (c) contracts.push(c);
 	}
 	const { kept, stale } = dropStale(contracts, { solar: /^solar\b/i.test(project.config.solc ?? "") });
 	lastStale = stale;
@@ -181,6 +197,8 @@ export function loadArtifacts(project: Project): Contract[] {
 	const linked = new Set(kept.flatMap((c) => c.links ?? []));
 	for (const c of kept) if (linked.has(c.fqn)) c.library = true;
 	kept.sort((a, b) => a.id.localeCompare(b.id));
+	// quench's ERC-1967 proxy is always there to deploy behind (and to look records up by)
+	kept.push(bundledProxy());
 	return kept;
 }
 
@@ -229,5 +247,6 @@ export function findContracts(contracts: Contract[], ref: string): Contract[] {
 	const exact = contracts.filter((c) => c.id === ref);
 	if (exact.length) return exact;
 	if (ref.includes(":")) return contracts.filter((c) => c.fqn === ref);
-	return contracts.filter((c) => c.name === ref);
+	// quench's bundled proxy only by its full name, so "ERC1967Proxy" means the project's
+	return contracts.filter((c) => c.name === ref && !c.bundled);
 }

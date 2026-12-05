@@ -47,6 +47,7 @@ test("every example contract is deployable", async () => {
 	const { data } = await api<{ id: string; name: string; deployable: boolean; category: string }[]>("/api/contracts");
 	const deployable = data.filter((c) => c.deployable).map((c) => c.id).sort();
 	expect(deployable).toEqual([
+		"src/Box.sol:Box",
 		"src/Counter.sol:Counter",
 		"src/Counter.sol:CounterFactory",
 		"src/Ledger.sol:Ledger",

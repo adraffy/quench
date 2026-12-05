@@ -84,6 +84,7 @@ function knownAddresses(plan: Plan, records: readonly Deployment[]): Known {
 	for (const u of plan.units) {
 		if (!u.address) continue;
 		// a deploy or use() is its record; an at() is known by the unit's name
+		if (u.implementation) known.set(u.implementation.address.toLowerCase(), { label: u.implementation.label, version: u.implementation.version, unit: u.key });
 		if ((u.kind === "deploy" || u.kind === "use") && u.label) known.set(u.address.toLowerCase(), { label: u.label, version: u.version, unit: u.key });
 		else if (u.kind === "at") known.set(u.address.toLowerCase(), { label: u.key, unit: u.key });
 	}
@@ -1000,7 +1001,9 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 	/** gas × price, plus the L1 data fee on rollups */
 	const weiOf = (s: PlanStep) => (s.gas && s.gas !== "0" && price1 ? BigInt(s.gas) * price1 + BigInt(s.l1Fee ?? 0) : undefined);
 	const usd = price && "usd" in price ? price.usd : undefined;
-	const single = shown.kind === "deploy" && shown.steps.length === 1 ? shown.steps[0] : undefined;
+	// a deploy's transaction (behind a proxy: the proxy's, after the implementation's)
+	const single = shown.kind === "deploy" && (shown.steps.length === 1 || shown.implementation) ? shown.steps.at(-1) : undefined;
+	const implStep = shown.implementation && shown.steps.length > 1 ? shown.steps[0] : undefined;
 
 	let what: React.ReactNode = null;
 	if (shown.kind === "deploy" || shown.kind === "use") {
@@ -1089,6 +1092,20 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 						{single?.batched && <span>in the batch</span>}
 						{single && !single.replayed && !single.batched && spend(single)}
 						{single?.hash && run && !single.replayed && <span className="inline-flex items-center gap-1">tx <Hex value={single.hash} kind="tx" short /></span>}
+					</div>
+				)}
+				{shown.implementation && (
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+						<span>
+							behind an ERC-1967 proxy
+							{shown.proxy?.initializer && <>, calling <span className="font-mono text-foreground">{shown.proxy.initializer.split("(")[0]}</span></>}
+						</span>
+						<span className="inline-flex items-center gap-1.5">
+							implementation <span className="text-foreground">{shown.implementation.label}</span> <Ver n={shown.implementation.version} />
+							<Hex value={shown.implementation.address} short />
+						</span>
+						<span>{shown.implementation.status === "reused" ? "reused" : shown.implementation.status === "adopted" ? "already on chain" : implStep?.replayed ? earlier([implStep]) : "deployed first"}</span>
+						{implStep && !implStep.replayed && !implStep.batched && spend(implStep)}
 					</div>
 				)}
 				{shown.kind === "deploy" && shown.args && shown.args.length > 0 && <ArgsTable params={shown.params} args={shown.args} known={known} onPick={onPick} />}
