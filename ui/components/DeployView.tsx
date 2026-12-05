@@ -14,7 +14,7 @@ import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
-import { ContractIcon, CopyButton, Hex, Hint, Natspec, Row, ShowFile, Ver } from "./common.tsx";
+import { ContractIcon, CopyButton, Hex, Hint, Natspec, Revealable, Row, ShowFile, Ver } from "./common.tsx";
 import { ContractButtons } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
@@ -205,8 +205,10 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			<div className="grid min-w-0 gap-4">
 				<div className="grid gap-1">
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-						<h1 className="flex items-center gap-2 text-xl font-semibold">
-							<ContractIcon library={contract.library} className="size-5" /> {contract.name}
+						<h1 className="text-xl font-semibold">
+							<Revealable path={contract.path} what={contract.path} className="flex items-center gap-2">
+								<ContractIcon library={contract.library} className="size-5" /> {contract.name}
+							</Revealable>
 						</h1>
 						<div className="flex gap-1.5"><ContractButtons contract={contract} /></div>
 					</div>

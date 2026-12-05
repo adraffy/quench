@@ -2,9 +2,8 @@ import { ChevronDown, FlaskConical, Layers, ListChecks, Loader2, LogOut, Moon, R
 import type { Address } from "viem";
 import { isUserRejection } from "../wallet.ts";
 import { connect, disconnect, switchChain, useWallet } from "../wallet.ts";
-import { useState } from "react";
-import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
+import { Revealable } from "./common.tsx";
 import { QuenchIcon } from "./QuenchIcon.tsx";
 import { AboutButton } from "./AboutDialog.tsx";
 import { usePrimaryName } from "../lib/ens.ts";
@@ -194,31 +193,12 @@ function ThemeToggle() {
 	);
 }
 
-/**
- * The quench icon and the project's folder name. For a browser on quench's machine it's a button
- * that shows the folder in Finder (or Explorer, or the file manager), like Show file.
- */
+/** The quench icon and the project's folder name: for a browser on quench's machine, it shows the folder. */
 function ProjectName() {
 	const { session } = useApp();
-	const [error, setError] = useState<string>();
-	const inner = (
-		<>
-			<QuenchIcon className="size-6 shrink-0" /> <span className="truncate">{session.project.name}</span>
-		</>
-	);
-	const look = "flex min-w-0 items-center gap-2 text-base font-bold tracking-tight";
-	if (!session.reveal) return <div className={look} title={`quench · ${session.project.name}`}>{inner}</div>;
 	return (
-		<button
-			type="button"
-			className={cn(look, "-mx-3 -my-2 rounded-lg px-3 py-2 hover:bg-accent", error && "text-destructive")}
-			title={error ?? `Show the project folder in ${session.reveal}`}
-			onClick={() => {
-				setError(undefined);
-				api("/api/reveal", { path: "." }).catch((e) => setError(e instanceof ApiError ? e.message : (e as Error).message));
-			}}
-		>
-			{inner}
-		</button>
+		<Revealable path="." what="the project folder" className="flex min-w-0 items-center gap-2 text-base font-bold tracking-tight">
+			<QuenchIcon className="size-6 shrink-0" /> <span className="truncate">{session.project.name}</span>
+		</Revealable>
 	);
 }

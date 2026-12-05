@@ -137,3 +137,26 @@ export function Natspec({ text, className }: { text: string; className?: string 
 		</span>
 	);
 }
+
+/**
+ * Content (an icon and a name) that, for a browser on quench's machine, is a button showing `path`
+ * in the file manager, with a padded hover; elsewhere it's plain. Negative margins keep it in place.
+ */
+export function Revealable({ path, what, className, children }: { path: string; what: string; className?: string; children: React.ReactNode }) {
+	const { session } = useApp();
+	const [error, setError] = useState<string>();
+	if (!session.reveal) return <div className={className}>{children}</div>;
+	return (
+		<button
+			type="button"
+			className={cn(className, "-mx-3 -my-2 rounded-lg px-3 py-2 text-left hover:bg-accent", error && "text-destructive")}
+			title={error ?? `Show ${what} in ${session.reveal}`}
+			onClick={() => {
+				setError(undefined);
+				api("/api/reveal", { path }).catch((e) => setError(e instanceof ApiError ? e.message : (e as Error).message));
+			}}
+		>
+			{children}
+		</button>
+	);
+}
