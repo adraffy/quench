@@ -1,0 +1,15 @@
+{
+	// for deployment plans run by quench; forge ignores this file
+	"compilerOptions": {
+		"target": "ESNext",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"paths": {
+			"quench": ["./.quench/quench.d.ts"]
+		}
+	},
+	"include": ["deploy/**/*.ts", ".quench"]
+}
