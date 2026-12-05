@@ -275,7 +275,7 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 	const { contracts } = useApp();
 	const [query, setQuery] = useState(() => storage.get<string>("query") ?? "");
 	const [cats, setCats] = useState<Set<Category>>(() => new Set(storage.get<Category[]>("categories") ?? ["src"]));
-	const [view, setView] = useState<ListView>(() => storage.get<ListView>("listView") ?? "flat");
+	const [view, setView] = useState<ListView>(() => storage.get<ListView>("listView") ?? "tree");
 	const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(storage.get<string[]>("collapsedFolders") ?? []));
 	const present = CATS.filter((c) => contracts.some((x) => x.deployable && x.category === c));
 	// with one category there's nothing to filter (and a saved filter that excludes it mustn't hide everything)
