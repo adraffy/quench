@@ -211,7 +211,7 @@ function ProjectName() {
 	return (
 		<button
 			type="button"
-			className={cn(look, "-mx-1.5 rounded-md px-1.5 py-0.5 hover:bg-accent", error && "text-destructive")}
+			className={cn(look, "-mx-3 -my-2 rounded-lg px-3 py-2 hover:bg-accent", error && "text-destructive")}
 			title={error ?? `Show the project folder in ${session.reveal}`}
 			onClick={() => {
 				setError(undefined);
