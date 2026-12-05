@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, Binary, BookCheck, Braces, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, FileCode2, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck,
+	AlertTriangle, Binary, BookCheck, BookMarked, Braces, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, FileCode2, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -204,7 +204,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			<div className="grid min-w-0 gap-4">
 				<div className="grid gap-1">
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-						<h1 className="flex items-center gap-2 text-xl font-semibold"><FileCode2 className="size-5 text-muted-foreground" /> {contract.name}</h1>
+						<h1 className="flex items-center gap-2 text-xl font-semibold">
+							{contract.library ? <BookMarked className="size-5 text-muted-foreground" aria-label="library" /> : <FileCode2 className="size-5 text-muted-foreground" />} {contract.name}
+						</h1>
 						<div className="flex gap-1.5"><ContractButtons contract={contract} /></div>
 					</div>
 					<div className="font-mono text-xs text-muted-foreground">
@@ -214,11 +216,6 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						{contract.evmVersion && ` · ${contract.evmVersion}`}
 					</div>
 					{contract.blocked && <div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{contract.blocked}</div>}
-					{contract.library && (
-						<p className="mt-1 text-xs text-muted-foreground">
-							A library: contracts that call it are linked to its address. By default it goes where forge script puts it (CREATE2, salt 0), the same address on every chain.
-						</p>
-					)}
 				</div>
 
 				<LibrariesSection

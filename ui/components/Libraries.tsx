@@ -1,7 +1,7 @@
 // The libraries a contract links: for each, which deployment of it to link to (where quench and
 // forge script deploy it, a recorded deployment, or any address), and a button to deploy it first.
 
-import { AlertTriangle, CheckCircle2, Library, Loader2, Rocket } from "lucide-react";
+import { AlertTriangle, BookMarked, CheckCircle2, Loader2, Rocket } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import type { Address } from "viem";
 import type { ContractInfo, LibrarySlot, PendingDeploy, PrepareResult, Verifier } from "../api.ts";
@@ -47,7 +47,7 @@ export function LibrariesSection({ contract, picks, onChange, used, errors, veri
 	}, [contract.id, app.refreshKey]);
 	if (!contract.links?.length) return null;
 	return (
-		<Section title="Libraries" icon={<Library />}>
+		<Section title="Libraries" icon={<BookMarked />}>
 			<div className="grid gap-4">
 				{(slots ?? []).map((s, i) => (
 					<Fragment key={s.fqn}>
