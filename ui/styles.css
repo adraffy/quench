@@ -36,6 +36,8 @@
 	/* contract and library icons: quiet tints, so they don't read as amounts (gas, values) */
 	--contract: oklch(0.5 0.11 250);
 	--library: oklch(0.5 0.08 60);
+	/* NatSpec comments: a muted, less saturated brown than libraries */
+	--comment: oklch(0.52 0.035 70);
 }
 
 .dark {
@@ -67,6 +69,7 @@
 	--unit: oklch(0.78 0.13 350);
 	--contract: oklch(0.78 0.09 250);
 	--library: oklch(0.76 0.08 65);
+	--comment: oklch(0.72 0.035 75);
 }
 
 @theme inline {
@@ -102,6 +105,7 @@
 	--color-unit: var(--unit);
 	--color-contract: var(--contract);
 	--color-library: var(--library);
+	--color-comment: var(--comment);
 	--font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 

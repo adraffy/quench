@@ -15,6 +15,7 @@ contract Splitter {
     error NoPayees();
     error ZeroShares(uint256 index);
 
+    /// @param payees_ Who gets a share, and how many shares each.
     constructor(Payee[] memory payees_) payable {
         if (payees_.length == 0) revert NoPayees();
         for (uint256 i; i < payees_.length; i++) {

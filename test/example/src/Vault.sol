@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {IERC20} from "./interfaces/IERC20.sol";
 
+/// @title Token vault
 /// @notice Holds deposits of one token, up to a cap.
 /// Its `asset` parameter is typed IERC20, so quench suggests deployed tokens for it.
 contract Vault {
@@ -17,6 +18,9 @@ contract Vault {
     error NotOwner();
     error TransferFailed();
 
+    /// @param asset_ The token it holds; must be a contract.
+    /// @param owner_ Who can withdraw.
+    /// @param cap_ The most it holds in total, in the token's smallest unit.
     constructor(IERC20 asset_, address owner_, uint256 cap_) {
         // try an EOA here to see quench decode the revert in its preview
         if (address(asset_).code.length == 0) revert NotAContract(address(asset_));

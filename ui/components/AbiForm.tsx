@@ -10,7 +10,7 @@ import type { Candidates, EnsResult } from "../api.ts";
 import { api } from "../api.ts";
 import { shortAddr } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
-import { Hex, Ver } from "./common.tsx";
+import { Hex, Natspec, Ver } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
@@ -100,11 +100,13 @@ function typeLabel(p: Param) {
 	return it;
 }
 
-export function AbiForm({ params, values, onChange, ctx }: {
+export function AbiForm({ params, values, onChange, ctx, docs }: {
 	params: readonly Param[];
 	values: unknown[];
 	onChange(values: unknown[]): void;
 	ctx: FormCtx;
+	/** NatSpec @param text by parameter name, shown under each field's name */
+	docs?: Record<string, string>;
 }) {
 	return (
 		<div className="grid gap-5">
@@ -116,13 +118,14 @@ export function AbiForm({ params, values, onChange, ctx }: {
 					value={values[i]}
 					onChange={(v) => onChange(values.map((x, j) => (j === i ? v : x)))}
 					ctx={ctx}
+					doc={p.name ? docs?.[p.name] : undefined}
 				/>
 			))}
 		</div>
 	);
 }
 
-type FieldProps = { param: Param; path: string; value: unknown; onChange(v: unknown): void; ctx: FormCtx; hideHead?: boolean };
+type FieldProps = { param: Param; path: string; value: unknown; onChange(v: unknown): void; ctx: FormCtx; hideHead?: boolean; doc?: string };
 
 function ParamField(props: FieldProps) {
 	const arr = arraySuffix(props.param.type);
@@ -131,18 +134,21 @@ function ParamField(props: FieldProps) {
 	return <LeafField {...props} />;
 }
 
-function FieldHead({ param, path, children }: { param: Param; path: string; children?: React.ReactNode }) {
+function FieldHead({ param, path, doc, children }: { param: Param; path: string; doc?: string; children?: React.ReactNode }) {
 	const name = param.name || path.split(/[.[]/).at(-1) || path;
 	return (
-		<div className="flex items-baseline gap-2">
-			<span className="font-medium">{name}</span>
-			<span className="font-mono text-xs text-muted-foreground">{typeLabel(param)}</span>
-			{children && <div className="ml-auto flex items-center gap-2">{children}</div>}
+		<div className="grid gap-0.5">
+			<div className="flex items-baseline gap-2">
+				<span className="font-medium">{name}</span>
+				<span className="font-mono text-xs text-muted-foreground">{typeLabel(param)}</span>
+				{children && <div className="ml-auto flex items-center gap-2">{children}</div>}
+			</div>
+			{doc && <Natspec text={doc} className="text-xs" />}
 		</div>
 	);
 }
 
-function LeafField({ param, path, value, onChange, ctx, hideHead }: FieldProps) {
+function LeafField({ param, path, value, onChange, ctx, hideHead, doc }: FieldProps) {
 	const [touched, setTouched] = useState(false);
 	const { type } = param;
 	const range = intRange(type);
@@ -204,7 +210,7 @@ function LeafField({ param, path, value, onChange, ctx, hideHead }: FieldProps) 
 
 	return (
 		<div className="grid min-w-0 gap-1.5">
-			{!hideHead && <FieldHead param={param} path={path} />}
+			{!hideHead && <FieldHead param={param} path={path} doc={doc} />}
 			{control}
 			{ens && !error && <EnsHint lookup={ens} />}
 			{type === "address" && <AddressSuggestions param={param} ctx={ctx} onPick={set} />}
@@ -345,12 +351,12 @@ function Bytes32Helper({ onPick }: { onPick(v: string): void }) {
 	);
 }
 
-function TupleField({ param, path, value, onChange, ctx, hideHead }: FieldProps) {
+function TupleField({ param, path, value, onChange, ctx, hideHead, doc }: FieldProps) {
 	const comps = (param.components ?? []) as Param[];
 	const obj = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
 	return (
 		<fieldset className="grid min-w-0 gap-4 rounded-lg border p-3">
-			{!hideHead && <legend className="px-1.5"><FieldHead param={param} path={path} /></legend>}
+			{!hideHead && <legend className="px-1.5"><FieldHead param={param} path={path} doc={doc} /></legend>}
 			{comps.map((c, i) => (
 				<ParamField
 					key={i}
@@ -365,13 +371,13 @@ function TupleField({ param, path, value, onChange, ctx, hideHead }: FieldProps)
 	);
 }
 
-function ArrayField({ param, path, value, onChange, ctx, inner, length }: FieldProps & { inner: string; length?: number }) {
+function ArrayField({ param, path, value, onChange, ctx, inner, length, doc }: FieldProps & { inner: string; length?: number }) {
 	const items = Array.isArray(value) ? value : [];
 	const innerP = innerParam(param, inner);
 	const fixed = length !== undefined;
 	return (
 		<div className="grid min-w-0 gap-2">
-			<FieldHead param={param} path={path}>
+			<FieldHead param={param} path={path} doc={doc}>
 				<span className="text-xs text-muted-foreground">{items.length} item{items.length === 1 ? "" : "s"}</span>
 				{!fixed && (
 					<Button type="button" size="xs" variant="outline" onClick={() => onChange([...items, defaultValue(innerP)])}>

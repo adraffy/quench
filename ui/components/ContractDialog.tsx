@@ -8,7 +8,7 @@ import type { ContractInfo, StorageLayout } from "../api.ts";
 import { api, apiBlob } from "../api.ts";
 import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
-import { CopyButton, copyText, ShowFile } from "./common.tsx";
+import { CopyButton, copyText, Natspec, ShowFile } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
@@ -360,10 +360,10 @@ function AbiRow({ kind, text, selector, badge, doc }: { kind: string; text: stri
 					</span>
 				)}
 			</div>
-			{notes.map((n, i) => <p key={i} className="text-xs text-muted-foreground">{n}</p>)}
+			{notes.map((n, i) => <p key={i} className="text-xs"><Natspec text={n!} /></p>)}
 			{params.length > 0 && (
-				<ul className="text-xs text-muted-foreground">
-					{params.map(([k, v]) => <li key={k}><span className="font-mono">{k}</span>: {v}</li>)}
+				<ul className="text-xs">
+					{params.map(([k, v]) => <li key={k}><span className="font-mono text-muted-foreground">{k}</span>: <Natspec text={v} /></li>)}
 				</ul>
 			)}
 		</div>

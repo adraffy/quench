@@ -100,6 +100,14 @@ export type ContractInfo = {
 	links?: string[];
 	/** bytes of code it would have on chain */
 	codeSize: number;
+	/** NatSpec: the contract's @title, @notice and @dev, and its constructor's (@param by name) */
+	natspec?: {
+		title?: string;
+		notice?: string;
+		details?: string;
+		/** the constructor's */
+		ctor?: { notice?: string; details?: string; params?: Record<string, string> };
+	};
 	ctor: { inputs: readonly AbiParameter[]; stateMutability: string } | null;
 	compiler: string;
 	optimizer: { enabled: boolean; runs: number };

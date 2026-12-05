@@ -6,6 +6,7 @@ import {Stats} from "./libraries/Stats.sol";
 
 /// @notice Records amounts less a fee. Uses an internal library (Percent, inlined) and an
 /// external one (Stats, linked: deploy Stats first).
+/// @dev The fee is kept by no one: it's simply not recorded.
 contract Ledger {
     using Percent for uint256;
 
@@ -14,6 +15,7 @@ contract Ledger {
 
     event Added(uint256 amount, uint256 fee);
 
+    /// @param feeBps_ The fee, in basis points (250 = 2.5%).
     constructor(uint256 feeBps_) {
         feeBps = feeBps_;
     }
