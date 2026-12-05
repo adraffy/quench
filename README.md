@@ -73,11 +73,12 @@ Public RPCs are rate-limited. Save your own once, for every project:
 
 ```sh
 quench rpc https://eth-mainnet.g.alchemy.com/v2/<key>   # asks it for its chain id, saves it for that chain
+quench rpc https://… --chain sepolia                    # the same, refusing a URL that serves another chain
 quench rpc                                              # list saved RPCs (keys hidden)
 quench rpc rm sepolia                                   # forget one (id or name)
 ```
 
-They're saved as `QUENCH_RPC_<chainId>` in quench's global `.env` (see [Verification](#verification)), so a shell variable or the project's `.env` can override them. A `foundry.toml` `[rpc_endpoints]` entry for the chain still wins, unless it uses a `${VAR}` that isn't set. quench won't save an anvil fork (it reports the forked chain's id).
+They're saved as `QUENCH_RPC_<chainId>` in quench's global `.env` (see [Settings](#settings)), so a shell variable or the project's `.env` can override them. A `foundry.toml` `[rpc_endpoints]` entry for the chain still wins, unless it uses a `${VAR}` that isn't set. quench won't save an anvil fork (it reports the forked chain's id).
 
 ### Foundry profiles
 
@@ -107,12 +108,16 @@ quench listens on `127.0.0.1` by default. To use it from another computer, eithe
   `ssh -N -L 4321:127.0.0.1:4321 <server>`, then open the printed URL on your machine.
 - **`--lan`** to listen on the network and print the LAN URL. Anyone who can reach the port *and* has the URL (it contains the token) can use it. Over plain `http://` on a LAN address the page isn't a "secure context", so some wallets may refuse to connect; the SSH tunnel avoids that.
 
+### The contract list
+
+The list on the left shows every deployable contract, by folder (the default) or by file, with a search box. Contracts have a blue file icon and libraries a brown book. In the folder view, a top folder with no `src` contracts (`lib/`, `test/`, `script/`) starts closed; in the file view, `src` / `lib` / `test` / `script` filters appear when more than one of them has contracts. The view, the open folders and the filters are remembered in your browser.
+
 ## Deployment plans
 
 A plan is a TypeScript file of named **units** that run in order. Each unit's function gets the values of the units before it, so one step's output feeds the next:
 
 ```ts
-// deploy/example.ts
+// deploy/example.ts (trimmed; the full one is in test/example)
 import { parseEther, plan } from "quench";
 
 export default plan()
@@ -132,11 +137,12 @@ quench deploy/example.ts                        # simulate, then review and exec
 quench deploy/example.ts --dry                  # simulate and print the plan, then exit
 quench deploy/example.ts --dry --set symbol=EXX # a value for a prompt
 quench deploy/example.ts --json                 # the plan as JSON (CI)
-quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender, an address or ENS name (default: QUENCH_FROM_<chainId>)
+quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender, an address or ENS name (see below for the default)
 quench types                                    # regenerate editor types
 ```
 
 - **Simulate.** quench first runs the plan on an anvil fork of the target chain, so nothing is sent. Errors (a version mismatch, a revert, a bad argument) stop with the unit and line, and quench exits without opening the browser. A sender without enough ether is still simulated; the plan says how much it has and about how much it needs.
+- **Sender.** In the terminal, a plan is simulated as `--from`, else `QUENCH_FROM_<chainId>` (see [From a Safe](#from-a-safe)), else the last deployer on record, else a funded placeholder. In the page, connecting a wallet simulates it again as that wallet (a Safe stays the sender).
 - **Review.** The page shows each unit, what it deploys or sends, what each transaction emitted in the simulation (its events, decoded), gas and cost, and a graph of which units feed which. Prompts are a form; changing one, or connecting a wallet, simulates again.
 - **Execute.** Each transaction goes to your wallet in order, and is checked against the plan you reviewed before you're asked to sign. Deployments are recorded as they confirm. A wallet that supports [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) can take the whole plan as one batch.
 - **Resume.** If a run stops part-way, the next run doesn't send what was already sent.
@@ -163,7 +169,7 @@ QUENCH_FROM_1=0xYourMainnetSafe
 QUENCH_FROM_8453=0xYourBaseSafe
 ```
 
-`QUENCH_FROM_<chainId>` is the default sender for plans on that chain, Safe or not; `--from` overrides it. Both take an ENS name too (`--from treasury.example.eth`), resolved like names in arguments. CREATE deployments can't go through a Safe.
+`QUENCH_FROM_<chainId>` is the default sender for plans on that chain, Safe or not; `--from` overrides it (and without either, the last deployer on record, else a funded placeholder). Both take an ENS name too (`--from treasury.example.eth`), resolved like names in arguments. CREATE deployments can't go through a Safe.
 
 [docs/script.md](docs/script.md) covers writing plans: every unit, contract handles, editor types, batches and resuming.
 
@@ -174,7 +180,7 @@ Try it with `bun run try test/example/deploy/example.ts --anvil` from a checkout
 Type an ENS name where an address goes, and quench shows the address it resolves to under the field. Names are resolved by quench when it prepares the transaction, and records keep the address, not the name. The other way round, the connected wallet shows its primary name in the header when it has one.
 
 - Names are looked up on Ethereum (on Sepolia when you deploy to Sepolia), using the RPC quench would use for that chain (`foundry.toml`, `quench rpc`, or the public one).
-- On Ethereum, Sepolia and anvil, a name means its ETH address, and a primary name is the one set for Ethereum. On another chain, quench asks for the name's address on that chain ([ENSIP-11](https://docs.ens.domains/ensip/11)) and falls back to its default EVM address ([ENSIP-19](https://docs.ens.domains/ensip/19)).
+- On Ethereum, Sepolia and a fresh anvil, a name means its ETH address, and a primary name is the one set for Ethereum. On another chain, quench asks for the name's address on that chain ([ENSIP-11](https://docs.ens.domains/ensip/11)) and falls back to its default EVM address ([ENSIP-19](https://docs.ens.domains/ensip/19)).
 - A name with no address is an error on its field.
 
 ## Deployments
@@ -182,24 +188,25 @@ Type an ENS name where an address goes, and quench shows the address it resolves
 Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (the quench version that wrote it, label, version, salt, method, linked libraries, code hash, compiler settings, verification status).
 
 - **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
-- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. Plain CREATE is available too (under *Creation Method* in the *Record* section), for EOA wallets.
+- **Constructor arguments** get a field per parameter, checked as you type. Numbers take `123`, `1e18`, `1.5 ether`, `2 gwei` or `0x…`; a `bytes32` has *Compute from…* (keccak256, namehash, text, or a number). A payable constructor also gets a **Value** field.
+- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. The **Salt** field takes another one. Plain CREATE is available too (under *Creation Method* in the *Record* section), for EOA wallets.
 - With CREATE2, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
 - If the contract is already at its CREATE2 address but there's no record (records not committed, or someone else deployed the same version), quench recognizes it: the address proves it's the same code and arguments. The picker offers **Record** instead of **Deploy**, and plans record it without sending anything.
 - Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
+
+Commit the `deployments/` folder to keep the records.
+
+Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
 
 ### Libraries
 
 A contract that calls a library's `external` or `public` functions is linked to a deployed copy of that library. (A library of `internal` functions is copied into the contracts that use it, so there's nothing to deploy, and quench doesn't list it.)
 
 - **Deploying a library** works like any contract, but it goes where `forge script` puts libraries: CREATE2 with salt 0. Its address depends only on its code, so it's the same on every chain, and a library someone else deployed that way is found too.
-- **A contract that links libraries** gets a *Libraries* section with one choice per library: the address it would have at salt 0 (with **Deploy** when it isn't on this chain yet, which then links it), each recorded deployment of it (flagged when it was built from other code than the current build), or any other address. The default is the salt-0 address once it has code, else the newest record built from the same code.
+- **A contract that links libraries** gets a *Libraries* section with one choice per library: the address it would have at salt 0 (with **Deploy** when it isn't on this chain yet, which then links it), each recorded deployment of it (flagged when it was built from other code than the current build), or any other address. The default is the salt-0 address once it has code, else the newest record built from the same code that's on this chain.
 - The record lists the libraries linked in (`"libraries": { "src/libraries/Stats.sol:Stats": "0x…" }`), and verification passes them to `forge verify-contract --libraries`.
 - A library that links other libraries is handled the same way: deploy the inner one first.
 - Plans can't link libraries yet; deploy those contracts from the picker.
-
-Commit the `deployments/` folder to keep the records.
-
-Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
 
 ### Exporting addresses
 
@@ -244,15 +251,16 @@ Tick *Verify after deploy* (for a plan: *Verification* in the summary), or use t
 - **Blockscout** needs no key. quench finds the chain's explorer in [Blockscout's chain list](https://chains.blockscout.com) (including self-hosted ones, like OP's); set `QUENCH_BLOCKSCOUT_<chainId>` (in quench's global `.env`, say) to use your own instance. Some hosted explorers sit behind a Cloudflare check that can block forge's request; quench says so when it happens.
 - None of them can verify contracts built with **Solar** yet; quench says so instead of offering to verify. Deploy a solc build with a [profile](#foundry-profiles).
 
-The easiest way to add a key is `quench etherscan <key>`, or the **Settings** dialog (gear icon). Both save it to quench's global `.env` (below), for all projects. `quench etherscan` shows the key in use (masked) and where it comes from; `quench etherscan rm` forgets it.
+The easiest way to add a key is `quench etherscan <key>`, or the **Settings** dialog (gear icon). Both save it to quench's global `.env` (see [Settings](#settings)), for all projects. `quench etherscan` shows the key in use (masked) and where it comes from; `quench etherscan rm` forgets it.
 
 quench looks for `ETHERSCAN_API_KEY` in, from highest priority:
 
 1. your shell environment
 2. the project's `.env` (next to `foundry.toml`, wherever you run quench from)
-3. quench's global `~/.config/quench/.env` (or `$XDG_CONFIG_HOME/quench/.env`), for a default across projects
+3. quench's global `.env` (see [Settings](#settings)), for a default across projects
+4. an `[etherscan]` entry in `foundry.toml`
 
-…or an `[etherscan]` entry in `foundry.toml`. The startup banner says which one it's using.
+The startup banner says which one it's using.
 
 Any variable in those `.env` files is available to quench and forge, so the global file also works for RPC keys referenced as `${VAR}` in `foundry.toml`.
 
@@ -260,7 +268,7 @@ Any variable in those `.env` files is available to quench and forge, so the glob
 
 Previews and plans also show the cost in USD, for ETH and the other common gas tokens (POL, CELO, BNB, AVAX, xDAI, MNT). Prices come from Coinbase's public spot price (CoinGecko as a fallback): free, no account or key, cached for a minute. Testnets and anvil use the mainnet token's price. Turn it off in **Settings**; then quench makes no price requests.
 
-Costs are gas × the current fee, plus the L1 data fee on rollups: what the rollup charges for posting the transaction to Ethereum. quench recognizes OP-stack chains (Base, OP, Celo, …) and Arbitrum chains by the fee contract each keeps at a fixed address, so this works on any of them, not only the named ones. (On an anvil fork of Arbitrum it can't be estimated, since anvil doesn't run Arbitrum's built-in contracts.) On Linea, the data cost is part of the priority fee, which grows with the transaction's compressed size; quench shows it the same way, as Linea's own estimate (`linea_estimateGas`) where the transaction can run on the chain as it is, and otherwise estimated from the transaction's size.
+Costs are gas × the current fee, plus the L1 data fee on rollups: what the rollup charges for posting the transaction to Ethereum. quench recognizes OP-stack chains (Base, OP, Celo, …) and Arbitrum chains by the fee contract each keeps at a fixed address, so this works on any of them, not only the named ones. (On an anvil fork of Arbitrum it can't be estimated, since anvil doesn't run Arbitrum's built-in contracts; nor on a fork of Linea, whose blocks are then anvil's, without Linea's costs.) On Linea, the data cost is part of the priority fee, which grows with the transaction's compressed size; quench shows it the same way, as Linea's own estimate (`linea_estimateGas`) where the transaction can run on the chain as it is, and otherwise estimated from the transaction's size.
 
 ## Source, ABI and storage
 
@@ -291,7 +299,9 @@ The preview's **Download** menu saves:
 
 ## Settings
 
-The **Settings** dialog (gear icon) sets the Etherscan key and turns USD prices on or off. Settings are saved for all projects in `~/.config/quench/` (or `$XDG_CONFIG_HOME/quench/`): secrets in `.env` (owner-only permissions), preferences in `settings.json`.
+The **Settings** dialog (gear icon) sets the Etherscan key and turns USD prices on or off. The sun/moon button switches between light and dark (it follows your system until you pick).
+
+Settings are saved for all projects in quench's global folder: `$QUENCH_CONFIG_DIR` when set, else `$XDG_CONFIG_HOME/quench/`, else `~/.config/quench/`. Secrets go in its `.env` (owner-only permissions: the Etherscan key, RPCs saved with `quench rpc`, anything else you add), preferences in `settings.json`. Variables in that `.env` are available to quench and forge in every project, below the shell and the project's own `.env`.
 
 The header shows the project's folder name. The **(i)** button shows the quench and Foundry versions in use, the compiler, and where the project, RPC, records and settings are.
 
@@ -309,6 +319,6 @@ bun run check                    # typecheck
 
 CI runs `bun run check` and `bun test` on every push to `main` and on pull requests; the tests use local anvil only, no public RPCs.
 
-`bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]), a payable splitter (array of structs), a counter and its factory in one file, another `Counter` in `src/legacy/` (same name, so it's picked by its full name), and a treasury that sets `owner = msg.sender` (quench warns that CREATE2 would make the factory its owner). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
+`bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]), a payable splitter (array of structs), a counter and its factory in one file, another `Counter` in `src/legacy/` (same name, so it's picked by its full name), a treasury that sets `owner = msg.sender` (quench warns that CREATE2 would make the factory its owner), a ledger that uses an internal library (`Percent`) and links an external one (`Stats`), and a test helper in `test/` (`Rejector`). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
 
 Design notes in [docs/](docs): [plan.md](docs/plan.md) (overall), [picker.md](docs/picker.md) (picker mode), [script.md](docs/script.md) (deployment plans). Notes for coding agents (layout, conventions, how to test) are in [AGENTS.md](AGENTS.md).

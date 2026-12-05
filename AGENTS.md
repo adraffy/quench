@@ -69,16 +69,21 @@ src/
     typegen.ts        .quench/quench.d.ts for editors
     scaffold.ts       quench new
 ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundled by Bun at startup
-  App.tsx             boot, polling (pending, verify), tabs
+  index.html, main.tsx   the page and its entry; context.ts the app context (session, contracts, deployments, …)
+  styles.css          Tailwind + the theme tokens (light and dark), e.g. --gas, --contract, --library
+  App.tsx             boot, polling (pending, verify), tabs, the contract list (by folder or by file)
   hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
   components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments (+ Export),
-                      AbiForm, Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners), OutBanner, AboutDialog, SettingsDialog, …
+                      AbiForm, Libraries (a contract's library slots), Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners),
+                      LabelHistory, OutBanner, AboutDialog, SettingsDialog, QuenchIcon, common.tsx + Section.tsx (shared pieces)
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   lib/format.ts       amounts (fmtUnits, fmtNative, fmtFee, fmtUsd, fmtGwei); lib/ens.ts primary names; lib/storage.ts per-browser preferences
+  lib/theme.ts        light/dark (follows the system until picked); lib/utils.ts cn()
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/
   example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Ledger linking the Stats library and inlining Percent; test/mocks/Rejector, a helper in a second top folder)
+  fixtures/project/   a minimal Foundry project (tempProject's default)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
 ```
 
@@ -111,9 +116,9 @@ test/
 
 ## UI conventions
 
-- Build from the shadcn components in `ui/components/ui/` and the helpers in `components/common.tsx` and `Section.tsx`: `Section` (titled card), `Row` (right-aligned label column), `Hex` (address/hash with copy + explorer), `Ver` (versions, always in the version color), `CopyButton`, `Hint`.
+- Build from the shadcn components in `ui/components/ui/` and the helpers in `components/common.tsx` and `Section.tsx`: `Section` (titled card), `Row` (right-aligned label column), `Hex` (address/hash with copy + explorer), `Ver` (versions, always in the version color), `CopyButton`, `Hint`, `ContractIcon` (a contract's or library's icon, in its color), `ShowFile` (reveal a file, for a browser on quench's machine).
 - Colors come from theme tokens (`text-success`, `text-warning`, `text-destructive`, `text-primary`, `text-version`); amounts always use theirs: `text-gas` (gas), `text-mint` (ether / native), `text-usd` (USD), `text-value` (argument and prompt values); plan unit names are `text-unit`; contract and library icons are `text-contract` and `text-library`. Light and dark both need to work.
-- Amounts: `fmtUnits` / `fmtNative` / `fmtUsd` / `fmtGwei` in `ui/lib/format.ts`.
+- Amounts: `fmtUnits` / `fmtNative` / `fmtFee` / `fmtUsd` / `fmtGwei` in `ui/lib/format.ts`.
 - Check UI changes in a browser at a desktop width (~1400px) and a narrow one before calling them done.
 
 ## Tests

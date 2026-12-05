@@ -138,8 +138,10 @@ export function generateTypes(contracts: Contract[], labels: Record<string, stri
 	L.push("");
 	L.push("type Address = `0x${string}`;");
 	L.push("type Hex = `0x${string}`;");
-	L.push("/** an address, or a contract value (its address is used) */");
-	L.push("type AddressLike = Address | { readonly address: Address };");
+	L.push("/** an ENS name (\"nick.eth\"): resolved when the plan runs, as in the picker */");
+	L.push("type EnsName = `${string}.${string}`;");
+	L.push("/** an address, an ENS name, or a contract value (its address is used) */");
+	L.push("type AddressLike = Address | EnsName | { readonly address: Address };");
 	L.push("/** a bigint, a number, or a numeric string: \"123\", \"1e18\", \"1.5 ether\", \"2 gwei\" */");
 	L.push("type IntLike = bigint | number | `${number}` | `${number} ${\"wei\" | \"gwei\" | \"ether\" | \"eth\"}`;");
 	L.push("type MaybePromise<T> = T | Promise<T>;");
@@ -181,7 +183,7 @@ export function generateTypes(contracts: Contract[], labels: Record<string, stri
 	L.push("/** Constructor arguments of the deployable contracts. */");
 	L.push("export interface Deployable {");
 	for (const [k, c] of entries) {
-		if (!c.deployable || c.blocked || c.links?.length) continue;
+		if (!c.deployable || c.links?.length) continue;
 		L.push(`\t${str(k)}: [${params(c.ctor?.inputs ?? [])}];`);
 	}
 	L.push("}");

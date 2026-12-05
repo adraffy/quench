@@ -222,7 +222,6 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	}
 	const found = matches[0]!;
 	if (!found.deployable) errors.push({ message: `${found.id} is abstract or an interface` });
-	if (found.blocked) errors.push({ message: `${found.id} ${found.blocked}` });
 	const libraries = await chooseLibraries(ctx, found, input.libraries ?? {}, errors, warnings);
 	// linked, the code is what goes on chain (and in the record)
 	const contract = errors.length ? found : linkContract(found, libraries);

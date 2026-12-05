@@ -14,7 +14,7 @@ A browser-signed deployment tool for Foundry projects. Run one command in a forg
 
 ## Non-goals (for now)
 
-Proxies/upgrades, library linking in plans (the picker links), multi-chain in one run, general contract interaction UI, watch mode.
+Proxies/upgrades, multi-chain in one run, general contract interaction UI, watch mode. (Library linking is in the picker; plans don't link yet, see [What's next](#whats-next).)
 
 ## CLI
 
@@ -35,6 +35,7 @@ quench check [--chain x | --rpc url] [--strict] [--json]               # records
 quench upgrade | quench version
 ```
 
+- Other flags: `--root <dir>` (project folder), `--profile <name>` (Foundry profile; `[profile.quench]` is used when it exists), `--port <n>`, `--host`/`--lan`, `--open`/`--no-open`, `--no-build`, `-v`/`--verbose` (see the README).
 - `--chain <name|id>` (default mainnet) and/or `--rpc <url>`. Names are a short list (`NAMED_CHAINS` in `src/chain.ts`: mainnet, base, arbitrum, optimism, linea, polygon, celo and their testnets); any other chain viem knows works by id. With only `--rpc`, the chain comes from `eth_chainId`; with both, they must agree.
 - **RPC resolution:** `--rpc` → `foundry.toml` `[rpc_endpoints]` entry for that chain → the one saved with `quench rpc` (`QUENCH_RPC_<id>`) → the chain's public RPC (viem's chain list). A `foundry.toml` entry that needs an unset `${VAR}` falls through to the saved one.
 - `--anvil` starts a throwaway anvil: fresh, or a fork of `--chain`/`--rpc` when given. An `--rpc` that points at an anvil is detected via `anvil_nodeInfo` and treated the same way. On anvil: the page gets a built-in wallet backed by anvil's unlocked test accounts (no browser wallet needed), records go to a temp folder that's deleted on exit (on a fork, the real chain's records are shown read-only), and verification is off.
@@ -120,6 +121,9 @@ deployments/
   "artifact": "src/PublicResolver.sol:PublicResolver",
   "chainId": 1, "block": 21000000, "txIndex": 42, "timestamp": "2026-11-28T11:02:51Z",
   "deployer": "0x…", "method": "create2", "salt": "0x…",
+  "value": "1000000000000000000",   // optional: wei sent to a payable constructor (absent when none)
+  "adopted": true,       // optional: recorded from code already at its CREATE2 address
+  "libraries": { "src/libraries/Stats.sol:Stats": "0x…" },   // optional: the libraries linked in
   "codeHash": "0x…",     // keccak(creation bytecode with the CBOR metadata hash removed)
   "argsEncoded": "0x…",
   "compiler": { "version": "0.8.39+commit.…", "optimizer": { … }, … },
@@ -141,11 +145,11 @@ The `codeHash` ignores the metadata hash, so editing comments or moving/renaming
 
 ## Picker mode (no plan)
 
-1. **Contract picker.** Deployable contracts from `out/` (non-abstract, non-empty bytecode), default `src/`, toggle to include `lib/`, `test/`, `script/`. Each shows its deployment count on this chain.
+1. **Contract picker.** Deployable contracts from `out/` (non-abstract, non-empty bytecode), by folder (`lib/`, `test/`, `script/` closed at first) or by file (with `src` / `lib` / `test` / `script` filters). Each shows its deployment count on this chain; libraries have their own icon.
 2. **Constructor form generated from the ABI**, one typed field per param:
    - `address` — suggested deployments whose ABI implements the param's interface (`contract IFoo`), all deployments, your wallet, or any address.
    - `uintN` / `intN` — range-checked, with `1.5 ether` / `2 gwei` / `1e18` input.
-   - `bool` toggle, `string` text, `bytes`/`bytesN` hex with length check (+ keccak/namehash helpers).
+   - `bool` checkbox, `string` text, `bytes`/`bytesN` hex with length check (+ *Compute from…*: keccak, namehash, text, a number).
    - `T[]` / `T[N]` add/remove rows; `tuple` nested fieldset; `payable` → value field.
 3. **Label + version.** Label defaults to the contract name (editable); version defaults to the next unused one. The label's recorded versions are listed, with a history dialog.
 4. **Preview** — predicted address, gas, cost, downloads. **Deploy** → status → recorded as `<label>/v<N>.json`. **Verify** checkboxes.
@@ -211,6 +215,9 @@ Fixes and gaps:
 - **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
+- **Library linking in plans**: deploy each library at salt 0 as a unit, like the picker, and link it into the contracts that call it (plans refuse a linked contract today).
+- **Deploy all missing libraries** from the picker's *Libraries* section at once (one batch where the wallet can), instead of one button per library.
+- **Live values in the Storage tab** for a deployed record: each slot's value read from the chain.
 - **Propose to the Safe directly** (Safe Transaction Service) instead of downloading a Transaction Builder file; needs an owner's signature in the browser.
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
 - **A hardhat-deploy format for `quench export`**: the latest version per label in hardhat-deploy's layout (`deployments/<network>/<Name>.json`), for tools that read it.
@@ -219,4 +226,4 @@ Infrastructure:
 - **Browser end-to-end tests** (Playwright with the built-in anvil wallet), so layout and flow regressions are caught without checking by hand.
 - **`--compile` single binary**: needs the UI bundle and CSS built ahead of time.
 
-Revisit (non-goals today): a `deployProxy` unit for ERC-1967 proxies with `initialize`; library linking in plans (deploy each library at salt 0 as a unit, like the picker); running one plan on several chains.
+Revisit (non-goals today): a `deployProxy` unit for ERC-1967 proxies with `initialize`; running one plan on several chains.

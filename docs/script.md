@@ -1,6 +1,6 @@
 # Deployment plans
 
-`quench deploy/foo.ts` simulates a TypeScript deployment plan, shows it in the browser, and executes it with browser-signed transactions. The first half of this note is how to write a plan; the rest is how it works. Plans reuse picker mode's pieces (artifacts, store, prepare/finalize, verification, wallet, profiles, anvil); the code is in `src/script/`, `ui/components/PlanView.tsx` and `PlanGraph.tsx`.
+`quench deploy/foo.ts` simulates a TypeScript deployment plan, shows it in the browser, and executes it with browser-signed transactions. The first half of this note is how to write a plan; the rest is how it works. Plans reuse picker mode's pieces (artifacts, store, prepare/finalize, verification, wallet, profiles, anvil); the code is in `src/script/`, `ui/components/PlanView.tsx` and `ui/components/PlanGraph.tsx`.
 
 ## User journey
 
@@ -22,21 +22,23 @@ quench deploy/ens.ts              # simulate, open the browser: review the plan,
 | Unit | |
 |---|---|
 | `.prompt(key, type, { label, default, description })` | A value from the form in the browser, or `--set key=…`. `type` is an ABI type (`uint256`, `address`, `string`, …). |
-| `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if that version is already recorded with the same code and arguments. If it differs, the plan stops and says what changed. `opts.salt` and `opts.method` (`"create2"` or `"create"`) override the defaults. `args` returning `null` skips the unit. A contract that links libraries can't be deployed by a plan yet (the plan stops and says so); deploy it from the picker and `use` it. |
-| `.use(key, label, { version })` | A recorded deployment (default: the latest version), as-is. |
+| `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if that version is already recorded with the same code and arguments. If it differs, the plan stops and says what changed. `opts.salt` and `opts.method` (`"create2"` or `"create"`) override the defaults; `opts.value` sends ether to a payable constructor, `opts.gas` sets the gas limit. `args` returning `null` skips the unit. A contract that links libraries can't be deployed by a plan yet (the plan stops and says so); deploy it from the picker and `use` it. |
+| `.use(key, label, { version })` | A recorded deployment (default: the latest version), as-is. For a label that isn't recorded yet, `{ contract: "Token" }` gives the editor its type. |
 | `.at(key, contract, address)` | Any contract, by its ABI and address. |
 | `.call(key, fn)` | Transactions: each state-changing method call in `fn` is one. |
 | `.compute(key, fn)` | A value: reads, fetches, math. No transactions. |
 
-Each unit's function gets the earlier units' values by key, plus `wallet` (the sender's address), `chain` (`{ id, name }`), `env` (environment variables) and `log` (shown under the unit).
+Each unit's function gets the earlier units' values by key, plus `wallet` (the sender's address), `chain` (`{ id, name }`), `env` (environment variables) and `log` (shown under the unit). Using `wallet` or `chain` makes them dependencies; reading `env` or calling `log` doesn't.
+
+A unit's key is a name (letters, digits, `_` and `$`), unique in the plan, and not one of `wallet`, `chain`, `env` or `log`.
 
 - `args`, `opts` and `address` can be values or functions of the earlier units.
 - **Addresses** can be ENS names (`"nick.eth"`, or `--set owner=vitalik.eth`), resolved as in the picker (see the README).
-- **Contract values are handles:** pass one anywhere an address goes, read with `await vault.totalDeposits()`, send with `await token.approve(…)` (in a `call`), `.with({ value })` for payable calls, `handle["f(uint256)"](…)` for overloads.
-- `quench` also exports `parseEther`, `parseUnits`, `namehash`, `keccak256`, `zeroAddress` and a few more viem helpers.
+- **Contract values are handles:** pass one anywhere an address goes, read with `await vault.totalDeposits()`, send with `await token.approve(…)` (in a `call`), `.with({ value, gas })` for payable calls or a gas limit, `handle["f(uint256)"](…)` for overloads.
+- `quench` also exports these viem helpers: `parseEther`, `parseUnits`, `formatEther`, `formatUnits`, `getAddress`, `keccak256`, `toHex`, `stringToHex`, `encodeAbiParameters`, `namehash`, `labelhash`, `zeroAddress` and `zeroHash`.
 - The plan runs once to simulate and again to execute, so side effects in its functions (requests, files) happen each time.
 
-**Editor types.** quench writes `.quench/quench.d.ts` from your build output on every run (or `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` adds this when there's no tsconfig), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
+**Editor types.** quench writes `.quench/quench.d.ts` from your build output on every run (or `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` adds this when there's no tsconfig, and adds `.quench/` to an existing `.gitignore`), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
 
 **Versions from the page.** When a deploy's version is recorded with other code or arguments (say, after changing a prompt), the plan stops at that unit and offers **Deploy as vN** (the next free version). A reused deploy offers **Deploy vN instead**. Either sets that unit's version for the session, as if the plan file said `{ version: N }`, shown as "version set here" with a link back to the plan's. The page sends these with `POST /api/plan/simulate {versions: {key: N}}`; the live run uses the same ones. To keep it, put the version in the plan file.
 
@@ -71,7 +73,7 @@ Why a chain of units instead of a free-form `async` script:
 The plan lives in the user's project, which doesn't depend on quench (it's installed globally).
 
 - **At runtime** quench registers `"quench"` as a Bun virtual module (`plugin({ setup(b) { b.module("quench", …) } })`) before importing the plan, so the import resolves to quench's own script runtime. Nothing to install. (Checked: a plain `onResolve` hook doesn't catch bare imports from files outside the package; the virtual module does.)
-- **In the editor** types come from `.quench/quench.d.ts`, generated from the artifacts. `quench new` (or `quench types`) adds a small `tsconfig.json` mapping `"quench"` to it, only if the project has none (otherwise it prints the two lines to add). The generated types are self-contained (no viem), so they work without `node_modules`.
+- **In the editor** types come from `.quench/quench.d.ts`, generated from the artifacts. `quench new` adds a small `tsconfig.json` mapping `"quench"` to it, only if the project has none; otherwise it, like `quench types`, prints the lines to add. The generated types are self-contained (no viem), so they work without `node_modules`.
 
 ### Typegen
 
@@ -80,7 +82,8 @@ From each artifact's ABI:
 - `deploy<"Token">(name, args: [name: string, symbol: string, decimals: Uint, supply: Uint, holder: Address], opts?)` → `Handle<"Token">`
 - handle methods per function; `view`/`pure` return decoded outputs (`bigint` for ints, objects for named tuples); others return a `Receipt`. Overloads by signature: `handle["setAddr(bytes32,uint256,bytes)"]`.
 - `use<"USDC">()` typed from recorded labels (all chains in `deployments/`), mapping each label to its artifact.
-- Solidity → TS: `uintN`/`intN` → `bigint | number | string` in (`bigint` out), `address` → `` `0x${string}` ``, `bytes*` → hex string, `bool`, `string`, arrays, tuples → named objects.
+- `use(key, label, { version, contract })` types a label that isn't recorded yet.
+- Solidity → TS: `uintN`/`intN` → `IntLike` in (a `bigint`, a number, or a numeric string such as `"1e18"` or `"1.5 ether"`; `bigint` out), `address` → `AddressLike` in (an address, an ENS name, or a handle; `` `0x${string}` `` out), `bytes*` → hex string, `bool`, `string`, arrays, tuples → named objects.
 
 ## Engine
 
@@ -89,12 +92,12 @@ One `Runner`, run against a **backend**:
 | | Simulation | Live |
 |---|---|---|
 | chain | anvil fork of the target (fork of the throwaway anvil with `--anvil`) | the real chain |
-| sender | `--from` (an address or ENS name), else the connected wallet, else `QUENCH_FROM_<chainId>` (the same), else the last deployer on record, else a funded placeholder (a Safe stays the sender when a wallet connects) | the connected wallet (a Safe: its execution, found on chain) |
+| sender | in the terminal: `--from` (an address or ENS name), else `QUENCH_FROM_<chainId>` (the same), else the last deployer on record, else a funded placeholder. In the page, a connected wallet simulates again as itself (a Safe stays the sender) | the connected wallet (a Safe: its execution, found on chain) |
 | transactions | sent on the fork as the sender (`anvil_impersonateAccount`), mined instantly | the browser signs each; quench waits for the receipt |
 | records | a temp store layered over the real one (later `use()`s see them) | written to `deployments/` as each confirms |
 | reads | the fork | the real chain |
 
-- **Units and steps.** Each unit records its status (deployed / reused / done / skipped / failed / not run), the keys it read, its value, logs, and its transactions (steps: target, calldata, value, gas, decoded args with their ABI names and types). A deploy unit also records `nextVersion`, `conflict` when its version is recorded with other code or args, and `warnings` (the CREATE2 ownership check, as in the picker; the summary points to them before Execute, and `--dry` prints them).
+- **Units and steps.** Each unit records its status (deployed / reused / adopted / done / skipped / failed / not run), the keys it read, its value, logs, and its transactions (steps: target, calldata, value, gas, decoded args with their ABI names and types). A deploy unit also records `nextVersion`, `conflict` when its version is recorded with other code or args, and `warnings` (the CREATE2 ownership check, as in the picker; the summary points to them before Execute, and `--dry` prints them).
 - **Version resolution** for `deploy` exactly as in [plan.md](plan.md): no record → deploy; same code + args → reuse; different → error with the diff; must increase. No record but this exact deployment already at its CREATE2 address → **adopted** (recorded, no transaction; the simulation doesn't look for the creating transaction, the live run does).
 - **Dependencies.** Exact: the keys a unit's function reads from its environment (tracked by a proxy).
 - **Divergence check.** The live run compares each transaction with the reviewed simulation (same unit, same position, same `{to, data, value}`). A mismatch stops the run before it's signed. The live run also checks the plan file still has the same units.
@@ -102,13 +105,16 @@ One `Runner`, run against a **backend**:
 - **Rebuilds.** A plan remembers which build it was simulated with. After a rebuild from the page (`out/` changed under quench), `/api/run` refuses the old simulation and the page simulates again.
 - **Events.** Each step keeps the events its transaction emitted (`src/script/events.ts`), from the simulation's receipt (and a live run's). A log is decoded with the ABI of the contract that emitted it when quench knows it (deployed or named by the plan, or on record; a constructor's events come from the address being deployed), else with any event in the build that has the same selector and decodes (so a `Transfer` from a token the plan never named is still read). What can't be decoded keeps its first topic. At most 50 per step, with a count of the rest. `--dry` prints them under the step (`⚡ Token.Transfer(from=sender, to=Vault v1, amount=100)`, the sender and the plan's deployments by name); the page shows them under the step's arguments, set off by a rule.
 - **Cost.** `gasUsed` from the simulation × current fees, plus each transaction's L1 data fee on rollups (`l1Fee` per step and in total, estimated against the real chain, since the fork's `gasUsed` leaves it out on Arbitrum too; on Linea, `linea_estimateGas` for a step that can run on the chain as it is, else 1.2 × the variable cost × the deflated transaction, which runs ~15% low); total at the top. USD as in picker mode.
-- The plan runs at least twice (simulation, then live). Side effects in its functions (`fetch`, files) happen each time; documented.
 
 ## Server + UI
 
 - `GET /api/plan` → the latest simulation (units, errors, logs, totals, sender) and prompt values; `POST /api/plan/simulate {from, values}` re-simulates (as the connected wallet, with the form's values). Each simulation has an `id`.
 - `POST /api/run {planId, verify}` starts the live run of that simulation (409 if the plan changed since); `GET /api/run` (polled ~1s) returns the live plan, where it is (`current`: running / signing / confirming), and the **transaction waiting for a signature** (`request: {id, tx}`); the page sends it through the wallet and `POST /api/run/signed {id, hash}` (or `{id, error}` when the wallet rejects it). `POST /api/run/stop` stops before the next signature. A `rev` counter lets the page ignore replies that arrive out of order, and each request is signed at most once.
-- **Plan view** replaces the contract picker (a *Plan* tab): *Inputs* (prompts, via the same ABI form as constructors), *Plan* (a graph of the units from their `deps`, layered top to bottom, `ui/lib/graph.ts`, which can be hidden; hovering a node or a row highlights it and its edges, clicking a node scrolls to its row; then one row per unit: kind (a call's transaction count beside it), label/version or value, status when it adds something (always during a run), "depends on …" at the top right, address with the creation method, gas and cost, arguments as a name/type/value table, the events each transaction emitted (name, the emitting contract, arguments in the same table; five, then "N more") (each copyable; lists one item per line; an address that's a known deployment gets a chip with its name, which goes to its unit in the plan, or else to the explorer), transactions, dependencies, logs; the failing unit shows its error and line). Then a sticky *Summary*: sender, transactions, gas, L1 data on rollups, cost, a *Verification* list, and Execute (red on mainnet; **Resume** when a journal exists; a "No browser wallet found" alert at the top when there's none). The *Sender* is the account the plan was simulated as: the connected wallet (connecting or switching accounts simulates again), else `--from`, `QUENCH_FROM_<chainId>`, the last deployer on record, or a placeholder; a Safe stays the sender.
+- **Plan view** replaces the contract picker (a *Plan* tab):
+  - *Inputs*: the prompts, in the same ABI form as constructors.
+  - *Plan graph*: the units drawn from their `deps`, layered top to bottom (`ui/lib/graph.ts`); it can be hidden. Hovering a node or a row highlights it and its edges; clicking a node scrolls to its row.
+  - *Unit rows*, one per unit: kind (a call's transaction count beside it), label/version or value, status when it adds something (always during a run), "depends on …" at the top right, address with the creation method, gas and cost, arguments as a name/type/value table, the events each transaction emitted (name, the emitting contract, arguments in the same table; five, then "N more"), transactions and logs. Values are copyable, lists show one item per line, and an address that's a known deployment gets a chip with its name (to its unit in the plan, else to the explorer). The failing unit shows its error and line.
+  - *Summary* (sticky): sender, transactions, gas, L1 data on rollups, cost, a *Verification* list, and Execute (red on mainnet; **Resume** when a journal exists; a "No browser wallet found" alert at the top when there's none). The sender is the account the plan was simulated as: the connected wallet (connecting or switching accounts simulates again), else `--from`, `QUENCH_FROM_<chainId>`, the last deployer on record, or a placeholder; a Safe stays the sender. When there's nothing left to send but deployments to record (a unit was adopted, or its transactions were sent by an earlier run or executed by a Safe), it offers **Record** instead.
 - During a run the summary becomes *Run*: the transaction to sign (signed automatically by the page that pressed Execute; a button otherwise), the hash while confirming, **Stop after this step**; each unit shows queued / sign in wallet / confirming / deployed / done / failed. Afterwards: done or the error, and *Back to the plan* (re-simulates).
 - `--anvil` works the same (the built-in wallet signs each transaction).
 
@@ -117,8 +123,8 @@ One `Runner`, run against a **backend**:
 When the wallet answers `wallet_getCapabilities` and the plan has two or more unsent transactions (none a CREATE), the summary offers **Send as one batch** (on by default):
 
 1. `POST /api/run {planId, batch: true, atomic}`: the server takes the reviewed plan's unsent transactions (`batchCalls`) and puts them in `run.batch` (`awaiting`).
-2. The page sends them with `wallet_sendCalls` (version `2.0.0`, `atomicRequired: false`; `1.0` for wallets on the first draft) and posts the wallet's id (`pending`), or the error (the run fails; nothing was sent).
-3. The page polls `wallet_getCallsStatus` and posts the final status. 200 or 600 (partly reverted): each successful call's transaction is written to the journal (`journalBatch`); one receipt for all calls when the wallet sent them as one transaction (`atomic`). 4xx/5xx: the run fails; nothing changed.
+2. The page sends them with `wallet_sendCalls` (version `2.0.0`, `atomicRequired: false`; `1.0` for wallets on the first draft) and posts the wallet's id to `POST /api/run/batch` (`pending`), or the error (the run fails; nothing was sent).
+3. The page polls `wallet_getCallsStatus` and posts the final status to `POST /api/run/batch`. 200 or 600 (partly reverted): each successful call's transaction is written to the journal (`journalBatch`); one receipt for all calls when the wallet sent them as one transaction (`atomic`). 4xx/5xx: the run fails; nothing changed.
 4. The live run starts as usual. Its transactions match the journal, so they're replayed: deployments are recorded from them, nothing is signed again. Steps from this run's batch are marked `batched` (not "sent earlier"); their gas is the batch's. Anything the batch didn't complete is asked for one by one.
 
 **Size.** A wallet that sends the batch atomically (`wallet_getCapabilities` says `atomic: supported|ready`, or doesn't say) runs every call in one transaction. The simulation records `txGasLimit`: the target chain's block gas limit, or EIP-7825's 2²⁴ if lower (applied on every chain). When the unsent calls' gas plus 10% (`batchGas`, `src/script/batch.ts`) is over it, the page doesn't offer the batch and says why, and `batchCalls` refuses it. A non-atomic wallet sends separate transactions, so the check doesn't apply.
@@ -131,7 +137,7 @@ A plan simulated as a Safe (`--from <safe>`) is exported instead of signed (`src
 
 - **Detection.** The sender has code and answers `VERSION()`, `getThreshold()`, `getOwners()` and `nonce()` on the real chain: `plan.safe`. The page then keeps the Safe as the sender (connecting a wallet doesn't re-simulate as the wallet) and offers **Export for Safe** instead of Execute.
 - **Simulation.** The fork impersonates the Safe. A Safe pays no gas (the owner who executes the batch does), so each simulated transaction is sent at a gas price of 0 (`anvil_setNextBlockBaseFeePerGas 0`); `value` still comes from the Safe's balance.
-- **Export.** `POST /api/plan/safe {planId}` returns the unsent transactions (`safeTransactions`) as a Transaction Builder file (`version: "1.0"`, `chainId`, `meta.createdFromSafeAddress`, and each call as `{to, value, data}` with no `contractMethod`). The steps are journaled as `proposed`, with the block, the Safe's nonce and the transactions (`journal.safe`). A later export replaces the proposal.
+- **Export.** `POST /api/plan/safe {planId}` returns the unsent transactions (`safeTransactions`) as a Transaction Builder file, `<plan>.safe.<chainId>.json` (`version: "1.0"`, `chainId`, `meta.createdFromSafeAddress`, and each call as `{to, value, data}` with no `contractMethod`). The steps are journaled as `proposed`, with the block, the Safe's nonce and the transactions (`journal.safe`). A later export replaces the proposal.
 - **Finding the execution.** Each simulation of a plan with a proposal that hasn't been seen executed reads the Safe's `ExecutionSuccess` logs from the export's block (in chunks of up to 10,000 blocks, smaller when the RPC refuses a range). The first transaction whose input contains the batch (the calls packed as MultiSend packs them, or the single call's data and target) is the execution. That holds whichever MultiSend version, nonce or gas settings the Safe app used, and through relayers or modules that wrap the call. The proposed steps then become confirmed with that hash (`batch: "safe"`), so they're replayed: shown as *executed by the Safe*, not sent again.
 - **Recording.** With nothing left to send, the page offers **Record**: a live run with no signatures, which records the deployments from the Safe's transaction (`finalize`; the deployer is the Safe). `/api/run` refuses a Safe plan that still has unsent transactions, and a Safe run never asks the browser to sign.
 - Deployments that are on chain with no journal entry (exported from another machine, say) are adopted as usual; their calls are then shown as unsent, so check before exporting again.
