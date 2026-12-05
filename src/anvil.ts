@@ -5,9 +5,9 @@ export type AnvilProcess = {
 	stop(): void;
 };
 
-/** Start anvil on a free port, optionally forking `forkUrl`. Killed when quench exits. */
-export async function spawnAnvil({ forkUrl }: { forkUrl?: string } = {}): Promise<AnvilProcess> {
-	const cmd = ["anvil", "--port", "0", "--host", "127.0.0.1"];
+/** Start anvil on a free port (the OS picks it), optionally forking `forkUrl`. Killed when quench exits. */
+export async function spawnAnvil({ forkUrl, args = [] }: { forkUrl?: string; args?: string[] } = {}): Promise<AnvilProcess> {
+	const cmd = ["anvil", "--port", "0", "--host", "127.0.0.1", ...args];
 	if (forkUrl) cmd.push("--fork-url", forkUrl);
 	let proc;
 	try {
