@@ -1026,10 +1026,16 @@ class Runner {
 			contract: impl.id,
 			from: this.sender,
 			value: value ? value.toString() : undefined,
-			upgrade: { label: r.label, version: r.version, implementation: to, call: info.call, data },
+			upgrade: { label: r.label, version: r.version, implementation: to, call: info.call, data, unsafeSkipStorageCheck: opts.unsafeSkipStorageCheck },
 		});
 		if (!prepared) {
-			const why = result.errors.map((e) => (e.path && !e.path.startsWith("upgrade.") ? `${e.path}: ${e.message}` : e.message)).join("; ");
+			const why = result.errors
+				.map((e) =>
+					e.path === "layout" ? `${e.message} (to upgrade anyway: { unsafeSkipStorageCheck: true })`
+					: e.path && !e.path.startsWith("upgrade.") ? `${e.path}: ${e.message}`
+					: e.message,
+				)
+				.join("; ");
 			throw new ScriptError(`${r.label} v${r.version}: ${why}`);
 		}
 		if (result.warnings.length) up.warnings = [...(up.warnings ?? []), ...result.warnings];

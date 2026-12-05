@@ -34,23 +34,47 @@ export type StorageLayout = {
 	edited?: boolean;
 };
 
-/** solc's layout output */
-type SolcLayout = {
-	storage?: { label: string; slot: string; offset: number; type: string; contract: string }[];
-	types?: Record<string, { label?: string; numberOfBytes?: string }> | null;
+/** One of solc's layout types: how a variable is stored, and what it holds (by type id). */
+export type SolcType = {
+	label: string;
+	numberOfBytes: string;
+	encoding: "inplace" | "mapping" | "dynamic_array" | "bytes";
+	/** a struct's fields */
+	members?: SolcVariable[];
+	/** a static or dynamic array's items */
+	base?: string;
+	/** a mapping's */
+	key?: string;
+	value?: string;
 };
+export type SolcVariable = { label: string; slot: string; offset: number; type: string; contract?: string };
+
+/** solc's layout output (`astId`s left out): the variables, and their types by id */
+export type SolcLayout = { storage: SolcVariable[]; types: Record<string, SolcType> };
 
 export function parseLayout(raw: SolcLayout): StorageVariable[] {
-	return (raw.storage ?? []).map((v) => {
-		const t = raw.types?.[v.type];
-		return { name: v.label, slot: v.slot, offset: v.offset, type: t?.label ?? v.type, bytes: Number(t?.numberOfBytes ?? 32), contract: v.contract };
+	return raw.storage.map((v) => {
+		const t = raw.types[v.type];
+		return { name: v.label, slot: v.slot, offset: v.offset, type: t?.label ?? v.type, bytes: Number(t?.numberOfBytes ?? 32), contract: v.contract ?? "" };
 	});
 }
 
-const cache = new Map<string, Promise<StorageLayout>>();
+/** solc's output as quench keeps it: no `astId`s, and `types` always an object (solc gives null when there are no variables). */
+export function cleanLayout(raw: { storage?: SolcVariable[] | null; types?: Record<string, SolcType> | null }): SolcLayout {
+	const variable = ({ label, slot, offset, type, contract }: SolcVariable): SolcVariable => ({ label, slot, offset, type, ...(contract ? { contract } : {}) });
+	const types: Record<string, SolcType> = {};
+	for (const [id, t] of Object.entries(raw.types ?? {})) {
+		const { label, numberOfBytes, encoding, members, base, key, value } = t;
+		types[id] = { label, numberOfBytes, encoding, ...(members ? { members: members.map(variable) } : {}), ...(base ? { base } : {}), ...(key ? { key } : {}), ...(value ? { value } : {}) };
+	}
+	return { storage: (raw.storage ?? []).map(variable), types };
+}
 
-/** `c`'s storage layout (cached per build of it). */
-export function storageLayout(project: Project, c: Contract): Promise<StorageLayout> {
+type Raw = { layout: SolcLayout; from: StorageLayout["from"]; edited?: boolean };
+const cache = new Map<string, Promise<Raw>>();
+
+/** `c`'s storage layout as solc gives it (cached per build of it). */
+export function solcLayout(project: Project, c: Contract): Promise<Raw> {
 	const key = `${c.id}@${c.mtime}`;
 	let p = cache.get(key);
 	if (!p) {
@@ -61,10 +85,16 @@ export function storageLayout(project: Project, c: Contract): Promise<StorageLay
 	return p;
 }
 
-async function load(project: Project, c: Contract): Promise<StorageLayout> {
+/** `c`'s storage layout, for the Storage tab. */
+export async function storageLayout(project: Project, c: Contract): Promise<StorageLayout> {
+	const r = await solcLayout(project, c);
+	return { variables: parseLayout(r.layout), from: r.from, ...(r.edited ? { edited: true } : {}) };
+}
+
+async function load(project: Project, c: Contract): Promise<Raw> {
 	try {
 		const artifact = JSON.parse(readFileSync(join(project.root, c.artifactFile), "utf8")) as { storageLayout?: SolcLayout };
-		if (artifact.storageLayout) return { variables: parseLayout(artifact.storageLayout), from: "artifact" };
+		if (artifact.storageLayout) return { layout: cleanLayout(artifact.storageLayout), from: "artifact" };
 	} catch {}
 	const { stdout, stderr, code } = await run(["forge", "inspect", c.fqn, "storageLayout", "--json"], project.root, { env: forgeEnv(project.profile) });
 	if (code !== 0) throw new QuenchError(`\`forge inspect ${c.fqn} storageLayout\` failed: ${(stderr.trim().split("\n").at(-1) ?? "").replace(/^Error:\s*/, "")}`);
@@ -75,5 +105,5 @@ async function load(project: Project, c: Contract): Promise<StorageLayout> {
 		throw new QuenchError(`\`forge inspect ${c.fqn} storageLayout\` didn't print JSON`);
 	}
 	const edited = contractSources(project, c).some((s) => s.changed);
-	return { variables: parseLayout(raw), from: "forge inspect", ...(edited ? { edited: true } : {}) };
+	return { layout: cleanLayout(raw), from: "forge inspect", ...(edited ? { edited: true } : {}) };
 }

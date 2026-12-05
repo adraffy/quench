@@ -172,6 +172,8 @@ export function generateTypes(all: Contract[], labels: Record<string, string> = 
 	L.push("\timplementation?: { as?: string; version?: number; args?: readonly unknown[] };");
 	L.push("\tmethod?: \"create2\" | \"create\";");
 	L.push("\tlibraries?: Record<string, Address | { readonly address: Address }>;");
+	L.push("\t/** upgrade even though the new implementation's storage layout doesn't match the proxy's */");
+	L.push("\tunsafeSkipStorageCheck?: boolean;");
 	L.push("};");
 	L.push("");
 	L.push("/** A contract on chain: its functions as methods. Views return values; others send a transaction (in a call unit). */");

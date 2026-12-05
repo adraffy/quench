@@ -65,6 +65,18 @@ describe("behind a proxy, on anvil", () => {
 	beforeAll(async () => {
 		anvil = await startAnvil();
 		project = tempProject(EXAMPLE);
+		// Box's first two variables swapped: it would read a Box proxy's storage wrong
+		writeFileSync(
+			join(project.dir, "src", "BoxBad.sol"),
+			`// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+contract BoxBad {
+    uint256 public value;
+    address public owner;
+    function upgradeToAndCall(address, bytes calldata) external payable {}
+}
+`,
+		);
 		ctx = await createContext({ cwd: project.dir, rpc: anvil.url, quiet: true });
 		from = ctx.anvil!.accounts[0]!;
 	}, 60_000);
@@ -100,6 +112,8 @@ describe("behind a proxy, on anvil", () => {
 		expect(r.artifact).toBe(bundledProxy().fqn);
 		expect(r.abi.some((x) => x.type === "function" && x.name === "set")).toBe(true); // the implementation's ABI
 		expect(r.proxy?.implementation).toBe(implRecord.address);
+		// the implementation's storage layout, to check upgrades against
+		expect(r.proxy?.layout?.storage.map((v) => v.label)).toEqual(["owner", "value", "initialized"]);
 		expect(await read(r.address, "value")).toBe(42n);
 		expect(await read(r.address, "owner")).toBe(from);
 		expect(await implementationOf(ctx.chain.client, r.address)).toBe(implRecord.address);
@@ -155,6 +169,9 @@ export default plan()
 		expect(r.address).toBe(proxy.address);
 		expect(r.proxy).toMatchObject({ implementation: v2.address, implementationLabel: "BoxImpl", implementationVersion: 2, initializer: "initialize(address,uint256)" });
 		expect(r.upgrades).toHaveLength(1);
+		// BoxV2 adds a variable after Box's: the layout check passes, and the record has the new layout
+		expect(p.result.warnings.filter((w) => /storage layout/i.test(w))).toEqual([]);
+		expect(r.proxy?.layout?.storage.map((v) => v.label)).toEqual(["owner", "value", "initialized", "step"]);
 		expect(r.upgrades![0]).toMatchObject({ from: v1.address, to: v2.address, call: "migrate(uint256)", transactionHash: expect.stringMatching(/^0x/) });
 		expect(r.abi.some((x) => x.type === "function" && x.name === "increment")).toBe(true);
 		expect(await implementationOf(ctx.chain.client, proxy.address)).toBe(v2.address);
@@ -245,4 +262,33 @@ export default plan()
 		expect(proxy.upgrades?.[0]?.transactionHash).toBe(hashes[3]);
 		expect(await read(proxy.address, "value")).toBe(3n);
 	}, 60_000);
+
+	test("an implementation that would read the proxy's storage wrong isn't upgraded to, unless the check is skipped", async () => {
+		const impl = await prepare(ctx, { contract: "BoxBad", label: "BadImpl", from });
+		expect(impl.result.errors).toEqual([]);
+		const bad = await finalize(ctx, impl.prepared!, await send(impl.prepared!.tx));
+		const upgrade = (opts: { unsafeSkipStorageCheck?: boolean } = {}) =>
+			prepareUpgrade(ctx, { contract: "BoxBad", from, upgrade: { label: "Box", implementation: bad.address, ...opts } });
+		const layoutError = (r: Awaited<ReturnType<typeof upgrade>>) => r.result.errors.find((e) => e.path === "layout")?.message;
+		// Box is on BoxV2 by now, which added `step`
+		const expected = "BoxBad would read Box's storage wrong: owner moved from slot 0 to slot 1; value moved from slot 1 to slot 0; initialized (bool, slot 2) was removed; step (uint256, slot 3) was removed";
+
+		expect(layoutError(await upgrade())).toBe(expected);
+		const skipped = await upgrade({ unsafeSkipStorageCheck: true });
+		expect(layoutError(skipped)).toBeUndefined();
+		expect(skipped.result.warnings).toContain(`Storage layout check skipped: ${expected}`);
+
+		// a record from before quench kept layouts: its implementation's, from the build
+		const box = ctx.store.get("Box", 1)!;
+		const { layout: _, ...noLayout } = box.proxy!;
+		ctx.store.update("Box", 1, { proxy: noLayout });
+		expect(layoutError(await upgrade())).toBe(expected);
+
+		// in a plan, the error says how to go ahead anyway
+		const file = join(project.dir, "deploy", "badupgrade2.ts");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan().upgrade("box", "Box", "BoxBad", { implementation: { as: "BadImpl" } });
+`);
+		expect((await simulate(ctx, file, { from })).error?.message).toBe(`Box v1: ${expected} (to upgrade anyway: { unsafeSkipStorageCheck: true })`);
+	}, 120_000);
 });

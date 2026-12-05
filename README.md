@@ -165,6 +165,13 @@ The proxy is your build's `ERC1967Proxy` when it has one (OpenZeppelin's, say; f
 1. **The implementation**, recorded as the next `BoxImpl` version (or reused, if one with this build's code is on chain).
 2. **The upgrade**: the proxy's `upgradeToAndCall` (UUPS: the function is on the current implementation), optionally calling a function on the new one as it switches (*Call on upgrade*, none by default; a reinitializer, say). With no call, an implementation that only has `upgradeTo` works too.
 
+**The storage layout is checked first.** The new implementation has to read the proxy's storage the way the old one wrote it. Every old variable must stay at its slot and offset, with a type stored the same way.
+- **Allowed:** new variables after the old ones, in a `__gap`, or in a slot's unused bytes; and new fields at the end of a struct held in a mapping or an array.
+- **Blocked:** a moved, removed or retyped variable. The check runs before the implementation is deployed. Tick **Upgrade anyway** only if the change is intended (the call on upgrade migrates the data, say).
+- **Warned only:** a renamed variable.
+
+The proxy's record keeps the layout it follows (from deploy, then from each upgrade). Records from before that are checked against the old implementation's code in your build.
+
 The proxy keeps its address, label and version. Its record takes the new implementation's ABI and `proxy` field, and lists each upgrade under `upgrades` (from, to, the call, the transaction). If the proxy already points at this build's code, there's nothing to upgrade. Upgrading only works for UUPS implementations; Transparent proxies (with a ProxyAdmin) aren't supported yet.
 
 In a plan, `.upgrade("box", "Box", "BoxV2", { call: "migrate", args: [5] })` does the same (see [docs/script.md](docs/script.md)).

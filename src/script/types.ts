@@ -45,6 +45,8 @@ export type UpgradeOpts = TxOpts & {
 	implementation?: { as?: string; version?: number; args?: readonly unknown[] };
 	method?: "create2" | "create";
 	libraries?: DeployOpts["libraries"];
+	/** upgrade even though the new implementation's storage layout doesn't match the proxy's (you migrate the data in `call`, say) */
+	unsafeSkipStorageCheck?: boolean;
 };
 
 export type Receipt = { hash: Hex; gasUsed: bigint; status: "success" | "reverted"; block: bigint };

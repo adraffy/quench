@@ -49,7 +49,8 @@ src/
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
   storage.ts          a contract's storage layout (the artifact's, else forge inspect)
   proxy.ts            ERC-1967 proxies: the project's ERC1967Proxy or the bundled one, the initializer call, verifying the bundled one
-  proxyupgrade.ts     upgrading a recorded UUPS proxy (upgradeToAndCall): prepareUpgrade, finalizeUpgrade (the record is updated in place)
+  proxyupgrade.ts     upgrading a recorded UUPS proxy (upgradeToAndCall): prepareUpgrade, checkLayout, finalizeUpgrade (the record is updated in place)
+  layout.ts           the storage layout check before an upgrade (compareLayouts), and the layout a proxy's storage follows
   reveal.ts           "Show file": is the page on this machine, is the path allowed, the file manager command
   ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)
   outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
