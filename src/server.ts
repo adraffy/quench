@@ -12,8 +12,9 @@ import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { adopt, finalize, prepare } from "./deploy.ts";
 import { globalConfigDir, globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
-import { librarySlots } from "./link.ts";
+import { librarySlots, sameCode } from "./link.ts";
 import { storageLayout } from "./storage.ts";
+import { bundledProxy, bundledProxyCopy, proxyContract } from "./proxy.ts";
 import { byteLength } from "./codesize.ts";
 import { allowedPath, fileManager, isLocalClient, reveal } from "./reveal.ts";
 import type { ExportFormat } from "./export.ts";
@@ -122,6 +123,7 @@ function summarize(r: StoredDeployment) {
 		deployer: r.deployer,
 		method: r.method,
 		libraries: r.libraries,
+		proxy: r.proxy,
 		/** a library's code starts with its call protection (legacy pipeline); the page also asks the build */
 		library: /^0x730{40}3014/i.test(r.deployedBytecode ?? "") || undefined,
 		block: r.block,
@@ -373,7 +375,11 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		const r = ctx.store.get(label, version)!;
 		const job: VerifyJob = { label, version, verifier, status: "running", output: "", startedAt: Date.now() };
 		jobs.set(key, job);
-		void runVerify(ctx.project.root, verifyArgs(ctx.project.root, ctx.chain.chain.id, r, verifier, { blockscout }), forgeEnv(ctx.project.profile))
+		// quench's bundled proxy isn't in the project: verify it from a copy of its own folder
+		const own = r.artifact === bundledProxy().fqn ? bundledProxyCopy() : undefined;
+		const root = own?.dir ?? ctx.project.root;
+		void runVerify(root, verifyArgs(root, ctx.chain.chain.id, r, verifier, { blockscout }), forgeEnv(own ? "default" : ctx.project.profile))
+			.finally(() => own?.cleanup())
 			.then(({ ok, output }) => {
 				job.output = output.slice(-4000);
 				job.status = ok ? "verified" : "failed";
@@ -428,7 +434,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (method === "GET" && path === "/api/contracts") {
 			const counts = new Map<string, number>();
 			for (const r of ctx.store.all()) counts.set(r.artifact, (counts.get(r.artifact) ?? 0) + 1);
-			return json(ctx.contracts.map((c) => contractInfo(c, counts.get(c.fqn) ?? 0)));
+			return json(ctx.contracts.filter((c) => !c.bundled).map((c) => contractInfo(c, counts.get(c.fqn) ?? 0)));
 		}
 		if (method === "GET" && path === "/api/deployments") {
 			ctx.store.reload();
@@ -581,6 +587,25 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			} catch (err) {
 				return fail(err instanceof QuenchError ? 422 : 500, (err as Error).message);
 			}
+		}
+		if (method === "GET" && path === "/api/implementation") {
+			// behind a proxy: the newest record of `label` with this build's code that's on chain (reused,
+			// so only the proxy is sent), and which proxy contract would be deployed
+			const params = new URL(req.url).searchParams;
+			const c = ctx.contracts.find((x) => x.id === params.get("contract"));
+			if (!c) return fail(404, "no such contract");
+			ctx.store.reload();
+			const label = params.get("label") ?? `${c.name}Impl`;
+			let found: { label: string; version: number; address: Address } | undefined;
+			for (const r of ctx.store.versions(label).filter((r) => r.artifact === c.fqn && sameCode(r, c)).sort((a, b) => b.version - a.version)) {
+				const code = await ctx.chain.client.getCode({ address: r.address });
+				if (code && code !== "0x") {
+					found = { label: r.label, version: r.version, address: r.address };
+					break;
+				}
+			}
+			const proxy = proxyContract(ctx.contracts);
+			return json({ label, record: found ?? null, proxy: { contract: proxy.fqn, bundled: !!proxy.bundled } });
 		}
 		if (method === "GET" && path === "/api/libraries") {
 			const c = ctx.contracts.find((x) => x.id === new URL(req.url).searchParams.get("contract"));

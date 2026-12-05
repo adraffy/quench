@@ -1,4 +1,4 @@
-import type { Address, Hex } from "viem";
+import type { Abi, AbiFunction, Address, Hex } from "viem";
 import {
 	BaseError,
 	concat,
@@ -11,6 +11,9 @@ import {
 	isHex,
 	keccak256,
 	RpcError,
+	toFunctionSignature,
+	zeroAddress,
+	InvalidAddressError,
 } from "viem";
 import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
@@ -29,6 +32,8 @@ import type { Libraries } from "./link.ts";
 import { LIBRARY_SALT, libraryContract, librarySlots, linkContract } from "./link.ts";
 import { codeMatches } from "./check.ts";
 import { factoryOwnership } from "./owner.ts";
+import type { ProxyInfo } from "./proxy.ts";
+import { initData, initializerOf, proxyContract } from "./proxy.ts";
 import { quenchVersion } from "./upgrade.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
 
@@ -44,6 +49,12 @@ export type PrepareInput = {
 	salt?: Hex;
 	/** an address for each library the contract links (fully qualified name → address); any left out get their default */
 	libraries?: Record<string, string>;
+	/**
+	 * deploy behind an ERC-1967 proxy: `contract` is the implementation, already deployed at
+	 * `implementation`; the proxy calls `initializer` (a name or signature; default `initialize`
+	 * when it has one, "" for none) with `args`, or `data` when it's encoded already
+	 */
+	proxy?: { implementation: string; initializer?: string; args?: unknown[]; data?: Hex };
 	from: Address;
 };
 
@@ -59,6 +70,9 @@ export type Prepared = {
 	salt?: Hex;
 	/** linked into `contract` (whose code is already linked) */
 	libraries?: Libraries;
+	/** behind a proxy: `contract` is the proxy, and the record gets the implementation's ABI */
+	proxy?: ProxyInfo;
+	abi?: Abi;
 	from: Address;
 	tx: { to: Address | null; data: Hex; value: bigint };
 	predicted: Address;
@@ -74,6 +88,8 @@ export type PrepareResult = {
 	salt?: Hex;
 	/** the libraries it would be linked to */
 	libraries?: Libraries;
+	/** behind a proxy: the proxy contract, and what it points at and calls */
+	proxy?: ProxyInfo & { contract: string };
 	tx?: Prepared["tx"];
 	/** Creation code + ABI-encoded constructor args (what the factory or CREATE runs). */
 	initcode?: Hex;
@@ -167,6 +183,48 @@ function isEoaCode(code: Hex | undefined) {
 	return !code || code === "0x" || code.toLowerCase().startsWith("0xef0100"); // EIP-7702 delegation
 }
 
+/**
+ * Behind a proxy: the proxy contract, and its constructor's two arguments, `impl`'s address and the
+ * initializer call. Problems go in `errors` (paths under `proxy.`, the initializer's arguments under `init.`).
+ */
+async function proxyCall(ctx: Context, impl: Contract, p: NonNullable<PrepareInput["proxy"]>, errors: PrepareResult["errors"]) {
+	const proxy = proxyContract(ctx.contracts);
+	let implementation: Address = zeroAddress;
+	try {
+		implementation = getAddress(p.implementation);
+		const code = await ctx.chain.client.getCode({ address: implementation });
+		if (!code || code === "0x") errors.push({ path: "proxy.implementation", message: `no code at ${implementation}: deploy ${impl.name} first` });
+	} catch (err) {
+		if (err instanceof BaseError && !(err instanceof InvalidAddressError)) throw err;
+		errors.push({ path: "proxy.implementation", message: "invalid implementation address" });
+	}
+	let fn: AbiFunction | undefined;
+	try {
+		fn = initializerOf(impl, p.initializer);
+	} catch (err) {
+		if (!(err instanceof QuenchError)) throw err;
+		errors.push({ path: "proxy.initializer", message: err.message });
+	}
+	let data: Hex = "0x";
+	if (p.data) data = p.data;
+	else if (fn) {
+		try {
+			data = initData(fn, coerceArgs(fn.inputs, await resolveNames(fn.inputs, p.args ?? [], ensResolver(ctx))));
+		} catch (err) {
+			if (!(err instanceof ValueError)) throw err;
+			errors.push({ path: `init.${err.path}`, message: err.message });
+		}
+	}
+	const record = ctx.store.all().find((r) => r.address.toLowerCase() === implementation.toLowerCase());
+	const info: ProxyInfo = {
+		kind: "erc1967",
+		implementation,
+		...(record ? { implementationLabel: record.label, implementationVersion: record.version } : {}),
+		...(fn ? { initializer: toFunctionSignature(fn) } : {}),
+	};
+	return { proxy, data, info };
+}
+
 /** Each library `c` links: the address given, else its default (see `librarySlots`), checked against the chain. */
 export async function resolveLibraries(ctx: Context, c: Contract, given: Record<string, string> = {}) {
 	const errors: PrepareResult["errors"] = [];
@@ -233,9 +291,15 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	}
 	const found = matches[0]!;
 	if (!found.deployable) errors.push({ message: `${found.id} is abstract or an interface` });
-	const libraries = await chooseLibraries(ctx, found, input.libraries ?? {}, errors, warnings);
+	// behind a proxy, `found` is the implementation and the proxy is what's deployed
+	const behind = input.proxy ? await proxyCall(ctx, found, input.proxy, errors) : undefined;
+	const libraries = behind ? {} : await chooseLibraries(ctx, found, input.libraries ?? {}, errors, warnings);
 	// linked, the code is what goes on chain (and in the record)
-	const contract = errors.length ? found : linkContract(found, libraries);
+	const contract = behind ? behind.proxy : errors.length ? found : linkContract(found, libraries);
+	// errors and owner() are the implementation's, reached through the proxy
+	const through: Contract = behind ? { ...contract, abi: [...contract.abi, ...found.abi] } : contract;
+	const proxied = behind ? { proxy: behind.info, abi: found.abi } : {};
+	const shown = behind ? { ...behind.info, contract: behind.proxy.id } : undefined;
 
 	let from: Address | undefined;
 	try {
@@ -245,12 +309,15 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	}
 
 	let args: unknown[] = [];
-	try {
-		const params = contract.ctor?.inputs ?? [];
-		args = coerceArgs(params, await resolveNames(params, input.args ?? [], ensResolver(ctx)));
-	} catch (err) {
-		if (!(err instanceof ValueError)) throw err;
-		errors.push({ path: err.path, message: err.message });
+	if (behind) args = [behind.info.implementation, behind.data];
+	else {
+		try {
+			const params = contract.ctor?.inputs ?? [];
+			args = coerceArgs(params, await resolveNames(params, input.args ?? [], ensResolver(ctx)));
+		} catch (err) {
+			if (!(err instanceof ValueError)) throw err;
+			errors.push({ path: err.path, message: err.message });
+		}
 	}
 
 	let value = 0n;
@@ -266,7 +333,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		}
 	}
 
-	const label = input.label?.trim() || contract.name;
+	const label = input.label?.trim() || found.name;
 	const version = input.version ?? ctx.store.nextVersion(label);
 	const versionError = ctx.store.checkNewVersion(label, version);
 	if (versionError) errors.push({ path: "version", message: versionError });
@@ -311,8 +378,8 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		// a CREATE2 address commits to the salt and the exact init code (constructor args included),
 		// so code there is this deployment: it can be recorded (adopted) instead of sent again
 		if (method === "create2") {
-			const prepared: Prepared = { id: crypto.randomUUID(), contract, args, argsEncoded, initcode, label, version, method, salt, libraries: libs, from, tx, predicted, createdAt: Date.now() };
-			return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, onChain: true, label, version, method, salt, libraries: libs, tx, initcode, argsEncoded, predictedAddress: predicted } };
+			const prepared: Prepared = { id: crypto.randomUUID(), contract, args, argsEncoded, initcode, label, version, method, salt, libraries: libs, ...proxied, from, tx, predicted, createdAt: Date.now() };
+			return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, onChain: true, label, version, method, salt, libraries: libs, proxy: shown, tx, initcode, argsEncoded, predictedAddress: predicted } };
 		}
 		errors.push({ message: `${predicted} already has code but quench has no record of it` });
 		return done({ label, version, method, salt, predictedAddress: predicted, tx });
@@ -326,7 +393,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 			await client.call({ account: CREATE2_FACTORY, data: initcode, value });
 			return "constructor failed";
 		} catch (err) {
-			return describeRevert(err, contract);
+			return describeRevert(err, through);
 		}
 	};
 	try {
@@ -342,7 +409,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 			errors.push({ message: `the sender has ${has === undefined ? "less" : `${formatEther(has)} ${symbol}, less`} than the ${formatEther(value)} ${symbol} this sends` });
 			return done({ label, version, method, salt, predictedAddress: predicted, tx });
 		}
-		const reason = method === "create2" && !revertData(err) ? await whyCreate2Failed() : describeRevert(err, contract);
+		const reason = method === "create2" && !revertData(err) ? await whyCreate2Failed() : describeRevert(err, through);
 		errors.push({ message: `simulation: ${reason}` });
 	}
 
@@ -358,14 +425,14 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	let l1Cost: PrepareResult["l1Fee"];
 	let ownership: string[] | undefined;
 	if (!errors.length && method === "create2") {
-		ownership = await factoryOwnership(client, contract.abi, tx, from);
+		ownership = await factoryOwnership(client, through.abi, tx, from);
 		warnings.push(...ownership);
 	}
 	if (!errors.length) {
 		try {
 			gas = await client.estimateGas(call);
 		} catch (err) {
-			errors.push({ message: `gas estimate: ${describeRevert(err, contract)}` });
+			errors.push({ message: `gas estimate: ${describeRevert(err, through)}` });
 		}
 		try {
 			const block = await client.getBlock();
@@ -397,7 +464,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		}
 	}
 
-	const base = { size, label, version, method, salt, libraries: libs, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost, ownership };
+	const base = { size, label, version, method, salt, libraries: libs, proxy: shown, tx, initcode, argsEncoded, predictedAddress: predicted, gas, fees, cost, l1Fee: l1Cost, ownership };
 	if (errors.length) return done(base);
 
 	const prepared: Prepared = {
@@ -411,6 +478,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		method,
 		salt,
 		libraries: libs,
+		...proxied,
 		from,
 		tx,
 		predicted,
@@ -441,7 +509,7 @@ export async function adopt(ctx: Context, p: Prepared, { findTx = true } = {}): 
 	const c = p.contract;
 	return ctx.store.write({
 		address: p.predicted,
-		abi: c.abi,
+		abi: p.abi ?? c.abi,
 		args: p.args,
 		bytecode: c.bytecode,
 		deployedBytecode: c.deployedBytecode,
@@ -458,6 +526,7 @@ export async function adopt(ctx: Context, p: Prepared, { findTx = true } = {}): 
 		method: p.method,
 		salt: p.salt,
 		...(p.libraries ? { libraries: p.libraries } : {}),
+		...(p.proxy ? { proxy: p.proxy } : {}),
 		codeHash: codeHash(c.bytecode, c.deployedBytecode),
 		argsEncoded: p.argsEncoded,
 		compiler: c.compiler,
@@ -522,7 +591,7 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 	const c = p.contract;
 	const record: DeploymentRecord = {
 		address: p.predicted,
-		abi: c.abi,
+		abi: p.abi ?? c.abi,
 		args: p.args,
 		transactionHash: hash,
 		receipt: {
@@ -552,6 +621,7 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 		salt: p.salt,
 		value: p.tx.value ? p.tx.value.toString() : undefined,
 		...(p.libraries ? { libraries: p.libraries } : {}),
+		...(p.proxy ? { proxy: p.proxy } : {}),
 		codeHash: codeHash(c.bytecode, c.deployedBytecode),
 		argsEncoded: p.argsEncoded,
 		compiler: c.compiler,

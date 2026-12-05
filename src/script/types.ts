@@ -15,6 +15,20 @@ export type DeployOpts = TxOpts & {
 	 * Any left out are found as in the picker: deployed at salt 0 (by an earlier unit, say), or recorded with this code.
 	 */
 	libraries?: Record<string, Address | { readonly address: Address }>;
+	/**
+	 * deploy behind an ERC-1967 proxy: the contract (with `args`) is the implementation, deployed or
+	 * reused first as `<label>Impl`; the proxy calls `initializer` (default `initialize`, when it has
+	 * one) with `args`. The unit's value is the proxy, with the implementation's functions.
+	 */
+	proxy?: true | ProxyOpts;
+};
+
+export type ProxyOpts = {
+	/** the function the proxy calls once, by name or signature (default: initialize; "" for none) */
+	initializer?: string;
+	args?: readonly unknown[];
+	/** the implementation's record (default: `<label>Impl`, version 1) */
+	implementation?: { as?: string; version?: number };
 };
 
 export type Receipt = { hash: Hex; gasUsed: bigint; status: "success" | "reverted"; block: bigint };

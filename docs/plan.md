@@ -14,7 +14,7 @@ A browser-signed deployment tool for Foundry projects. Run one command in a forg
 
 ## Non-goals (for now)
 
-Proxies/upgrades, multi-chain in one run, general contract interaction UI, watch mode.
+Proxy upgrades (deploying behind a proxy works; see What's next), multi-chain in one run, general contract interaction UI, watch mode.
 
 ## CLI
 
@@ -121,6 +121,7 @@ deployments/
   "artifact": "src/PublicResolver.sol:PublicResolver",
   "chainId": 1, "block": 21000000, "txIndex": 42, "timestamp": "2026-11-28T11:02:51Z",
   "deployer": "0x…", "method": "create2", "salt": "0x…",
+  "proxy": { "kind": "erc1967", "implementation": "0x…", "implementationLabel": "BoxImpl", "implementationVersion": 1, "initializer": "initialize(address,uint256)" },   // optional: an ERC-1967 proxy (its abi is the implementation's)
   "value": "1000000000000000000",   // optional: wei sent to a payable constructor (absent when none)
   "adopted": true,       // optional: recorded from code already at its CREATE2 address
   "libraries": { "src/libraries/Stats.sol:Stats": "0x…" },   // optional: the libraries linked in
@@ -216,6 +217,7 @@ Fixes and gaps:
 - **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
+- **Proxy upgrades**: deploy a new implementation and point the proxy at it (`upgradeToAndCall`), from the picker and as a plan unit; then Transparent proxies (OpenZeppelin v5's, with their ProxyAdmin).
 - **Live values in the Storage tab** for a deployed record: each slot's value read from the chain.
 - **Propose to the Safe directly** (Safe Transaction Service) instead of downloading a Transaction Builder file; needs an owner's signature in the browser.
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.
@@ -225,4 +227,4 @@ Infrastructure:
 - **Browser end-to-end tests** (Playwright with the built-in anvil wallet), so layout and flow regressions are caught without checking by hand.
 - **`--compile` single binary**: needs the UI bundle and CSS built ahead of time.
 
-Revisit (non-goals today): a `deployProxy` unit for ERC-1967 proxies with `initialize`; running one plan on several chains.
+Revisit (non-goals today): running one plan on several chains.

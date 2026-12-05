@@ -127,6 +127,9 @@ export type CheckResult = {
 	build?: "same" | "changed" | "gone";
 };
 
+/** An ERC-1967 proxy's record: which implementation it points at, and what it called on deploying. */
+export type ProxyInfo = { kind: "erc1967"; implementation: Address; implementationLabel?: string; implementationVersion?: number; initializer?: string };
+
 export type Deployment = {
 	label: string;
 	version: number;
@@ -139,6 +142,8 @@ export type Deployment = {
 	libraries?: Record<string, Address>;
 	/** its code is a library's (the page also checks the build, for via-IR libraries) */
 	library?: boolean;
+	/** an ERC-1967 proxy: its ABI is the implementation's */
+	proxy?: ProxyInfo;
 	block: number;
 	timestamp: string;
 	transactionHash?: Hex;
@@ -214,6 +219,8 @@ export type PrepareInput = {
 	salt?: string;
 	/** fully qualified name → address, for libraries chosen in the form (the rest get their default) */
 	libraries?: Record<string, string>;
+	/** deploy behind an ERC-1967 proxy: `contract` is the implementation, at `implementation` */
+	proxy?: { implementation: string; initializer?: string; args?: unknown[] };
 	from: Address;
 };
 
@@ -225,6 +232,8 @@ export type PrepareResult = {
 	method?: "create2" | "create";
 	salt?: Hex;
 	libraries?: Record<string, Address>;
+	/** behind a proxy: the proxy contract deployed, what it points at and calls */
+	proxy?: ProxyInfo & { contract: string };
 	/** bytes of code on chain, and of init code the deployment runs */
 	size?: { code: number; initcode: number };
 	tx?: { to: Address | null; data: Hex; value: string };
@@ -312,6 +321,9 @@ export type PlanUnit = {
 	warnings?: string[];
 	/** deploy: the libraries linked in, by name */
 	libraries?: Record<string, Address>;
+	/** deploy behind a proxy: the implementation it points at (deployed or reused first), and the call it made */
+	implementation?: { label: string; version: number; address: Address; status: PlanUnit["status"] };
+	proxy?: ProxyInfo;
 	value?: unknown;
 	source?: "set" | "default";
 	steps: PlanStep[];

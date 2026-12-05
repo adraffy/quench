@@ -70,6 +70,11 @@ export function Deployments() {
 											<ContractIcon library={libraries.has(d.artifact) || d.library} className="size-3.5" />
 											<span>
 												{d.artifact.split(":").at(-1)}
+												{d.proxy && (
+													<span className="text-muted-foreground" title={`an ERC-1967 proxy, pointing at ${d.proxy.implementation}`}>
+														{" → "}{d.proxy.implementationLabel ? `${d.proxy.implementationLabel} v${d.proxy.implementationVersion}` : d.proxy.implementation.slice(0, 10) + "…"}
+													</span>
+												)}
 												{d.libraries && <span className="text-muted-foreground"> + {Object.keys(d.libraries).map((l) => l.split(":").at(-1)).join(", ")}</span>}
 											</span>
 										</span>

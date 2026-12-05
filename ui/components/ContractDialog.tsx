@@ -27,7 +27,7 @@ type AbiError = Extract<Abi[number], { type: "error" }>;
 const docOf = (m: Record<string, Doc>, key: string): Doc | undefined => (Object.hasOwn(m, key) ? m[key] : undefined);
 
 const details = new Map<string, Promise<Detail>>();
-const loadDetail = (id: string) => {
+export const loadDetail = (id: string) => {
 	let p = details.get(id);
 	if (!p) {
 		p = api<Detail>(`/api/contract?contract=${encodeURIComponent(id)}`);

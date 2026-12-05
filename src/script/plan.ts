@@ -24,6 +24,7 @@ const EVENTS_SHOWN = 10;
 function planNames(plan: Plan) {
 	const names = new Map<string, string>([[plan.sender.toLowerCase(), "sender"]]);
 	for (const u of plan.units) {
+		if (u.implementation) names.set(u.implementation.address.toLowerCase(), `${u.implementation.label} v${u.implementation.version}`);
 		if (!u.address) continue;
 		names.set(u.address.toLowerCase(), (u.kind === "deploy" || u.kind === "use") && u.label ? `${u.label} v${u.version}` : u.key);
 	}
@@ -125,6 +126,17 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 		);
 		if (u.deps.length) out.push(c.gray(`       depends on ${u.deps.join(", ")}`));
 		if (u.libraries) out.push(c.gray(`       links ${Object.entries(u.libraries).map(([n, a]) => `${n} ${short(a)}`).join(", ")}`));
+		if (u.implementation) {
+			const i = u.implementation;
+			out.push(c.gray(`       behind an ERC-1967 proxy${u.proxy?.initializer ? `, calling ${u.proxy.initializer.split("(")[0]}` : ""}; implementation ${i.label} v${i.version} ${short(i.address)} (${i.status === "reused" ? "reused" : i.status === "adopted" ? "adopted" : "deployed"})`));
+		}
+		// behind a proxy: the implementation's and the proxy's transactions
+		if (u.kind === "deploy" && u.steps.length > 1) {
+			for (const s of u.steps) {
+				out.push(`       ${pad(c.gray(`↳ ${s.label}${s === u.steps.at(-1) ? " (proxy)" : " (implementation)"}`), keyW + whatW + resW + 4)}  ${pad(short(s.address), 13)}  ${padStart(fmtGas(s.gas), 7)}  ${cost(s.gas)}`);
+				for (const l of eventLines(s, names)) out.push(`         ${l}`);
+			}
+		}
 		if (single) for (const l of eventLines(u.steps[0]!, names)) out.push(`       ${l}`);
 		if (u.kind === "call") {
 			for (const s of u.steps) {

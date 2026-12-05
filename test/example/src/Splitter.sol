@@ -14,6 +14,7 @@ contract Splitter {
 
     error NoPayees();
     error ZeroShares(uint256 index);
+    error PaymentFailed(address account);
 
     /// @param payees_ Who gets a share, and how many shares each.
     constructor(Payee[] memory payees_) payable {
@@ -28,7 +29,9 @@ contract Splitter {
     function release() external {
         uint256 balance = address(this).balance;
         for (uint256 i; i < payees.length; i++) {
-            payable(payees[i].account).transfer((balance * payees[i].shares) / totalShares);
+            address account = payees[i].account;
+            (bool ok,) = payable(account).call{value: (balance * payees[i].shares) / totalShares}("");
+            if (!ok) revert PaymentFailed(account);
         }
     }
 

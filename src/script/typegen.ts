@@ -118,7 +118,9 @@ export function recordedLabels(root: string): Record<string, string> {
 }
 
 /** The .d.ts text for this project. */
-export function generateTypes(contracts: Contract[], labels: Record<string, string> = {}): string {
+export function generateTypes(all: Contract[], labels: Record<string, string> = {}): string {
+	// quench's bundled proxy is deployed for you (deploy's `proxy` option), not by name
+	const contracts = all.filter((c) => !c.bundled);
 	// key contracts by name when unique, else by fully qualified name
 	const byName = new Map<string, Contract[]>();
 	for (const c of contracts) byName.set(c.name, [...(byName.get(c.name) ?? []), c]);
@@ -157,6 +159,8 @@ export function generateTypes(contracts: Contract[], labels: Record<string, stri
 	L.push("\tmethod?: \"create2\" | \"create\";");
 	L.push("\t/** the libraries it links, by name: an address or a handle (default: deployed at salt 0, e.g. by an earlier unit, or recorded with this code) */");
 	L.push("\tlibraries?: Record<string, Address | { readonly address: Address }>;");
+	L.push("\t/** deploy behind an ERC-1967 proxy: this contract is the implementation (`<label>Impl`); the proxy calls `initializer` (default: initialize) with `args` */");
+	L.push("\tproxy?: true | { initializer?: string; args?: readonly unknown[]; implementation?: { as?: string; version?: number } };");
 	L.push("};");
 	L.push("");
 	L.push("/** A contract on chain: its functions as methods. Views return values; others send a transaction (in a call unit). */");

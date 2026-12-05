@@ -8,6 +8,7 @@
   },
   "files": [
     "src",
+    "vendor",
     "ui",
     "tsconfig.json"
   ],

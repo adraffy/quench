@@ -2,6 +2,7 @@ import { linkSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSy
 import { isAbsolute, join, relative } from "node:path";
 import type { Abi, Address, Hex } from "viem";
 import { selectorsOf } from "./artifacts.ts";
+import type { ProxyInfo } from "./proxy.ts";
 import { QuenchError } from "./errors.ts";
 import { toJSON } from "./json.ts";
 
@@ -44,6 +45,8 @@ export type DeploymentRecord = {
 	value?: string;
 	/** the libraries linked into the code, by fully qualified name ("src/Lib.sol:Lib") */
 	libraries?: Record<string, Address>;
+	/** an ERC-1967 proxy: `abi` is its implementation's, and this says which (and the call it was deployed with) */
+	proxy?: ProxyInfo;
 	codeHash: Hex;
 	argsEncoded: Hex;
 	compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };
