@@ -215,7 +215,6 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						{contract.viaIR && " · via-IR"}
 						{contract.evmVersion && ` · ${contract.evmVersion}`}
 					</div>
-					{contract.blocked && <div className="mt-1 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{contract.blocked}</div>}
 				</div>
 
 				<LibrariesSection

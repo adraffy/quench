@@ -55,11 +55,14 @@ export default plan()
 	.call("fund", ({ token }) => token.mint(1n))
 	.compute("bal", async ({ token, wallet }) => { const b: string = await token.balanceOf(wallet); return b; })
 	.deploy("reg", "Registry", ({ wallet }) => [wallet, "0x00", 7, ["a"]])
-	.deploy("split", "Splitter", ({ wallet }) => [[{ account: wallet, shares: "1.5 ether" }]], { value: parseEther("1") });
+	.deploy("split", "Splitter", ({ wallet }) => [[{ account: wallet, shares: "1.5 ether" }]], { value: parseEther("1") })
+	.at("named", "Token", "usdc.eth")
+	.deploy("vault2", "Vault", ({ wallet }) => ["usdc.eth", wallet, 1n], { as: "Vault2" });
 `,
 		);
 		const errors = tsc(project.dir);
 		const lines = errors.map((e) => Number(e.match(/\((\d+),/)?.[1]));
+		// (the ENS names in the last two units typecheck)
 		expect(lines).toEqual([3, 4, 5, 6, 7]); // later unit · address as uint · no such contract · no such function · bigint as string
 		expect(errors[0]).toContain("Property 'token' does not exist");
 		expect(errors[2]).toContain('"Tokn"');

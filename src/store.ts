@@ -47,7 +47,6 @@ export type DeploymentRecord = {
 	codeHash: Hex;
 	argsEncoded: Hex;
 	compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };
-	run?: string;
 	verified: Record<string, boolean>;
 };
 
