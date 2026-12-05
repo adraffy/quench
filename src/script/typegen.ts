@@ -268,22 +268,22 @@ export interface Plan<E = Builtins> {
 }
 
 /** Start a deployment plan: \`export default plan().deploy("token", "Token", […])…\` */
-export function plan(): Plan<Builtins>;
+export declare function plan(): Plan<Builtins>;
 
 // helpers (from viem)
-export const zeroAddress: Address;
-export const zeroHash: Hex;
-export function parseEther(ether: string, unit?: "wei" | "gwei"): bigint;
-export function parseUnits(value: string, decimals: number): bigint;
-export function formatEther(wei: bigint, unit?: "wei" | "gwei"): string;
-export function formatUnits(value: bigint, decimals: number): string;
-export function getAddress(address: string): Address;
-export function keccak256(value: Hex | Uint8Array): Hex;
-export function toHex(value: string | number | bigint | boolean | Uint8Array): Hex;
-export function stringToHex(value: string): Hex;
-export function namehash(name: string): Hex;
-export function labelhash(label: string): Hex;
-export function encodeAbiParameters(params: readonly { type: string; name?: string }[], values: readonly unknown[]): Hex;
+export declare const zeroAddress: Address;
+export declare const zeroHash: Hex;
+export declare function parseEther(ether: string, unit?: "wei" | "gwei"): bigint;
+export declare function parseUnits(value: string, decimals: number): bigint;
+export declare function formatEther(wei: bigint, unit?: "wei" | "gwei"): string;
+export declare function formatUnits(value: bigint, decimals: number): string;
+export declare function getAddress(address: string): Address;
+export declare function keccak256(value: Hex | Uint8Array): Hex;
+export declare function toHex(value: string | number | bigint | boolean | Uint8Array): Hex;
+export declare function stringToHex(value: string): Hex;
+export declare function namehash(name: string): Hex;
+export declare function labelhash(label: string): Hex;
+export declare function encodeAbiParameters(params: readonly { type: string; name?: string }[], values: readonly unknown[]): Hex;
 `;
 
 /** Write .quench/quench.d.ts. Returns its path. */
