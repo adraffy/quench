@@ -27,7 +27,7 @@ quench deploy/ens.ts                 # plan mode: simulate → review in browser
 quench deploy/ens.ts --dry --from 0xabc…          # print the plan; no server, no wallet
 quench deploy/ens.ts --dry --json --set owner=0x…
 quench new deploy/ens.ts             # start a plan (+ editor types)
-quench types                         # regenerate editor types
+quench types                         # editor types (+ tsconfig.json if there's none)
 quench rpc <url> | quench rpc | quench rpc rm <chain>     # default RPCs
 quench etherscan <key> | quench etherscan | quench etherscan rm
 quench export [json|md|ts] [--all] [--abi] [--chain x] [--out file]   # addresses for frontends and docs

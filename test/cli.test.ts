@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startAnvil } from "./helpers.ts";
+import { EXAMPLE, startAnvil, tempProject } from "./helpers.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -96,3 +96,23 @@ test("upgrade from a checkout says to git pull", () => {
 	expect(r.code).toBe(0);
 	expect(r.out).toContain("git pull");
 });
+
+test("quench types: writes the types and, with no tsconfig.json, one that maps \"quench\" to them", () => {
+	const p = tempProject(EXAMPLE);
+	const env = { QUENCH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "quench-config-")) };
+	try {
+		rmSync(join(p.dir, "tsconfig.json")); // the example has one, for its own plans
+		const r = quenchEnv(env, "types", "--root", p.dir);
+		expect(r.code).toBe(0);
+		expect(r.out).toContain(".quench/quench.d.ts");
+		expect(r.out).toContain('tsconfig.json (maps "quench" to the types)');
+		expect(existsSync(join(p.dir, ".quench", "quench.d.ts"))).toBe(true);
+		const tsconfig = JSON.parse(readFileSync(join(p.dir, "tsconfig.json"), "utf8"));
+		expect(tsconfig.compilerOptions.paths.quench).toEqual(["./.quench/quench.d.ts"]);
+		expect(tsconfig.include).toEqual(["deploy/**/*.ts", ".quench"]);
+		// again: nothing to set up
+		expect(quenchEnv(env, "types", "--root", p.dir).out).not.toContain("tsconfig.json");
+	} finally {
+		p.cleanup();
+	}
+}, 120_000);

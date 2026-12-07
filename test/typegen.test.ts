@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Contract } from "../src/artifacts.ts";
 import { loadArtifacts } from "../src/artifacts.ts";
 import { loadProject } from "../src/project.ts";
-import { scaffold, starterPlan } from "../src/script/scaffold.ts";
+import { planFolders, scaffold, setupEditor, starterPlan } from "../src/script/scaffold.ts";
 import { generateTypes, recordedLabels, writeTypes } from "../src/script/typegen.ts";
 import { EXAMPLE, tempProject } from "./helpers.ts";
 
@@ -137,3 +137,41 @@ describe("quench new", () => {
 	});
 });
 
+describe("quench types: editor setup without a starter plan", () => {
+	const plan = 'import { plan } from "quench";\nexport default plan();\n';
+
+	test("finds the folders holding plans, not dependencies or build output", () => {
+		const p = tempProject(EXAMPLE);
+		try {
+			expect(planFolders(p.dir)).toEqual(["deploy"]);
+			// nested in a found folder: covered by its pattern; plans in the root, and elsewhere
+			mkdirSync(join(p.dir, "deploy", "mainnet"));
+			writeFileSync(join(p.dir, "deploy", "mainnet", "a.ts"), plan);
+			writeFileSync(join(p.dir, "root.ts"), plan);
+			mkdirSync(join(p.dir, "scripts"));
+			writeFileSync(join(p.dir, "scripts", "b.ts"), plan);
+			writeFileSync(join(p.dir, "scripts", "other.ts"), "export const x = 1;\n"); // not a plan
+			for (const skip of ["lib/dep", "node_modules/pkg", ".hidden"]) {
+				mkdirSync(join(p.dir, skip), { recursive: true });
+				writeFileSync(join(p.dir, skip, "c.ts"), plan);
+			}
+			expect(planFolders(p.dir)).toEqual(["", "deploy", "scripts"]);
+		} finally {
+			p.cleanup();
+		}
+	});
+
+	test("creates a tsconfig covering those folders, or leaves one alone", () => {
+		const p = tempProject(EXAMPLE);
+		try {
+			rmSync(join(p.dir, "tsconfig.json")); // the example has one, for its own plans
+			writeFileSync(join(p.dir, ".gitignore"), "out/");
+			expect(setupEditor(p.dir, ["", "deploy", "scripts"])).toEqual({ tsconfig: "created", gitignore: "added" });
+			expect(JSON.parse(readFileSync(join(p.dir, "tsconfig.json"), "utf8")).include).toEqual(["*.ts", "deploy/**/*.ts", "scripts/**/*.ts", ".quench"]);
+			expect(readFileSync(join(p.dir, ".gitignore"), "utf8")).toBe("out/\n# quench: generated types\n.quench/\n");
+			expect(setupEditor(p.dir, ["deploy"])).toEqual({ tsconfig: "has-mapping", gitignore: "present" });
+		} finally {
+			p.cleanup();
+		}
+	});
+});
