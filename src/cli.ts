@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { homedir, hostname } from "node:os";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { isAddress } from "viem";
@@ -23,7 +23,8 @@ import { checkRecords, isProblem } from "./check.ts";
 import { Store } from "./store.ts";
 import { findRoot, loadProject } from "./project.ts";
 import { simulate } from "./script/engine.ts";
-import { scaffold, TSCONFIG_HINT } from "./script/scaffold.ts";
+import type { EditorSetup } from "./script/scaffold.ts";
+import { planFolders, scaffold, setupEditor, TSCONFIG_HINT } from "./script/scaffold.ts";
 import { writeTypes } from "./script/typegen.ts";
 import { formatPlan, planJSON } from "./script/plan.ts";
 import type { QuenchServer, ServerOptions } from "./server.ts";
@@ -36,7 +37,7 @@ usage:
   quench [options]              pick a contract and deploy it from the browser
   quench <plan.ts> [options]    review a deployment plan in the browser and run it
   quench new <plan.ts>          start a deployment plan (+ editor types)
-  quench types                  regenerate editor types (.quench/quench.d.ts)
+  quench types                  editor types for plans (.quench/quench.d.ts, + tsconfig.json if none)
   quench rpc [<url> | rm <chain>]  list, save or forget default RPCs (saving asks the
                                 URL for its chain id)
   quench etherscan [<key> | rm] show, save or forget the Etherscan API key
@@ -477,11 +478,19 @@ async function loadForTypes(values: Values, quiet = false) {
 async function typesCommand(values: Values) {
 	const { project, contracts } = await loadForTypes(values);
 	const file = writeTypes(project.root, contracts);
-	console.log(`  ${c.green("wrote")} ${relative(process.cwd(), file) || file}`);
-	const tsconfig = join(project.root, "tsconfig.json");
-	if (!existsSync(tsconfig) || !/"quench"\s*:/.test(readFileSync(tsconfig, "utf8"))) {
-		console.log(c.gray(`  for editor types, map "quench" to it in tsconfig.json: ${TSCONFIG_HINT}`));
-	}
+	const rel = (p: string) => relative(process.cwd(), p) || p;
+	console.log(`  ${c.green("wrote")}   ${rel(file)}`);
+	// the plans where they are, else where `quench new` would put them
+	const folders = planFolders(project.root);
+	printSetup(setupEditor(project.root, folders.length ? folders : ["deploy"]), project.root);
+}
+
+/** What setupEditor did, or what to do by hand. */
+function printSetup(r: EditorSetup, root: string) {
+	const rel = (p: string) => relative(process.cwd(), p) || p;
+	if (r.tsconfig === "created") console.log(`  ${c.green("created")} ${rel(join(root, "tsconfig.json"))} ${c.gray('(maps "quench" to the types)')}`);
+	if (r.tsconfig === "needs-mapping") console.log(c.yellow(`  add to your tsconfig.json for editor types: ${TSCONFIG_HINT}`));
+	if (r.gitignore === "added") console.log(`  ${c.green("added")}   .quench/ to .gitignore`);
 }
 
 async function newCommand(path: string | undefined, values: Values) {
@@ -494,9 +503,7 @@ async function newCommand(path: string | undefined, values: Values) {
 	const rel = (p: string) => relative(process.cwd(), p) || p;
 	console.log(`  ${c.green("created")} ${rel(r.plan)}${pick ? c.gray(` (deploys ${pick.name}; edit the arguments)`) : ""}`);
 	console.log(`  ${c.green("wrote")}   ${rel(join(project.root, ".quench", "quench.d.ts"))} ${c.gray("(editor types; regenerated on every run)")}`);
-	if (r.tsconfig === "created") console.log(`  ${c.green("created")} ${rel(join(project.root, "tsconfig.json"))} ${c.gray('(maps "quench" to the types)')}`);
-	if (r.tsconfig === "needs-mapping") console.log(c.yellow(`  add to your tsconfig.json for editor types: ${TSCONFIG_HINT}`));
-	if (r.gitignore === "added") console.log(`  ${c.green("added")}   .quench/ to .gitignore`);
+	printSetup(r, project.root);
 	console.log();
 	console.log(`  next: ${c.bold(`quench ${rel(r.plan)} --dry`)}`);
 }

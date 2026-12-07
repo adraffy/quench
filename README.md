@@ -212,8 +212,10 @@ quench deploy/example.ts --dry                  # simulate and print the plan, t
 quench deploy/example.ts --dry --set symbol=EXX # a value for a prompt
 quench deploy/example.ts --json                 # the plan as JSON (CI)
 quench deploy/example.ts --dry --from 0xabc…    # simulate as this sender, an address or ENS name (see below for the default)
-quench types                                    # regenerate editor types
+quench types                                    # editor types for plans you already have
 ```
+
+- **Editor types.** `quench new` and `quench types` write `.quench/quench.d.ts` from your build. When the project has no `tsconfig.json`, they create one that maps `import … from "quench"` to those types. That makes your editor check contract names, arguments and methods, with no `node_modules`. `quench types` covers the folders that already hold plans (or `deploy/`), and suits a fresh clone or plans you wrote by hand. An existing `tsconfig.json` is never edited: they print the line to add. Both add `.quench/` to an existing `.gitignore`, and every quench run refreshes the types.
 
 - **Simulate.** quench first runs the plan on an anvil fork of the target chain, so nothing is sent. Errors (a version mismatch, a revert, a bad argument) stop with the unit and line, and quench exits without opening the browser. A sender without enough ether is still simulated; the plan says how much it has and about how much it needs.
 - **Sender.** In the terminal, a plan is simulated as `--from`, else `QUENCH_FROM_<chainId>` (see [From a Safe](#from-a-safe)), else the last deployer on record, else a funded placeholder. In the page, connecting a wallet simulates it again as that wallet (a Safe stays the sender).

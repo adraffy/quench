@@ -39,7 +39,7 @@ A unit's key is a name (letters, digits, `_` and `$`), unique in the plan, and n
 - `quench` also exports these viem helpers: `parseEther`, `parseUnits`, `formatEther`, `formatUnits`, `getAddress`, `keccak256`, `toHex`, `stringToHex`, `encodeAbiParameters`, `namehash`, `labelhash`, `zeroAddress` and `zeroHash`.
 - The plan runs once to simulate and again to execute, so side effects in its functions (requests, files) happen each time.
 
-**Editor types.** quench writes `.quench/quench.d.ts` from your build output on every run (or `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` adds this when there's no tsconfig, and adds `.quench/` to an existing `.gitignore`), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
+**Editor types.** quench writes `.quench/quench.d.ts` from your build output on every run (or `quench types`). Mapped in `tsconfig.json` as `"paths": { "quench": ["./.quench/quench.d.ts"] }` (`quench new` and `quench types` add this when there's no tsconfig, and add `.quench/` to an existing `.gitignore`), it makes your editor check contract names, constructor arguments, method names and argument types, return values, recorded labels for `use`, and that each unit only uses earlier ones. It needs no `node_modules`.
 
 **Versions from the page.** When a deploy's version is recorded with other code or arguments (say, after changing a prompt), the plan stops at that unit and offers **Deploy as vN** (the next free version). A reused deploy offers **Deploy vN instead**. Either sets that unit's version for the session, as if the plan file said `{ version: N }`, shown as "version set here" with a link back to the plan's. The page sends these with `POST /api/plan/simulate {versions: {key: N}}`; the live run uses the same ones. To keep it, put the version in the plan file.
 
@@ -74,7 +74,7 @@ Why a chain of units instead of a free-form `async` script:
 The plan lives in the user's project, which doesn't depend on quench (it's installed globally).
 
 - **At runtime** quench registers `"quench"` as a Bun virtual module (`plugin({ setup(b) { b.module("quench", …) } })`) before importing the plan, so the import resolves to quench's own script runtime. Nothing to install. (Checked: a plain `onResolve` hook doesn't catch bare imports from files outside the package; the virtual module does.)
-- **In the editor** types come from `.quench/quench.d.ts`, generated from the artifacts. `quench new` adds a small `tsconfig.json` mapping `"quench"` to it, only if the project has none; otherwise it, like `quench types`, prints the lines to add. The generated types are self-contained (no viem), so they work without `node_modules`.
+- **In the editor** types come from `.quench/quench.d.ts`, generated from the artifacts. `quench new` and `quench types` add a small `tsconfig.json` mapping `"quench"` to it, only if the project has none; otherwise they print the line to add. Its `include` covers the new plan's folder (`quench new`) or the folders already holding plans, `.ts` files that import "quench" a few levels down, `lib/`, `node_modules/` and build output aside (`quench types`; `deploy/` if there are none). The generated types are self-contained (no viem), so they work without `node_modules`.
 
 ### Typegen
 

@@ -1,6 +1,7 @@
-// `quench new <plan.ts>`: a starter plan, plus the editor setup for `import … from "quench"`.
+// `quench new <plan.ts>`: a starter plan, plus the editor setup for `import … from "quench"`
+// (which `quench types` also does, for plans that exist already).
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { AbiParameter } from "viem";
 import type { Contract } from "../artifacts.ts";
@@ -68,20 +69,59 @@ export default plan()
 `;
 }
 
-export type ScaffoldResult = { plan: string; tsconfig: "created" | "has-mapping" | "needs-mapping"; gitignore: "added" | "present" | "none" };
+export type EditorSetup = { tsconfig: "created" | "has-mapping" | "needs-mapping"; gitignore: "added" | "present" | "none" };
+export type ScaffoldResult = EditorSetup & { plan: string };
 
 /** Write the starter plan and set up the editor. Never overwrites a plan; never edits an existing tsconfig. */
 export function scaffold(root: string, planPath: string, contract: Contract | undefined): ScaffoldResult {
 	if (existsSync(planPath)) throw new QuenchError(`${relative(process.cwd(), planPath) || planPath} already exists`);
 	mkdirSync(dirname(planPath), { recursive: true });
 	writeFileSync(planPath, starterPlan(contract).replace("<this file>", relative(root, planPath)));
+	return { plan: planPath, ...setupEditor(root, [relative(root, dirname(planPath))]) };
+}
 
-	let tsconfig: ScaffoldResult["tsconfig"];
+/** Folders quench doesn't look in for plans: dependencies, build output, records. */
+const SKIP = new Set(["node_modules", "lib", "out", "cache", "broadcast", "deployments", "dependencies"]);
+
+/**
+ * The folders (relative to `root`, "" for the root) holding plans: .ts files that import "quench".
+ * Searched a few levels down; dot-folders and those in SKIP are left out.
+ */
+export function planFolders(root: string, depth = 3): string[] {
+	const found = new Set<string>();
+	const walk = (dir: string, level: number) => {
+		let entries;
+		try {
+			entries = readdirSync(join(root, dir), { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const e of entries) {
+			if (e.name.startsWith(".")) continue;
+			const rel = dir ? `${dir}/${e.name}` : e.name;
+			if (e.isDirectory()) {
+				if (level < depth && !SKIP.has(e.name)) walk(rel, level + 1);
+			} else if (/\.m?ts$/.test(e.name) && !e.name.endsWith(".d.ts") && /from\s+["']quench["']/.test(readFileSync(join(root, rel), "utf8"))) {
+				found.add(dir);
+			}
+		}
+	};
+	walk("", 0);
+	// a folder inside another found one is already covered by its pattern
+	return [...found].filter((d) => ![...found].some((o) => o !== d && (o === "" ? false : d.startsWith(`${o}/`)))).sort();
+}
+
+/**
+ * Make `import … from "quench"` typed in the editor: a tsconfig.json mapping it to the generated
+ * types, covering the plans in `folders` (relative to `root`), when the project has none; and
+ * .quench/ in an existing .gitignore. An existing tsconfig.json is never edited.
+ */
+export function setupEditor(root: string, folders: string[]): EditorSetup {
+	let tsconfig: EditorSetup["tsconfig"];
 	const tsconfigPath = join(root, "tsconfig.json");
 	if (!existsSync(tsconfigPath)) {
-		const dir = relative(root, dirname(planPath)) || ".";
-		writeFileSync(
-			tsconfigPath,
+		const include = [...new Set(folders.map((d) => (d === "" || d === "." ? "*.ts" : `${d}/**/*.ts`))), ".quench"];
+		const text =
 			JSON.stringify(
 				{
 					// for deployment plans run by quench; forge ignores this file
@@ -94,18 +134,20 @@ export function scaffold(root: string, planPath: string, contract: Contract | un
 						skipLibCheck: true,
 						paths: { quench: [TYPES_PATH] },
 					},
-					include: [dir === "." ? "*.ts" : `${dir}/**/*.ts`, ".quench"],
+					include,
 				},
 				null,
 				"\t",
-			) + "\n",
-		);
+			) + "\n";
+		const tmp = `${tsconfigPath}.${process.pid}.tmp`;
+		writeFileSync(tmp, text);
+		renameSync(tmp, tsconfigPath);
 		tsconfig = "created";
 	} else {
 		tsconfig = /"quench"\s*:/.test(readFileSync(tsconfigPath, "utf8")) ? "has-mapping" : "needs-mapping";
 	}
 
-	let gitignore: ScaffoldResult["gitignore"] = "none";
+	let gitignore: EditorSetup["gitignore"] = "none";
 	const gi = join(root, ".gitignore");
 	if (existsSync(gi)) {
 		const text = readFileSync(gi, "utf8");
@@ -115,7 +157,7 @@ export function scaffold(root: string, planPath: string, contract: Contract | un
 			gitignore = "added";
 		}
 	}
-	return { plan: planPath, tsconfig, gitignore };
+	return { tsconfig, gitignore };
 }
 
 export const TSCONFIG_HINT = `"compilerOptions": { "paths": { "quench": ["${TYPES_PATH}"] } }`;
