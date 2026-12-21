@@ -65,6 +65,22 @@ export async function latestCommit(repo: string): Promise<string> {
 	return sha;
 }
 
+/** The version npm's `latest` tag points at; undefined if the registry can't say (bun then decides). */
+export async function latestVersion(registry = "https://registry.npmjs.org"): Promise<string | undefined> {
+	try {
+		const res = await fetch(`${registry}/${PKG.replace("/", "%2f")}/latest`, { signal: AbortSignal.timeout(10_000) });
+		const { version } = (await res.json()) as { version?: unknown };
+		return res.ok && typeof version === "string" ? version : undefined;
+	} catch {
+		return;
+	}
+}
+
+/** Is `installed` the one wanted: that npm version, or (GitHub) an abbreviation of that commit? */
+export function isWanted(installed: string | undefined, want: string, github: boolean): boolean {
+	return !!installed && (github ? want.startsWith(installed) : installed === want);
+}
+
 /** The installed commit (GitHub installs) or version, from the global bun.lock. */
 export function installedVersion(globalDir: string): string | undefined {
 	let lock: string;
@@ -101,24 +117,23 @@ export async function upgrade() {
 		);
 	}
 	let target = upgradeSpec(how.spec);
-	let want: string | undefined; // the commit we expect to end up on (GitHub installs)
 	const before = installedVersion(how.globalDir);
 	const repo = githubRepo(how.spec);
-	if (repo) {
-		want = await latestCommit(repo);
-		if (before && want.startsWith(before)) {
-			console.log(c.green(`  already up to date (${before})`));
-			return;
-		}
-		target = `${PKG}@github:${repo}#${want.slice(0, 7)}`;
+	const npm = target === `${PKG}@latest`;
+	// the commit (GitHub) or version (npm) we expect to end up on
+	const want = repo ? await latestCommit(repo) : npm ? await latestVersion() : undefined;
+	if (want && isWanted(before, want, !!repo)) {
+		console.log(c.green(`  already up to date (${before})`));
+		return;
 	}
+	if (repo) target = `${PKG}@github:${repo}#${want!.slice(0, 7)}`;
 	// <BUN_INSTALL>/install/global → reinstall into the same place, whatever $BUN_INSTALL says now
 	const bunInstall = dirname(dirname(how.globalDir));
 	console.log(c.gray(`  current   ${before ?? "unknown"}`));
 	if (!(await bunGlobal(bunInstall, ["add", "-g", target]))) throw new QuenchError("upgrade failed (see bun's output above)");
 
 	let after = installedVersion(how.globalDir);
-	const stale = want ? !after || !want.startsWith(after) : after === before;
+	const stale = want ? !isWanted(after, want, !!repo) : after === before;
 	if (stale) {
 		// bun can keep the old commit (its lockfile wins); removing first forces a fresh install.
 		// Only done after a successful add, so a network failure never leaves quench uninstalled.
@@ -129,8 +144,8 @@ export async function upgrade() {
 		}
 		after = installedVersion(how.globalDir);
 	}
-	if (want && (!after || !want.startsWith(after))) {
-		throw new QuenchError(`still on ${after ?? "an unknown version"} instead of ${want.slice(0, 7)}; run: bun remove -g ${PKG} && bun add -g github:${repo}`);
+	if (want && !isWanted(after, want, !!repo)) {
+		throw new QuenchError(`still on ${after ?? "an unknown version"} instead of ${repo ? want.slice(0, 7) : want}; run: bun remove -g ${PKG} && bun add -g ${repo ? `github:${repo}` : PKG}`);
 	}
 	console.log(after && after === before ? c.green(`  already up to date (${after})`) : c.green(`  upgraded ${before ?? "?"} → ${after ?? "?"}`));
 	console.log(c.gray("  restart quench to use the new version"));

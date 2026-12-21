@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { detectInstall, githubRepo, installedVersion, upgradeSpec } from "../src/upgrade.ts";
+import { detectInstall, githubRepo, installedVersion, isWanted, latestVersion, upgradeSpec } from "../src/upgrade.ts";
 
 function fakeGlobal(spec: string, lockEntry: string) {
 	const bun = mkdtempSync(join(tmpdir(), "quench-bun-"));
@@ -36,6 +36,35 @@ test("upgradeSpec: latest main for GitHub (dropping a pinned commit), latest for
 	expect(upgradeSpec("github:adraffy/quench#db356ff")).toBe("@adraffy/quench@github:adraffy/quench");
 	expect(upgradeSpec("^0.1.0")).toBe("@adraffy/quench@latest");
 	expect(upgradeSpec("")).toBe("@adraffy/quench@latest");
+});
+
+test("already on the latest: an npm version exactly, a GitHub commit by its abbreviation", () => {
+	expect(isWanted("0.1.0", "0.1.0", false)).toBe(true);
+	expect(isWanted("0.1.1", "0.1.10", false)).toBe(false);
+	expect(isWanted("b4c2f09", "b4c2f09aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true)).toBe(true);
+	expect(isWanted(undefined, "0.1.0", false)).toBe(false);
+});
+
+test("latestVersion: npm's latest tag, or undefined when the registry can't say", async () => {
+	const paths: string[] = [];
+	let published = true;
+	const registry = Bun.serve({
+		port: 0,
+		fetch(req) {
+			paths.push(new URL(req.url).pathname);
+			return published ? Response.json({ version: "0.2.0" }) : Response.json({ error: "Not found" }, { status: 404 });
+		},
+	});
+	const url = `http://127.0.0.1:${registry.port}`;
+	try {
+		expect(await latestVersion(url)).toBe("0.2.0");
+		expect(paths).toEqual(["/@adraffy%2fquench/latest"]);
+		published = false;
+		expect(await latestVersion(url)).toBeUndefined();
+	} finally {
+		await registry.stop(true);
+	}
+	expect(await latestVersion(url)).toBeUndefined();
 });
 
 test("githubRepo", () => {
