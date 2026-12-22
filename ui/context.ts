@@ -28,7 +28,7 @@ export type AppCtx = {
 	refreshJobs(): void;
 	verify(d: { label: string; version: number }, v: Verifier): void;
 	candidates(internalType: string): Promise<Candidates>;
-	saveSettings(patch: { etherscanKey?: string | null; showPrices?: boolean }): Promise<void>;
+	saveSettings(patch: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean }): Promise<void>;
 	openSettings(): void;
 	explorer(kind: "address" | "tx", v: Address | string): string | undefined;
 };

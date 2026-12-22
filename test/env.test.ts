@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { globalEnvFile, loadEnvFiles, parseEnv } from "../src/env.ts";
-import { etherscanKeySource, verifierAvailability } from "../src/verify.ts";
+import { blockscoutTarget } from "../src/blockscout.ts";
+import { challengeHint, cleanOutput, etherscanKeySource, runVerify, verifierAvailability, verifyEnv } from "../src/verify.ts";
 
 test("parseEnv", () => {
 	expect(
@@ -58,7 +59,38 @@ test("Blockscout: available when the chain has an explorer", async () => {
 	expect(verifierAvailability(config, {}, {}, { explorer: "https://base.blockscout.com/", chainId: 8453 }).blockscout).toBeNull();
 	expect(verifierAvailability(config, {}, {}, { chainId: 59144 }).blockscout).toMatch(/QUENCH_BLOCKSCOUT_59144/);
 	// your own instance wins over the registry (no network needed)
-	expect(await blockscoutExplorer(31337, { QUENCH_BLOCKSCOUT_31337: "https://scout.example" })).toBe("https://scout.example/");
+	expect(await blockscoutExplorer(31337, { QUENCH_BLOCKSCOUT_31337: "https://scout.example" })).toEqual({ url: "https://scout.example/", hosted: false });
+});
+
+test("Blockscout: a key goes through their API host, only for explorers they run", () => {
+	const theirs = { url: "https://eth.blockscout.com/", hosted: true };
+	expect(blockscoutTarget(1, theirs)).toEqual({ url: "https://eth.blockscout.com/api/" });
+	expect(blockscoutTarget(1, theirs, "proapi_x")).toEqual({ url: "https://api.blockscout.com/v2/api?chain_id=1", key: "proapi_x" });
+	expect(blockscoutTarget(1, { url: "https://scout.example/", hosted: false }, "proapi_x")).toEqual({ url: "https://scout.example/api/" });
+	expect(challengeHint({ hosted: true, hasKey: false }).needsKey).toBe(true);
+	expect(challengeHint({ hosted: true, hasKey: true }).needsKey).toBeUndefined();
+	expect(challengeHint({ hosted: false, hasKey: false }).needsKey).toBeUndefined();
+});
+
+test("Blockscout never gets the Etherscan key", () => {
+	const env = { ETHERSCAN_API_KEY: "secret", VERIFIER_API_KEY: "other" };
+	// forge prefers VERIFIER_API_KEY, even empty, over the environment's and foundry.toml's Etherscan keys
+	expect(verifyEnv(env, "blockscout").VERIFIER_API_KEY).toBe("");
+	expect(verifyEnv(env, "blockscout", "proapi_x").VERIFIER_API_KEY).toBe("proapi_x");
+	expect(verifyEnv(env, "etherscan")).toBe(env);
+});
+
+test("runVerify notices an explorer that answers with a browser check, and hides keys", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "quench-forge-"));
+	const forge = join(dir, "forge");
+	writeFileSync(forge, `#!/bin/sh\necho "key $VERIFIER_API_KEY"\necho 'res="<!DOCTYPE html><title>Just a moment...</title></html>"' >&2\nexit 1\n`, { mode: 0o755 });
+	const env = verifyEnv({ PATH: process.env.PATH }, "blockscout", "proapi_secret");
+	expect(await runVerify(dir, [], env, forge)).toEqual({ ok: false, challenged: true, output: 'key …\nres="(an HTML page)"' });
+});
+
+test("forge's output, cleaned for the page", () => {
+	const raw = `Verifying on blockscout...\n\x1b[2m2026-12-21T23:53:06.301492Z\x1b[0m \x1b[31mERROR\x1b[0m \x1b[2metherscan\x1b[0m\x1b[2m:\x1b[0m Failed to deserialize response: expected value at line 1 column 1 \x1b[3mres\x1b[0m\x1b[2m=\x1b[0m"<!DOCTYPE html><html><title>Just a moment...</title></html>"\nError: https://x/?apikey=proapi_secret`;
+	expect(cleanOutput(raw, ["proapi_secret", undefined, ""])).toBe('Verifying on blockscout...\nERROR etherscan: Failed to deserialize response: expected value at line 1 column 1 res="(an HTML page)"\nError: https://x/?apikey=…');
 });
 
 test("summarizeBuild", async () => {

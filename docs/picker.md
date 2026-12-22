@@ -122,7 +122,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/storage?contract=` | storage layout (`src/storage.ts`): the artifact's `storageLayout` if forge wrote one, else `forge inspect <fqn> storageLayout --json` with the build's profile (in memory; out/ untouched), flagged `edited` when a source changed since the build; cached per artifact |
 | `GET /api/source?contract=&path=` | one of those files' text; only files in the contract's metadata that resolve inside the project |
 | `GET /api/artifact`, `/api/standard-json`, `/api/abi` | downloads |
-| `GET/POST /api/settings`, `GET /api/price` | Etherscan key and `showPrices`; the gas token's USD price (`src/price.ts`: a fixed table of tokens, since symbols collide across exchanges; `{disabled}` when prices are off) |
+| `GET/POST /api/settings`, `GET /api/price` | Etherscan and Blockscout keys (masked) and `showPrices`; the gas token's USD price (`src/price.ts`: a fixed table of tokens, since symbols collide across exchanges; `{disabled}` when prices are off) |
 | `POST /api/dev/rpc` | anvil only: the built-in wallet's RPC (a fixed list of methods; sends only from anvil's accounts) |
 | `GET /api/ping` | heartbeat (every 3s): the page shows a banner when quench stops, and `out` says whether `out/` changed under quench (`src/outwatch.ts`) |
 | `POST /api/rebuild` | `forge build` with quench's profile (or reload `out/` with `--no-build`), then use the new artifacts; refused during a plan run |
@@ -230,10 +230,10 @@ forge verify-contract <address> <path:Name> \
   --verifier etherscan|sourcify|blockscout --watch
   [--evm-version <v>] [--via-ir]             # as recorded
   [--libraries <path:Name>:<address> …]      # each linked library
-  [--verifier-url https://<explorer>/api/]   # blockscout
+  [--verifier-url https://<explorer>/api/ | https://api.blockscout.com/v2/api?chain_id=<id>]   # blockscout
 ```
 
-Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's global `.env` via Settings or `quench etherscan`) or `foundry.toml` `[etherscan]`; if missing, the Etherscan checkbox is disabled with a hint. Sourcify needs no key. Blockscout needs no key, only the chain's explorer (`src/blockscout.ts`: `QUENCH_BLOCKSCOUT_<chainId>`, else Blockscout's registry at chains.blockscout.com, looked up once when quench starts); without one its checkbox is disabled with a hint. Success is written into the record. Solar builds can't be verified yet; quench says so.
+Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's global `.env` via Settings or `quench etherscan`) or `foundry.toml` `[etherscan]`; if missing, the Etherscan checkbox is disabled with a hint. Sourcify needs no key. Blockscout needs only the chain's explorer (`src/blockscout.ts`: `QUENCH_BLOCKSCOUT_<chainId>`, else Blockscout's registry at chains.blockscout.com, looked up once when quench starts); without one its checkbox is disabled with a hint. With `BLOCKSCOUT_API_KEY` (same places, or `quench blockscout`), and an explorer the registry says Blockscout hosts, forge submits to `api.blockscout.com` (`blockscoutTarget`), since their own explorers answer scripts with a Cloudflare check. forge would otherwise send the Etherscan key to Blockscout, so its own key, or an empty one, goes in `VERIFIER_API_KEY` (`verifyEnv`). forge's output is cleaned for the page (`cleanOutput`: no terminal colors, HTML pages or keys); a failed job can carry a `hint`, `needsKey` and `manual` (the explorer's own verification page), shown in the *why?* dialog. Success is written into the record. Solar builds can't be verified yet; quench says so.
 
 ## Wallet (UI)
 

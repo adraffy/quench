@@ -116,3 +116,12 @@ test("quench types: writes the types and, with no tsconfig.json, one that maps \
 		p.cleanup();
 	}
 }, 120_000);
+
+test("quench blockscout: save, show masked, remove", () => {
+	const env = { QUENCH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "quench-config-")), BLOCKSCOUT_API_KEY: undefined };
+	expect(quenchEnv(env, "blockscout").out).toContain("no Blockscout API key");
+	expect(quenchEnv(env, "blockscout", "ABCDEFGHIJ1234567890").err).toContain("doesn't look like a Blockscout API key (they start with proapi_)");
+	expect(quenchEnv(env, "blockscout", "proapi_abcdefghijkl").out).toContain("saved the Blockscout API key");
+	expect(quenchEnv(env, "blockscout").out).toContain("proa…ijkl");
+	expect(quenchEnv(env, "blockscout", "rm").out).toContain("removed the saved Blockscout API key");
+});

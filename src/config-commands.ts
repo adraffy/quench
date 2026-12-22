@@ -1,4 +1,4 @@
-// `quench rpc` and `quench etherscan`: defaults kept in quench's global .env (owner-only),
+// `quench rpc`, `quench etherscan` and `quench blockscout`: defaults kept in quench's global .env (owner-only),
 // so a shell variable or the project's .env can still override them.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { createPublicClient, http } from "viem";
 import { findChain, redact, unknownChain } from "./chain.ts";
 import { c } from "./color.ts";
-import { globalEnvFile, loadEnvFiles, parseEnv, rpcVar, setGlobalEnv } from "./env.ts";
+import { API_KEYS, globalEnvFile, loadEnvFiles, maskKey, notAKey, parseEnv, rpcVar, setGlobalEnv } from "./env.ts";
 import { QuenchError } from "./errors.ts";
 
 const tilde = (p: string) => p.replace(homedir(), "~");
@@ -15,11 +15,6 @@ const RPC_USAGE = `usage:
   quench rpc                 list saved RPCs
   quench rpc <url>           save the default RPC for the chain it serves (asks it for eth_chainId)
   quench rpc rm <chain>      forget a chain's saved RPC (id or name)`;
-
-const ETHERSCAN_USAGE = `usage:
-  quench etherscan           show the Etherscan API key in use
-  quench etherscan <key>     save it
-  quench etherscan rm        forget it`;
 
 /** Where a variable comes from: the shell, the project's .env, or the global .env. */
 function sourceOf(name: string, sources: Record<string, string>) {
@@ -117,30 +112,37 @@ export async function rpcCommand(args: string[], values: { chain?: string }) {
 	overridden(name, sources);
 }
 
-export async function etherscanCommand(args: string[]) {
+/** `quench etherscan` and `quench blockscout`: show, save or forget an API key. */
+export async function keyCommand(command: keyof typeof API_KEYS, args: string[]) {
 	const sources = loadEnvFiles(process.cwd());
 	const [first] = args;
-	const name = "ETHERSCAN_API_KEY";
+	const { name, what, format } = API_KEYS[command];
 
 	if (first === undefined) {
 		const key = process.env[name];
 		if (!key) {
-			console.log(`  no Etherscan API key ${c.gray("— save one with")} quench etherscan <key> ${c.gray("(or add [etherscan] to foundry.toml)")}`);
+			const also = command === "etherscan" ? "(or add [etherscan] to foundry.toml)" : "(get one at dev.blockscout.com)";
+			console.log(`  no ${what} ${c.gray("— save one with")} quench ${command} <key> ${c.gray(also)}`);
 			return;
 		}
 		const from = sourceOf(name, sources)!;
-		const masked = key.length > 8 ? `${key.slice(0, 4)}…${key.slice(-4)}` : "…";
-		console.log(`  ${masked} ${c.gray(from === "shell" ? "(shell)" : `(${tilde(from)})`)}`);
+		console.log(`  ${maskKey(key)} ${c.gray(from === "shell" ? "(shell)" : `(${tilde(from)})`)}`);
 		return;
 	}
 
 	if (first === "rm" || first === "remove") {
-		forget(name, "Etherscan API key", sources);
+		forget(name, what, sources);
 		return;
 	}
 
-	if (!/^[A-Za-z0-9]{10,100}$/.test(first)) throw new QuenchError(`that doesn't look like an Etherscan API key\n${ETHERSCAN_USAGE}`);
+	if (!format.test(first)) {
+		throw new QuenchError(`${notAKey(API_KEYS[command])}
+usage:
+  quench ${command}           show the ${what} in use
+  quench ${command} <key>     save it
+  quench ${command} rm        forget it`);
+	}
 	const file = setGlobalEnv(name, first);
-	console.log(`  ${c.green("saved")} the Etherscan API key ${c.gray(`(${name} in ${tilde(file)})`)}`);
+	console.log(`  ${c.green("saved")} the ${what} ${c.gray(`(${name} in ${tilde(file)})`)}`);
 	overridden(name, sources);
 }

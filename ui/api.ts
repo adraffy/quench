@@ -47,8 +47,12 @@ export type Settings = {
 	globalEnvFile: string;
 	/** the server's home folder, to show paths as ~/… */
 	home: string;
-	etherscan: { set: boolean; masked: string | null; source: string | null; overridden: boolean };
+	etherscan: KeyInfo;
+	blockscout: KeyInfo;
 };
+
+/** an API key: masked, and where it's from; `overridden` when that's the shell or the project's .env */
+export type KeyInfo = { set: boolean; masked: string | null; source: string | null; overridden: boolean };
 
 /** USD price of the chain's gas token (src/price.ts) */
 export type Price = { usd: number; symbol: string; source: string; at: number } | { disabled: true } | { unsupported: string } | { error: string };
@@ -83,7 +87,14 @@ export type VerifyJob = {
 	version: number;
 	verifier: Verifier;
 	status: "running" | "verified" | "failed";
+	/** what forge printed, as plain text */
 	output: string;
+	/** why it failed and what to do, when quench knows */
+	hint?: string;
+	/** a Blockscout API key would get past it */
+	needsKey?: boolean;
+	/** the explorer's own page for verifying it by hand */
+	manual?: string;
 	startedAt: number;
 };
 
