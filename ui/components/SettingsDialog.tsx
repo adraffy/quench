@@ -133,7 +133,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 	);
 }
 
-/** One API key: whether it's set and from where, a field to replace it, and a button to forget it. */
+/** One API key: whether it's set and from where, buttons to check or forget it, and a field to replace it. */
 function ApiKeyField({ id, title, info, unset, variable, value, onChange, busy, onRemove, check, onCheck, children }: {
 	id: string;
 	title: string;
@@ -160,11 +160,19 @@ function ApiKeyField({ id, title, info, unset, variable, value, onChange, busy, 
 					<>
 						<Badge variant="secondary" className="font-mono">{info.masked ?? "set"}</Badge>
 						<span className="truncate text-xs text-muted-foreground" title={info.source ?? ""}>from {home(info.source ?? "")}</span>
-						{info.masked && (
-							<Button type="button" variant="outline" size="xs" className="ml-auto" disabled={check === "checking"} aria-label={`Check the ${title} key`} onClick={onCheck}>
-								{check === "checking" && <Loader2 className="animate-spin" />} Check
-							</Button>
-						)}
+						{/* what can be done with the saved key; the field below is for a new one */}
+						<span className="ml-auto flex shrink-0 items-center gap-1.5">
+							{info.masked && (
+								<Button type="button" variant="outline" size="xs" disabled={check === "checking"} aria-label={`Check the ${title} key`} onClick={onCheck}>
+									{check === "checking" && <Loader2 className="animate-spin" />} Check
+								</Button>
+							)}
+							{info.source === settings?.globalEnvFile && (
+								<Button type="button" variant="outline" size="icon-xs" title="Remove the saved key" aria-label={`Remove the saved ${title} key`} disabled={busy} onClick={onRemove}>
+									<Trash2 />
+								</Button>
+							)}
+						</span>
 					</>
 				) : (
 					<span className="text-xs text-muted-foreground">{unset}</span>
@@ -176,22 +184,15 @@ function ApiKeyField({ id, title, info, unset, variable, value, onChange, busy, 
 				</p>
 			)}
 			{info?.overridden && <p className="text-xs text-warning">Your shell or the project's .env sets {variable}, which takes priority over the key saved here.</p>}
-			<div className="flex gap-2">
-				<Input
-					id={id}
-					className="font-mono text-xs"
-					autoComplete="off"
-					spellCheck={false}
-					placeholder={info?.set ? "Enter a new key to replace it" : "Paste your key"}
-					value={value}
-					onChange={(ev) => onChange(ev.target.value)}
-				/>
-				{info?.set && info.source === settings?.globalEnvFile && (
-					<Button type="button" variant="outline" size="icon" title="Remove the saved key" disabled={busy} onClick={onRemove}>
-						<Trash2 />
-					</Button>
-				)}
-			</div>
+			<Input
+				id={id}
+				className="font-mono text-xs"
+				autoComplete="off"
+				spellCheck={false}
+				placeholder={info?.set ? "Enter a new key to replace it" : "Paste your key"}
+				value={value}
+				onChange={(ev) => onChange(ev.target.value)}
+			/>
 			<p className="text-xs text-muted-foreground">{children}</p>
 		</div>
 	);
