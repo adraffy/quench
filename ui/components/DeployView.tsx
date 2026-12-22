@@ -275,7 +275,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const version = draft.version.trim() || (preview?.version && (!proxyOn || proxyStep) ? String(preview.version) : "N");
 
 	return (
-		<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+		<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start">
 			<div className="grid min-w-0 gap-4">
 				<div className="grid gap-1">
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -379,15 +379,6 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								? "On anvil, records are kept in a temp folder until quench exits (not saved to deployments/)."
 								: <>Saved to <span className="font-mono">deployments/{session.chain.id}/{label}/v{version}.json</span></>}
 						</p>
-						{!session.anvil && isSolarVersion(contract.compiler) && (
-							<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
-								<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-								<span>{SOLAR_VERIFY_HINT}</span>
-							</p>
-						)}
-						{!session.anvil && !isSolarVersion(contract.compiler) && (
-							<VerifyChoices title="Verify after deploy" value={verifyAfter} onChange={setVerifyAfter} />
-						)}
 						<label className="flex items-start gap-2 text-sm">
 							<Checkbox className="mt-0.5" checked={proxyOn} onCheckedChange={(c) => setProxy({ on: c === true })} />
 							<span>
@@ -428,6 +419,18 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								<Input className="font-mono text-xs" placeholder={contract.library ? "default: 0 (same as forge script)" : "default: keccak256(abi.encode(label, version))"} value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
 							</div>
 						)}
+						{!session.anvil && isSolarVersion(contract.compiler) && (
+							<>
+								<SectionDivider title="Verify after Deploy" />
+								<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+									<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+									<span>{SOLAR_VERIFY_HINT}</span>
+								</p>
+							</>
+						)}
+						{!session.anvil && !isSolarVersion(contract.compiler) && (
+							<VerifyChoices title="Verify after Deploy" value={verifyAfter} onChange={setVerifyAfter} />
+						)}
 					</div>
 				</Section>
 			</div>
@@ -445,6 +448,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						previewing={previewing}
 						localErrors={localErrors}
 						noWallet={!w.account}
+						needsWallet={!w.account && method === "create"}
 						simulatedWithoutWallet={previewSender === PREVIEW_SENDER}
 						phase={phase}
 						price={price}
@@ -487,12 +491,14 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	);
 }
 
-function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, simulatedWithoutWallet, phase, price }: {
+function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, needsWallet, simulatedWithoutWallet, phase, price }: {
 	contract: ContractInfo;
 	preview?: PrepareResult;
 	previewing: boolean;
 	localErrors: { path: string; message: string }[];
 	noWallet: boolean;
+	/** a CREATE address depends on the sender, so there's no preview without one */
+	needsWallet: boolean;
 	simulatedWithoutWallet: boolean;
 	phase: Phase;
 	price: ReturnType<typeof useApp>["price"];
@@ -511,7 +517,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				<div className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
 					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> {up ? "upgraded" : r.adopted ? "recorded" : "deployed"}
 				</div>
-				<Block icon={<MapPin />} label={up ? "Proxy address" : "Deployed address"}><Hex value={r.address} nowrap className="text-success" /></Block>
+				<Block icon={<MapPin />} label={up ? "Proxy address" : "Deployed address"}><Hex value={r.address} nowrap="sm" className="text-success" /></Block>
 				{up && <Row wide label="Implementation"><Implementation u={up} /></Row>}
 				{up ? (
 					<Row wide label="Transaction"><Hex value={up.transactionHash} kind="tx" short /></Row>
@@ -547,7 +553,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 		);
 	}
 	if (!p) {
-		return <p className="text-sm text-muted-foreground">{noWallet ? "Connect a wallet to preview a CREATE deployment." : previewing ? "Simulating…" : "—"}</p>;
+		return <p className="text-sm text-muted-foreground">{needsWallet ? "Connect a wallet to preview a CREATE deployment." : previewing ? "Simulating…" : "—"}</p>;
 	}
 
 	// errors on constructor fields show under the field; others (salt, method, version, value) can be
@@ -565,7 +571,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 						<b>{p.label}</b> <Ver n={p.version!} /> is already deployed, with this code and these arguments (its CREATE2 address proves it), but there's no record of it. Record it instead of deploying again.
 					</span>
 				</div>
-				<Block icon={<MapPin />} label="Deployed address"><Hex value={p.predictedAddress} nowrap className="text-warning" /></Block>
+				<Block icon={<MapPin />} label="Deployed address"><Hex value={p.predictedAddress} nowrap="sm" className="text-warning" /></Block>
 			</div>
 		);
 	}
@@ -577,7 +583,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			{placed.length > 0 && <p className="text-sm text-destructive">Fix the highlighted field{placed.length === 1 ? "" : "s"}.</p>}
 			{p.upgrade && p.predictedAddress && (
 				<>
-					<Block icon={<MapPin />} label="Proxy address"><Hex value={p.predictedAddress} nowrap /></Block>
+					<Block icon={<MapPin />} label="Proxy address"><Hex value={p.predictedAddress} nowrap="sm" /></Block>
 					<Row label="Implementation"><Implementation u={p.upgrade} /></Row>
 					{p.upgrade.call && <Row label="Then calls"><span className="font-mono text-xs">{p.upgrade.call}</span></Row>}
 					<SectionDivider />
@@ -600,7 +606,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 							</>
 						}
 					>
-						<Hex value={p.predictedAddress} nowrap className="text-warning" />
+						<Hex value={p.predictedAddress} nowrap="sm" className="text-warning" />
 						{p.salt && (
 							<span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
 								<Hash className="size-3" /> Salt <span className="font-mono" title={p.salt}>{shortAddr(p.salt)}</span>
