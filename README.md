@@ -323,7 +323,7 @@ It exits with 1 when an address has no code, has different code (immutables asid
 
 ## Verification
 
-Tick *Verify after deploy* (for a plan: *Verification* in the summary), or use the buttons in the *Deployments* tab. quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
+Tick *Verify after Deploy* (for a plan: *Verification* in the summary), or use the buttons in the *Deployments* tab. quench runs `forge verify-contract` with the compiler settings and constructor arguments saved in the record.
 
 - **Sourcify** needs no key.
 - **Etherscan** needs an API key (one Etherscan v2 key works on every chain).

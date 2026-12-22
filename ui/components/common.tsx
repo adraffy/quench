@@ -50,14 +50,17 @@ export function CopyButton({ text, className }: { text: string; className?: stri
 	);
 }
 
-/** Address or tx hash: monospace, copyable, linked to the explorer when there is one. */
-export function Hex({ value, kind = "address", short = false, nowrap = false, className }: { value: string; kind?: "address" | "tx"; short?: boolean; nowrap?: boolean; className?: string }) {
+/**
+ * Address or tx hash: monospace, copyable, linked to the explorer when there is one. `nowrap` keeps a
+ * full one on one line; "sm" lets it wrap on a phone, where it wouldn't fit.
+ */
+export function Hex({ value, kind = "address", short = false, nowrap = false, className }: { value: string; kind?: "address" | "tx"; short?: boolean; nowrap?: boolean | "sm"; className?: string }) {
 	const { explorer } = useApp();
 	const href = explorer(kind, value);
 	const text = short ? shortAddr(value) : value;
 	return (
 		<span className={cn("inline-flex min-w-0 items-center gap-0.5", className)}>
-			<span className={cn("font-mono text-xs", short ? "truncate" : nowrap ? "whitespace-nowrap" : "break-all")} title={value}>{text}</span>
+			<span className={cn("font-mono text-xs", short ? "truncate" : nowrap === "sm" ? "break-all sm:whitespace-nowrap" : nowrap ? "whitespace-nowrap" : "break-all")} title={value}>{text}</span>
 			<CopyButton text={value} />
 			{href && (
 				<Button asChild variant="ghost" size="icon-xs" className="text-muted-foreground">
