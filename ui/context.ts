@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Address } from "viem";
 import type { Heartbeat } from "./hooks/useHeartbeat.ts";
-import type { Candidates, ContractInfo, Deployment, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
+import type { Candidates, ContractInfo, Deployment, KeyCheck, KeyKind, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 
 export type AppCtx = {
 	session: Session;
@@ -28,7 +28,8 @@ export type AppCtx = {
 	refreshJobs(): void;
 	verify(d: { label: string; version: number }, v: Verifier): void;
 	candidates(internalType: string): Promise<Candidates>;
-	saveSettings(patch: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean }): Promise<void>;
+	/** save; resolves with how each new key checked out (one that doesn't work is an error) */
+	saveSettings(patch: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean }): Promise<Partial<Record<KeyKind, KeyCheck>>>;
 	openSettings(): void;
 	explorer(kind: "address" | "tx", v: Address | string): string | undefined;
 };

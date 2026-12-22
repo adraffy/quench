@@ -11,6 +11,8 @@ import { CREATE2_FACTORY, redact } from "./chain.ts";
 import { checkRecords } from "./check.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { adopt, finalize, prepare } from "./deploy.ts";
+import type { KeyCheck, KeyKind } from "./keycheck.ts";
+import { checkKey } from "./keycheck.ts";
 import { API_KEYS, globalConfigDir, globalEnvFile, maskKey, notAKey, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
 import { librarySlots, sameCode } from "./link.ts";
@@ -369,6 +371,9 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		}
 	};
 
+	/** The chain a Blockscout key matters on: this one, when its explorer takes the key; else Ethereum. */
+	const keyChain = () => (blockscout?.hosted ? ctx.chain.chain.id : 1);
+
 	const settingsView = () => {
 		const file = globalEnvFile();
 		return {
@@ -480,14 +485,26 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			} catch {
 				return fail(400, "invalid JSON");
 			}
-			// check both before saving either
-			const keys = ([[API_KEYS.etherscan, body.etherscanKey], [API_KEYS.blockscout, body.blockscoutKey]] as const)
+			// check both (that they look right, then that they work) before saving either
+			const keys = ([["etherscan", body.etherscanKey], ["blockscout", body.blockscoutKey]] as const)
 				.filter(([, given]) => given !== undefined)
-				.map(([k, given]) => ({ ...k, key: typeof given === "string" ? given.trim() : "" }));
+				.map(([kind, given]) => ({ kind, ...API_KEYS[kind], key: typeof given === "string" ? given.trim() : "" }));
 			for (const k of keys) if (k.key && !k.format.test(k.key)) return fail(400, notAKey(k));
+			const checks: Partial<Record<KeyKind, KeyCheck>> = {};
+			await Promise.all(keys.filter((k) => k.key).map(async (k) => void (checks[k.kind] = await checkKey(k.kind, k.key, keyChain()))));
+			const bad = Object.values(checks).filter((r) => r.status === "rejected");
+			if (bad.length) return fail(400, `${bad.map((r) => r.message).join("; ")}. Nothing was saved.`);
 			for (const k of keys) saveKey(k.name, k.key);
 			if (typeof body.showPrices === "boolean") writeSettings({ showPrices: body.showPrices });
-			return json(settingsView());
+			return json({ ...settingsView(), checks });
+		}
+		if (method === "POST" && path === "/api/settings/check") {
+			// the key in use, wherever it's from; the page only ever has it masked
+			const { key: kind } = (await readBody<{ key?: string }>(req)) ?? {};
+			if (kind !== "etherscan" && kind !== "blockscout") return fail(400, "which key?");
+			const key = process.env[API_KEYS[kind].name];
+			if (!key) return fail(400, `no ${API_KEYS[kind].what} is set`);
+			return json(await checkKey(kind, key, keyChain()));
 		}
 		if (method === "GET" && path === "/api/price") {
 			if (!readSettings().showPrices) return json({ disabled: true });

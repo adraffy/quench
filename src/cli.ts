@@ -40,8 +40,9 @@ usage:
   quench types                  editor types for plans (.quench/quench.d.ts, + tsconfig.json if none)
   quench rpc [<url> | rm <chain>]  list, save or forget default RPCs (saving asks the
                                 URL for its chain id)
-  quench etherscan [<key> | rm] show, save or forget the Etherscan API key
-  quench blockscout [<key> | rm]  the same for a Blockscout API key (optional)
+  quench etherscan [<key> | rm] check, save or forget the Etherscan API key
+  quench blockscout [<key> | rm]  the same for a Blockscout API key (optional; --chain checks
+                                that its plan covers that chain)
   quench export [json|md|ts]    recorded addresses for frontends and docs (latest version per
                                 label; --all for every version, --abi to add ABIs, --chain for
                                 one chain, --out <file> to write a file)
@@ -93,7 +94,7 @@ const COMMANDS: Record<string, { run: (args: string[], values: Values) => Promis
 	new: { run: (a, v) => newCommand(a[0], v), args: 1 },
 	rpc: { run: (a, v) => rpcCommand(a, { chain: v.chain as string | undefined }), args: 2 },
 	etherscan: { run: (a) => keyCommand("etherscan", a), args: 1 },
-	blockscout: { run: (a) => keyCommand("blockscout", a), args: 1 },
+	blockscout: { run: (a, v) => keyCommand("blockscout", a, { chain: v.chain as string | undefined }), args: 1 },
 	export: { run: (a, v) => exportCommand(a[0], v), args: 1 },
 	check: { run: (_, v) => checkCommand(v), args: 0 },
 };

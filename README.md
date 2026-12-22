@@ -321,6 +321,8 @@ When one fails, **why?** next to it shows the reason and forge's output.
 
 The easiest way to add a key is `quench etherscan <key>` or `quench blockscout <key>`, or the **Settings** dialog (gear icon). Both save it to quench's global `.env` (see [Settings](#settings)), for all projects. Without a key, the command shows the one in use (masked) and where it comes from; `rm` forgets it.
 
+A new key is tried before it's saved, with one small request to that service: a key it doesn't recognize isn't saved. **Check** in Settings, or the command without a key, tries the one in use and shows what's left of its quota. A Blockscout plan may not cover every chain: Settings checks the chain you're on, and `quench blockscout --chain base` checks another.
+
 quench looks for `ETHERSCAN_API_KEY` and `BLOCKSCOUT_API_KEY` in, from highest priority:
 
 1. your shell environment

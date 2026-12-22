@@ -42,6 +42,7 @@ src/
   blockscout.ts       a chain's Blockscout explorer (registry, or QUENCH_BLOCKSCOUT_<chainId>), and where forge submits (their API host with a key)
   env.ts              .env parsing, global config dir, settings.json
   config-commands.ts  quench rpc / quench etherscan / quench blockscout
+  keycheck.ts         does an API key work (one read of Etherscan or Blockscout; tests use startKeyApi)
   export.ts           quench export (json, md, ts) and the Deployments tab's Export menu
   safe.ts             Safe senders: detection, the Transaction Builder file, finding the Safe's execution of an exported batch
   check.ts            quench check and the Deployments tab's Status: records vs code on chain (immutables masked) and vs the build

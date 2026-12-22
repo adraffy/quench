@@ -1,7 +1,9 @@
 import { DollarSign, KeyRound, Loader2, Settings as SettingsIcon, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { KeyInfo } from "../api.ts";
+import type { KeyCheck, KeyInfo, KeyKind } from "../api.ts";
+import { api } from "../api.ts";
 import { useApp } from "../context.ts";
+import { cn } from "../lib/utils.ts";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
@@ -17,12 +19,14 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 	const [showPrices, setShowPrices] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string>();
+	const [checks, setChecks] = useState<Partial<Record<KeyKind, KeyCheck | "checking">>>({});
 
 	useEffect(() => {
 		if (!open) return;
 		setKey("");
 		setBlockscoutKey("");
 		setError(undefined);
+		setChecks({});
 		setShowPrices(settings?.showPrices ?? true);
 	}, [open, settings?.showPrices]);
 
@@ -30,16 +34,25 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 		setBusy(true);
 		setError(undefined);
 		try {
-			await saveSettings(patch);
+			const results = await saveSettings(patch);
 			// only what was saved (or removed): the other field may hold a key not saved yet
 			if (patch.etherscanKey !== undefined) setKey("");
 			if (patch.blockscoutKey !== undefined) setBlockscoutKey("");
-			if (close) onOpenChange(false);
+			// what was said about a removed key no longer applies
+			setChecks((was) => ({ ...was, ...(patch.etherscanKey === null ? { etherscan: undefined } : {}), ...(patch.blockscoutKey === null ? { blockscout: undefined } : {}), ...results }));
+			// stay open when a saved key has something to say
+			if (close && Object.values(results).every((r) => r.status === "ok")) onOpenChange(false);
 		} catch (err) {
 			setError((err as Error).message);
 		} finally {
 			setBusy(false);
 		}
+	};
+
+	const check = async (key: KeyKind) => {
+		setChecks((was) => ({ ...was, [key]: "checking" }));
+		const r = await api<KeyCheck>("/api/settings/check", { key }).catch((err): KeyCheck => ({ status: "unchecked", message: (err as Error).message }));
+		setChecks((was) => ({ ...was, [key]: r }));
 	};
 
 	const home = (p: string) => (settings?.home && p.startsWith(settings.home) ? "~" + p.slice(settings.home.length) : p);
@@ -66,6 +79,8 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 							onChange={setKey}
 							busy={busy}
 							onRemove={() => run({ etherscanKey: null })}
+							check={checks.etherscan}
+							onCheck={() => check("etherscan")}
 						>
 							One Etherscan v2 key works on every chain.
 						</ApiKeyField>
@@ -79,6 +94,8 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 							onChange={setBlockscoutKey}
 							busy={busy}
 							onRemove={() => run({ blockscoutKey: null })}
+							check={checks.blockscout}
+							onCheck={() => check("blockscout")}
 						>
 							For the explorers Blockscout runs, on the chains your plan covers. Get one at{" "}
 							<a href="https://dev.blockscout.com" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">dev.blockscout.com</a>.
@@ -117,7 +134,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 }
 
 /** One API key: whether it's set and from where, a field to replace it, and a button to forget it. */
-function ApiKeyField({ id, title, info, unset, variable, value, onChange, busy, onRemove, children }: {
+function ApiKeyField({ id, title, info, unset, variable, value, onChange, busy, onRemove, check, onCheck, children }: {
 	id: string;
 	title: string;
 	info?: KeyInfo;
@@ -128,6 +145,9 @@ function ApiKeyField({ id, title, info, unset, variable, value, onChange, busy, 
 	onChange(v: string): void;
 	busy: boolean;
 	onRemove(): void;
+	/** whether the key in use works, once asked */
+	check?: KeyCheck | "checking";
+	onCheck(): void;
 	children: React.ReactNode;
 }) {
 	const { settings } = useApp();
@@ -140,11 +160,21 @@ function ApiKeyField({ id, title, info, unset, variable, value, onChange, busy, 
 					<>
 						<Badge variant="secondary" className="font-mono">{info.masked ?? "set"}</Badge>
 						<span className="truncate text-xs text-muted-foreground" title={info.source ?? ""}>from {home(info.source ?? "")}</span>
+						{info.masked && (
+							<Button type="button" variant="outline" size="xs" className="ml-auto" disabled={check === "checking"} aria-label={`Check the ${title} key`} onClick={onCheck}>
+								{check === "checking" && <Loader2 className="animate-spin" />} Check
+							</Button>
+						)}
 					</>
 				) : (
 					<span className="text-xs text-muted-foreground">{unset}</span>
 				)}
 			</div>
+			{check && check !== "checking" && (
+				<p className={cn("text-xs [overflow-wrap:anywhere]", check.status === "ok" ? "text-success" : check.status === "rejected" ? "text-destructive" : "text-warning")}>
+					{check.status === "unchecked" ? `Not checked: ${check.message}` : check.message.charAt(0).toUpperCase() + check.message.slice(1)}
+				</p>
+			)}
 			{info?.overridden && <p className="text-xs text-warning">Your shell or the project's .env sets {variable}, which takes priority over the key saved here.</p>}
 			<div className="flex gap-2">
 				<Input

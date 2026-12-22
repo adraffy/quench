@@ -8,6 +8,8 @@ import { findChain, redact, unknownChain } from "./chain.ts";
 import { c } from "./color.ts";
 import { API_KEYS, globalEnvFile, loadEnvFiles, maskKey, notAKey, parseEnv, rpcVar, setGlobalEnv } from "./env.ts";
 import { QuenchError } from "./errors.ts";
+import type { KeyCheck, KeyKind } from "./keycheck.ts";
+import { checkKey } from "./keycheck.ts";
 
 const tilde = (p: string) => p.replace(homedir(), "~");
 
@@ -112,11 +114,13 @@ export async function rpcCommand(args: string[], values: { chain?: string }) {
 	overridden(name, sources);
 }
 
-/** `quench etherscan` and `quench blockscout`: show, save or forget an API key. */
-export async function keyCommand(command: keyof typeof API_KEYS, args: string[]) {
+/** `quench etherscan` and `quench blockscout`: show and check, save (if it works) or forget an API key. */
+export async function keyCommand(command: KeyKind, args: string[], values: { chain?: string } = {}) {
 	const sources = loadEnvFiles(process.cwd());
 	const [first] = args;
 	const { name, what, format } = API_KEYS[command];
+	const check = (key: string) => checkKey(command, key, values.chain === undefined ? 1 : chainId(values.chain));
+	const show = (r: KeyCheck) => console.log(`  ${r.status === "ok" ? c.green(`✓ ${r.message}`) : r.status === "rejected" ? c.red(`✗ ${r.message}`) : c.yellow(`! ${r.status === "unchecked" ? `not checked: ${r.message}` : r.message}`)}`);
 
 	if (first === undefined) {
 		const key = process.env[name];
@@ -127,6 +131,7 @@ export async function keyCommand(command: keyof typeof API_KEYS, args: string[])
 		}
 		const from = sourceOf(name, sources)!;
 		console.log(`  ${maskKey(key)} ${c.gray(from === "shell" ? "(shell)" : `(${tilde(from)})`)}`);
+		show(await check(key));
 		return;
 	}
 
@@ -138,11 +143,14 @@ export async function keyCommand(command: keyof typeof API_KEYS, args: string[])
 	if (!format.test(first)) {
 		throw new QuenchError(`${notAKey(API_KEYS[command])}
 usage:
-  quench ${command}           show the ${what} in use
-  quench ${command} <key>     save it
+  quench ${command}           show the ${what} in use, and check it
+  quench ${command} <key>     check it, then save it
   quench ${command} rm        forget it`);
 	}
+	const result = await check(first);
+	if (result.status === "rejected") throw new QuenchError(`${result.message}; it wasn't saved`);
 	const file = setGlobalEnv(name, first);
+	show(result);
 	console.log(`  ${c.green("saved")} the ${what} ${c.gray(`(${name} in ${tilde(file)})`)}`);
 	overridden(name, sources);
 }

@@ -51,6 +51,11 @@ export type Settings = {
 	blockscout: KeyInfo;
 };
 
+export type KeyKind = "etherscan" | "blockscout";
+
+/** whether a key works (src/keycheck.ts) */
+export type KeyCheck = { status: "ok" | "rejected" | "refused" | "unchecked"; message: string };
+
 /** an API key: masked, and where it's from; `overridden` when that's the shell or the project's .env */
 export type KeyInfo = { set: boolean; masked: string | null; source: string | null; overridden: boolean };
 

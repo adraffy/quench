@@ -24,3 +24,40 @@ export function tempProject(from = FIXTURE) {
 export function startAnvil(extra: string[] = []) {
 	return spawnAnvil({ args: extra });
 }
+
+export const GOOD_ETHERSCAN = "ABCDEFGHIJ1234567890";
+export const GOOD_BLOCKSCOUT = "proapi_abcdefghijkl";
+
+/** Stand-ins for Etherscan and Blockscout that know one key each; quench's key checks go here until `stop`. */
+export function startKeyApi() {
+	const requests: string[] = [];
+	const server = Bun.serve({
+		port: 0,
+		fetch(req) {
+			const url = new URL(req.url);
+			requests.push(url.pathname + url.search);
+			if (url.pathname.startsWith("/etherscan/")) {
+				const key = url.searchParams.get("apikey");
+				if (key === GOOD_ETHERSCAN) return Response.json({ status: "1", message: "OK", result: { creditsUsed: 22, creditsAvailable: 99978, creditLimit: 100000, limitInterval: "daily" } });
+				return Response.json({ status: "0", message: "NOTOK", result: key?.startsWith("RATELIMITED") ? "Max rate limit reached" : "Invalid API Key (#err2)" });
+			}
+			const key = req.headers.get("authorization");
+			if (key === "Bearer proapi_brokenserver") return new Response("oops", { status: 500 });
+			if (key !== `Bearer ${GOOD_BLOCKSCOUT}`) return Response.json({ error: "Unauthorized" }, { status: 401 });
+			if (url.searchParams.get("chain_id") === "8453") return Response.json({ error: "Featured chain 8453 requires one of the following plans: Builder" }, { status: 402 });
+			return Response.json({ jsonrpc: "2.0", id: 1, result: "0x1" }, { headers: { "x-credits-remaining": "98000" } });
+		},
+	});
+	const url = `http://127.0.0.1:${server.port}`;
+	const was = process.env.QUENCH_KEY_API;
+	process.env.QUENCH_KEY_API = url;
+	return {
+		url,
+		requests,
+		stop() {
+			if (was === undefined) delete process.env.QUENCH_KEY_API;
+			else process.env.QUENCH_KEY_API = was;
+			void server.stop(true);
+		},
+	};
+}
