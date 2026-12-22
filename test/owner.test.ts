@@ -46,6 +46,7 @@ contract GivenOwner {
 		expect(result.errors).toEqual([]);
 		expect(result.ownership).toHaveLength(1);
 		expect(result.ownership![0]).toContain("owner() would be the CREATE2 factory");
+		expect(result.ownership![0]).toContain("give it an ENS name");
 		expect(result.warnings).toContain(result.ownership![0]!);
 	});
 

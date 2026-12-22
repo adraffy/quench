@@ -20,6 +20,7 @@ import { storageLayout } from "./storage.ts";
 import { bundledProxy, bundledProxyCopy, implementationOf, proxyContract } from "./proxy.ts";
 import { checkLayout, prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
+import { nameableVia } from "./nameable.ts";
 import { allowedPath, fileManager, isLocalClient, reveal } from "./reveal.ts";
 import type { ExportFormat } from "./export.ts";
 import { exportFilename, FORMATS, renderExport } from "./export.ts";
@@ -158,6 +159,8 @@ function contractInfo(c: Contract, deployments: number) {
 		codeSize: byteLength(c.deployedBytecode),
 		/** NatSpec: the contract's @title/@notice/@dev, and its constructor's (with @param) */
 		natspec: natspecOf(c),
+		/** what would let someone give it an ENS name (a library has no use for one) */
+		nameable: c.library ? undefined : nameableVia(c.abi),
 		ctor: c.ctor ?? null,
 		compiler: c.compiler.version,
 		optimizer: c.compiler.optimizer,

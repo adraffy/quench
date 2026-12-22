@@ -130,6 +130,15 @@ The list on the left shows every deployable contract, by folder (the default) or
 - Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
 - The *Record* section sets the label and version, and the salt or CREATE for the creation method (see [Deployments](#deployments)).
 
+### ENS names
+
+Under a contract's name, quench says whether you could give it an ENS primary name after deploying it, by the rules of [ENSv2 reverse resolution](https://docs.ens.domains/ensv2/reverse-resolution):
+
+- **Nameable via Ownable** (it has `owner()`), **IContractNamer** (`isContractNamer(address)`) or **AccessControl** (`hasRole`: the default admin, or `ENS_NAMER_ROLE`).
+- **Contract is not nameable**: it has none of them, so only the contract itself could set its name. It deploys all the same.
+
+This comes from the ABI alone, so it doesn't say who the owner is. Libraries don't get the line, nor does a contract with none of these and a `fallback` function (a proxy, for example), since the ABI can't tell.
+
 ### The preview
 
 The preview updates as you type: the predicted address, gas, fee and cost (with the rollup L1 fee, and in USD; see [Costs](#costs-in-usd)), any warnings (such as the [CREATE2 ownership check](#deployments)), and:

@@ -63,10 +63,10 @@ export async function factoryOwnership(client: PublicClient, abi: Abi, tx: { dat
 		if (!r || r === "0x") return;
 		try {
 			if (q.kind === "owner" && getAddress(decodeFunctionResult({ abi: queryAbi, functionName: "owner", data: r })) === getAddress(CREATE2_FACTORY)) {
-				warnings.push("owner() would be the CREATE2 factory, not you: the constructor sees the factory as msg.sender, so no one could call its owner-only functions. Pass the owner as a constructor argument, or deploy with CREATE.");
+				warnings.push("owner() would be the CREATE2 factory, not you: the constructor sees the factory as msg.sender, so no one could call its owner-only functions, or give it an ENS name as its owner. Pass the owner as a constructor argument, or deploy with CREATE.");
 			}
 			if (q.kind === "admin" && decodeFunctionResult({ abi: queryAbi, functionName: "hasRole", data: r })) {
-				warnings.push("The CREATE2 factory would hold DEFAULT_ADMIN_ROLE, not you: the constructor sees the factory as msg.sender, so no one could grant or revoke roles. Pass the admin as a constructor argument, or deploy with CREATE.");
+				warnings.push("The CREATE2 factory would hold DEFAULT_ADMIN_ROLE, not you: the constructor sees the factory as msg.sender, so no one could grant or revoke roles, or give it an ENS name as its admin. Pass the admin as a constructor argument, or deploy with CREATE.");
 			}
 		} catch {}
 	});

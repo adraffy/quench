@@ -128,6 +128,8 @@ export type ContractInfo = {
 		/** the constructor's */
 		ctor?: { notice?: string; details?: string; params?: Record<string, string> };
 	};
+	/** what lets someone give it an ENS name ("Ownable", …); empty: nothing; absent: a library, or the ABI can't tell */
+	nameable?: string[];
 	ctor: { inputs: readonly AbiParameter[]; stateMutability: string } | null;
 	compiler: string;
 	optimizer: { enabled: boolean; runs: number };

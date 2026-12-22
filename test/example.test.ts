@@ -183,6 +183,14 @@ test("Ledger links the Stats library: deployed first (salt 0, like forge script)
 	expect(other.data.libraries).toEqual({ [STATS]: ledger.address });
 }, 60_000);
 
+test("what makes a contract nameable in ENS", async () => {
+	const { data } = await api("/api/contracts");
+	const nameable = (id: string) => data.find((c: { id: string }) => c.id === id).nameable;
+	expect(nameable("src/Vault.sol:Vault")).toEqual(["Ownable"]);
+	expect(nameable("src/Token.sol:Token")).toEqual([]);
+	expect(nameable("src/libraries/Stats.sol:Stats")).toBeUndefined();
+});
+
 test("NatSpec: the contract's @title/@notice/@dev and its constructor's @param", async () => {
 	const { data } = await api("/api/contracts");
 	const byId = (id: string) => data.find((c: { id: string }) => c.id === id);
