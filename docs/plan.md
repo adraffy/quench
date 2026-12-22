@@ -43,7 +43,7 @@ quench upgrade | quench version
 - **Remote machines:** quench prints the URL and runs until Ctrl-C. It opens a browser only when running locally (not over SSH; `--open`/`--no-open` override). Over SSH it prints an `ssh -N -L <port>:127.0.0.1:<port> <host>` hint, so the page is still served from localhost (a secure context, and the Host check stays on). `--lan` (or `--host 0.0.0.0`) listens on all interfaces instead; then only the URL token protects the API.
 - **Builds:** `forge build` runs at startup. quench doesn't watch sources, but it notices when something else rebuilds `out/` and the page offers to rebuild with quench's profile.
 - **Chain:** the UI shows the target chain prominently and asks the wallet to switch to it before anything can be signed.
-- Installed globally from npm (`bun add -g @adraffy/quench`), or from GitHub for unreleased changes (`bun add -g github:adraffy/quench`). It needs Bun either way. TypeScript runs directly on Bun; the UI is bundled at startup.
+- Installed globally from GitHub while it's under development (`bun add -g github:adraffy/quench`), or from npm for numbered releases (`bun add -g @adraffy/quench`). It needs Bun either way. TypeScript runs directly on Bun; the UI is bundled at startup.
 
 ## Architecture
 

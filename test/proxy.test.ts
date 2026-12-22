@@ -57,8 +57,12 @@ describe("behind a proxy, on anvil", () => {
 	let ctx: AppContext;
 	let from: Address;
 	const box = parseAbi(["function value() view returns (uint256)", "function owner() view returns (address)", "function step() view returns (uint256)"]);
-	const send = async (tx: { to: Address | null; data: Hex }) =>
-		(await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from, ...(tx.to ? { to: tx.to } : {}), data: tx.data }] } as never)) as Hex;
+	/** Send, and wait until it's mined: the next transaction's gas is estimated on what this one did. */
+	const send = async (tx: { to: Address | null; data: Hex }) => {
+		const hash = (await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from, ...(tx.to ? { to: tx.to } : {}), data: tx.data }] } as never)) as Hex;
+		await ctx.chain.client.waitForTransactionReceipt({ hash });
+		return hash;
+	};
 	const read = async (address: Address, functionName: "value" | "owner" | "step") =>
 		decodeFunctionResult({ abi: box, functionName, data: (await ctx.chain.client.call({ to: address, data: encodeFunctionData({ abi: box, functionName }) })).data! });
 

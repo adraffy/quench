@@ -30,14 +30,18 @@ Status: early, but both modes work end to end. See [docs/plan.md](docs/plan.md) 
 
 ## Install
 
+quench is under active development, so install it from GitHub to get the latest changes and fixes:
+
 ```sh
-bun add -g @adraffy/quench      # install
-quench upgrade                  # update to the latest release
-quench version                  # show which version you're running
-bun remove -g @adraffy/quench   # uninstall
+bun add -g github:adraffy/quench   # install
+quench upgrade                     # update to the latest commit on main
+quench version                     # show which version (and commit) you're running
+bun remove -g @adraffy/quench      # uninstall
 ```
 
-For changes that aren't released yet, install from GitHub instead: `bun add -g github:adraffy/quench`. `quench upgrade` updates from wherever you installed: npm's latest release, or the latest commit on main. (Running the GitHub `bun add` again keeps the commit you already have.) To switch, run the other install command.
+Update with `quench upgrade`: running `bun add -g github:adraffy/quench` again keeps the commit you already have.
+
+Numbered releases are on npm, less often: `bun add -g @adraffy/quench`. `quench upgrade` then updates to the latest release instead. To switch from one to the other, run the other install command.
 
 If `quench` isn't found after installing, add Bun's global bin folder to your `PATH`: `export PATH="$HOME/.bun/bin:$PATH"`.
 
