@@ -73,7 +73,7 @@ export function Deployments() {
 												{d.proxy && (
 													<span
 														className="text-muted-foreground"
-														title={[`an ERC-1967 proxy, pointing at ${d.proxy.implementation}`, ...(d.upgrades ?? []).map((u) => `${u.timestamp.slice(0, 10)}: upgraded from ${u.from} to ${u.implementationLabel ? `${u.implementationLabel} v${u.implementationVersion}` : u.to}${u.call ? `, calling ${u.call}` : ""}`)].join("\n")}
+														title={[`${d.proxy.kind === "ownable" ? "an ownable" : "an ERC-1967"} proxy, pointing at ${d.proxy.implementation}`, ...(d.upgrades ?? []).map((u) => `${u.timestamp.slice(0, 10)}: upgraded from ${u.from} to ${u.implementationLabel ? `${u.implementationLabel} v${u.implementationVersion}` : u.to}${u.call ? `, calling ${u.call}` : ""}`)].join("\n")}
 													>
 														{" → "}{d.proxy.implementationLabel ? `${d.proxy.implementationLabel} v${d.proxy.implementationVersion}` : d.proxy.implementation.slice(0, 10) + "…"}
 														{d.upgrades?.length ? ` (upgraded${d.upgrades.length > 1 ? ` ${d.upgrades.length}×` : ""})` : ""}

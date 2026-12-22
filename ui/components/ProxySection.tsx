@@ -7,8 +7,9 @@ import { Layers } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AbiFunction, Address } from "viem";
 import { toFunctionSignature } from "viem";
-import type { ContractInfo, Deployment } from "../api.ts";
+import type { ContractInfo, Deployment, ProxyKind } from "../api.ts";
 import { api } from "../api.ts";
+import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, defaultValues } from "./AbiForm.tsx";
@@ -18,21 +19,23 @@ import { Section } from "./Section.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select.tsx";
 
 /**
- * The form's proxy choices: on or off, the initializer (a signature, "" for none, unset for the
+ * The form's proxy choices: on or off, the kind (unset for the default, see defaultKind) and an
+ * ownable one's owner, the initializer (a signature, "" for none, unset for the
  * default) and its arguments; when the label is already a proxy, upgrade it (the default) or deploy
  * a new one, and what to call on upgrading (a signature, unset for none) with its arguments.
  */
-export type ProxyDraft = { on: boolean; initializer?: string; args: unknown[]; mode?: "upgrade" | "new"; call?: string; callArgs?: unknown[] };
+export type ProxyDraft = { on: boolean; kind?: ProxyKind; owner?: string; initializer?: string; args: unknown[]; mode?: "upgrade" | "new"; call?: string; callArgs?: unknown[] };
 
 /** GET /api/implementation */
 export type Implementation = {
 	label: string;
 	/** an implementation with this build's code, on chain: reused */
 	record: { label: string; version: number; address: Address } | null;
-	/** the proxy that would be deployed: the project's ERC1967Proxy, or quench's bundled one */
+	/** the proxy that would be deployed for UUPS: the project's ERC1967Proxy, or quench's bundled one */
 	proxy: { contract: string; bundled: boolean };
 	/** the label's latest record, when it's a proxy that can be upgraded (`implementation` is what it points at on chain) */
 	existing: {
+		kind: ProxyKind;
 		label: string;
 		version: number;
 		address: Address;
@@ -78,6 +81,14 @@ export function useWrites(contract: ContractInfo): { fns: AbiFunction[]; docs: R
 	}, [contract.id]);
 	return writes;
 }
+
+/** UUPS when the contract can upgrade itself, else ownable: a UUPS proxy could never be upgraded. */
+export function defaultKind(fns: AbiFunction[] | undefined): ProxyKind {
+	return !fns || fns.some((f) => ["upgradeToAndCall(address,bytes)", "upgradeTo(address)"].includes(toFunctionSignature(f))) ? "erc1967" : "ownable";
+}
+
+/** The ownable proxy's owner, as a form field. */
+export const OWNER_PARAM: readonly Param[] = [{ name: "owner", type: "address" }];
 
 /** The initializer to call: the one chosen, else `initialize` when there's exactly one; undefined for none. */
 export function chosenInitializer(fns: AbiFunction[] | undefined, chosen: string | undefined): AbiFunction | undefined {
@@ -198,9 +209,53 @@ export function ProxyMode({ proxies, upgrading, label, contract, onUpgrade, onNe
 	);
 }
 
+/** A new proxy: who upgrades it, the contract itself or the proxy's owner. */
+export function ProxyKindChoice({ kind, owner, contract, upgradesItself, hasOwner, className, onChange, ctx }: {
+	kind: ProxyKind;
+	owner: string;
+	contract: string;
+	/** the contract has an upgrade function */
+	upgradesItself: boolean;
+	/** the contract has an owner() of its own, which an ownable proxy's hides */
+	hasOwner: boolean;
+	className?: string;
+	onChange(patch: { kind?: ProxyKind; owner?: string }): void;
+	ctx: FormCtx;
+}) {
+	// server errors about the owner come back as proxy.owner
+	const ownerCtx = useMemo<FormCtx>(() => {
+		const e = ctx.serverErrors.get("proxy.owner");
+		return { ...ctx, serverErrors: new Map(e ? [["owner", e]] : []) };
+	}, [ctx]);
+	return (
+		<div className={cn("-mt-1 grid gap-3 text-sm", className)}>
+			<label className="flex items-start gap-2">
+				<input type="radio" className="mt-1" name="proxy-kind" checked={kind === "erc1967"} onChange={() => onChange({ kind: "erc1967" })} />
+				<span>
+					UUPS
+					<span className={cn("block text-xs", !upgradesItself && kind === "erc1967" ? "text-warning" : "text-muted-foreground")}>
+						{upgradesItself ? `${contract} has the upgrade function, and decides who may call it.` : `${contract} has no upgradeToAndCall, so the proxy could never be upgraded.`}
+					</span>
+				</span>
+			</label>
+			<div className="flex items-start gap-2">
+				<input id="proxy-ownable" type="radio" className="mt-1" name="proxy-kind" checked={kind === "ownable"} onChange={() => onChange({ kind: "ownable" })} />
+				<div className="grid min-w-0 flex-1 gap-2">
+					<label htmlFor="proxy-ownable">
+						Ownable
+						<span className="block text-xs text-muted-foreground">The proxy has an owner, who upgrades it: {contract} needs no upgrade code.</span>
+						{hasOwner && <span className={cn("block text-xs", kind === "ownable" ? "text-warning" : "text-muted-foreground")}>{contract} has an owner() too, which can't be called through this proxy.</span>}
+					</label>
+					{kind === "ownable" && <AbiForm params={OWNER_PARAM} values={[owner]} onChange={([o]) => onChange({ owner: String(o ?? "") })} ctx={ownerCtx} docs={{ owner: "Who can upgrade the proxy, and hand it to someone else." }} />}
+				</div>
+			</div>
+		</div>
+	);
+}
+
 /** What the preview is about, behind a proxy: the implementation first, then the proxy (or the upgrade). */
-export function ProxyStep({ impl, label, upgrading }: { impl: Implementation; label: string; upgrading: boolean }) {
-	const proxyName = impl.proxy.bundled ? "quench's ERC1967Proxy" : "your build's ERC1967Proxy";
+export function ProxyStep({ impl, kind, label, upgrading }: { impl: Implementation; kind: ProxyKind; label: string; upgrading: boolean }) {
+	const proxyName = kind === "ownable" ? "quench's OwnableProxy" : impl.proxy.bundled ? "quench's ERC1967Proxy" : "your build's ERC1967Proxy";
 	const ex = upgrading ? impl.existing : null;
 	const was = ex && (ex.implementationLabel && ex.implementationVersion !== undefined ? <>{ex.implementationLabel} <Ver n={ex.implementationVersion} /></> : <Hex value={ex.implementation} short />);
 	if (ex && impl.record && impl.record.address.toLowerCase() === ex.implementation.toLowerCase()) {

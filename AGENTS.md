@@ -49,8 +49,8 @@ src/
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
   storage.ts          a contract's storage layout (the artifact's, else forge inspect)
-  proxy.ts            ERC-1967 proxies: the project's ERC1967Proxy or the bundled one, the initializer call, verifying the bundled one
-  proxyupgrade.ts     upgrading a recorded UUPS proxy (upgradeToAndCall): prepareUpgrade, checkLayout, finalizeUpgrade (the record is updated in place)
+  proxy.ts            ERC-1967 proxies, UUPS (the project's ERC1967Proxy or the bundled one) or ownable (the bundled OwnableProxy): the initializer call, the ABI at the proxy, verifying the bundled ones
+  proxyupgrade.ts     upgrading a recorded proxy (upgradeToAndCall, the implementation's or an ownable proxy's own): prepareUpgrade, checkLayout, finalizeUpgrade (the record is updated in place)
   layout.ts           the storage layout check before an upgrade (compareLayouts), and the layout a proxy's storage follows
   reveal.ts           "Show file": is the page on this machine, is the path allowed, the file manager command
   ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)
@@ -61,6 +61,7 @@ src/
   nameable.ts         can someone give the contract an ENS name (ENSv2's AccountNamerLib rules, from the ABI)
   l1fee.ts            rollup L1 data fee: OP stack (GasPriceOracle) or Arbitrum (NodeInterface), detected by probing; Linea (extraData costs, linea_estimateGas)
   upgrade.ts          quench upgrade / version (GitHub or npm installs)
+  log.ts              logWarn, logError: lines printed while the server runs, starting with the time
   errors.ts, json.ts, color.ts, open.ts   QuenchError, bigint-safe JSON, terminal colors, opening the browser
   ui-css.ts           Tailwind compiled server-side
   script/
@@ -88,7 +89,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/
-  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Guestbook: nameable via Ownable and IContractNamer, Ledger linking the Stats library and inlining Percent; Box, a UUPS contract to deploy behind a proxy, and BoxV2 to upgrade it to; test/mocks/Rejector, a helper in a second top folder; deploy/example.ts, deploy/libraries.ts, deploy/proxy.ts and deploy/upgrade.ts plans)
+  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Guestbook: nameable via Ownable and IContractNamer, Ledger linking the Stats library and inlining Percent; Box, a UUPS contract to deploy behind a proxy, and BoxV2 to upgrade it to; test/mocks/Rejector, a helper in a second top folder; deploy/example.ts, deploy/libraries.ts, deploy/proxy.ts, deploy/ownable.ts and deploy/upgrade.ts plans)
   fixtures/project/   a minimal Foundry project (tempProject's default)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
 ```
@@ -100,7 +101,7 @@ test/
 - **Polling.** viem polls for receipts every 4s; a client for a node on this machine (`isLocalRpc` in `src/chain.ts`: `--anvil`, a plan's fork, the tests' anvils) polls every 100ms, since anvil mines at once.
 - **Anvil** (`--anvil`, or an `--rpc` that answers `anvil_nodeInfo`): built-in wallet over `/api/dev/rpc`, records in a temp store (`ephemeral`), verification off. On a fork, real records are shown read-only.
 - **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`, or 0 for a library (where `forge script` puts it).
-- **Proxies** (`src/proxy.ts`): `prepare` with `proxy: { implementation, initializer, args }` deploys the proxy (the build's ERC1967Proxy, else `vendor/erc1967`, appended to every build as a `bundled` contract hidden from lists) and records it with the implementation's ABI. `prepare` with `upgrade: { label, implementation, call, args }` goes to `prepareUpgrade` (`src/proxyupgrade.ts`): a call to the proxy's `upgradeToAndCall`; `finalize` then updates the proxy's record in place (ABI, `proxy`, `upgrades`), the one change a record gets besides `verified`. Plans: `.upgrade()`, whose unit has two steps like a proxy deploy (implementation, then the upgrade call). The bundled proxy's artifact in `vendor/erc1967/out/` is committed: rebuild it with `forge build` there after editing its source (`test/proxy.test.ts` checks they match).
+- **Proxies** (`src/proxy.ts`): `prepare` with `proxy: { implementation, initializer, args }` deploys the proxy (the build's ERC1967Proxy, else `vendor/erc1967`, appended to every build as a `bundled` contract hidden from lists) and records it with the implementation's ABI. With an `owner` in it, that's `OwnableProxy` (`proxy.kind: "ownable"`), and the record's ABI has the proxy's own functions too (`abiBehind`). `prepare` with `upgrade: { label, implementation, call, args }` goes to `prepareUpgrade` (`src/proxyupgrade.ts`): a call to the proxy's `upgradeToAndCall`; `finalize` then updates the proxy's record in place (ABI, `proxy`, `upgrades`), the one change a record gets besides `verified`. Plans: `.upgrade()`, whose unit has two steps like a proxy deploy (implementation, then the upgrade call). The bundled proxy's artifact in `vendor/erc1967/out/` is committed: rebuild it with `forge build` there after editing its source (`test/proxy.test.ts` checks they match).
 - **Libraries** are linked in `prepare`: the record holds the linked code and `libraries`; anything comparing a record with the build links the build first (`sameCode`). Plans link the same way (`Runner.libraries` resolves them, then `prepare`).
 - **Artifacts are loaded once.** `ctx.contracts` is the build quench loaded; `OutWatch` compares `out/` with it on a timer, and only `/api/rebuild` replaces it (a plan simulated before that can't run).
 - **Plans run twice**: simulated, then live. A live run compares every transaction with the reviewed simulation before asking for a signature, and journals what it sent.

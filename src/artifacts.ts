@@ -3,7 +3,7 @@ import { isAbsolute, join, relative } from "node:path";
 import type { Abi, Hex } from "viem";
 import { toFunctionSelector } from "viem";
 import type { Project } from "./project.ts";
-import { bundledProxy } from "./proxy.ts";
+import { bundledProxies } from "./proxy.ts";
 
 export type AbiConstructor = Extract<Abi[number], { type: "constructor" }>;
 
@@ -30,7 +30,7 @@ export type Contract = {
 	library?: true;
 	/** Libraries this contract's code calls, by fully qualified name: their addresses are linked in before deploying. */
 	links?: string[];
-	/** quench's own ERC-1967 proxy (vendor/erc1967), not the project's: not listed in the picker */
+	/** one of quench's own proxies (vendor/erc1967), not the project's: not listed in the picker */
 	bundled?: true;
 	abi: Abi;
 	ctor?: AbiConstructor;
@@ -197,8 +197,8 @@ export function loadArtifacts(project: Project): Contract[] {
 	const linked = new Set(kept.flatMap((c) => c.links ?? []));
 	for (const c of kept) if (linked.has(c.fqn)) c.library = true;
 	kept.sort((a, b) => a.id.localeCompare(b.id));
-	// quench's ERC-1967 proxy is always there to deploy behind (and to look records up by)
-	kept.push(bundledProxy());
+	// quench's proxies are always there to deploy behind (and to look records up by)
+	kept.push(...bundledProxies());
 	return kept;
 }
 
@@ -247,6 +247,6 @@ export function findContracts(contracts: Contract[], ref: string): Contract[] {
 	const exact = contracts.filter((c) => c.id === ref);
 	if (exact.length) return exact;
 	if (ref.includes(":")) return contracts.filter((c) => c.fqn === ref);
-	// quench's bundled proxy only by its full name, so "ERC1967Proxy" means the project's
+	// quench's bundled proxies only by their full names, so "ERC1967Proxy" means the project's
 	return contracts.filter((c) => c.name === ref && !c.bundled);
 }

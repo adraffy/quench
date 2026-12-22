@@ -1,6 +1,6 @@
-# The ERC-1967 proxy quench deploys when the project's build has none. Its artifact in out/ is
-# committed (quench deploys that bytecode) and this folder is copied to verify it, so keep both
-# in step: `forge build` here after editing (test/proxy.test.ts checks they match).
+# quench's own proxies: ERC1967Proxy (UUPS), deployed when the project's build has none, and
+# OwnableProxy. Their artifacts in out/ are committed (quench deploys that bytecode) and this folder
+# is copied to verify them, so keep both in step: `forge build` here after editing (test/proxy.test.ts checks they match).
 [profile.default]
 src = "quench"
 out = "out"

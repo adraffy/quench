@@ -1,5 +1,6 @@
-// Upgrading a proxy quench recorded: point it at a new implementation with the implementation's own
-// upgradeToAndCall (UUPS), optionally calling something on it (a reinitializer). The proxy keeps
+// Upgrading a proxy quench recorded: point it at a new implementation with upgradeToAndCall (the
+// current implementation's for UUPS, the proxy's own for an ownable one), optionally calling
+// something on it (a reinitializer). The proxy keeps
 // its address and record; the record takes the new implementation's ABI and notes the upgrade.
 
 import type { AbiFunction, Address, Hex } from "viem";
@@ -11,7 +12,7 @@ import { describeRevert, estimateCosts, isInsufficientFunds } from "./deploy.ts"
 import { ensResolver, resolveNames } from "./ens.ts";
 import { QuenchError } from "./errors.ts";
 import { compareLayouts, currentLayout, layoutOf } from "./layout.ts";
-import { implementationOf, initData, initializerOf } from "./proxy.ts";
+import { abiBehind, implementationOf, initData, initializerOf, proxyWarnings } from "./proxy.ts";
 import type { SolcLayout } from "./storage.ts";
 import type { StoredDeployment } from "./store.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
@@ -30,7 +31,7 @@ export type UpgradeInfo = {
 /** An upgrade as the proxy's record keeps it. */
 export type UpgradeRecord = UpgradeInfo & { transactionHash: Hex; block: number; timestamp: string };
 
-/** The proxy's upgrade function: its current implementation's upgradeToAndCall, or upgradeTo when there's nothing to call. */
+/** The proxy's upgrade function, from its record's ABI: upgradeToAndCall, or upgradeTo when there's nothing to call. */
 export function upgradeFunction(abi: StoredDeployment["abi"], call: boolean): AbiFunction | undefined {
 	const fns = abi.filter((x): x is AbiFunction => x.type === "function");
 	return fns.find((f) => toFunctionSignature(f) === "upgradeToAndCall(address,bytes)") ?? (call ? undefined : fns.find((f) => toFunctionSignature(f) === "upgradeTo(address)"));
@@ -106,9 +107,11 @@ export async function prepareUpgrade(ctx: Context, input: PrepareInput): Promise
 			errors.push({ path: `init.${err.path}`, message: err.message });
 		}
 	}
-	// UUPS: the upgrade function is the current implementation's (its ABI is the record's)
+	// the record's ABI is what answers at the proxy: the current implementation's functions (UUPS), or its own (ownable)
 	const upgradeFn = upgradeFunction(record.abi, data !== "0x");
 	if (!upgradeFn) errors.push({ message: `${record.label} v${record.version} has no upgradeToAndCall(address,bytes)${data === "0x" ? " or upgradeTo(address)" : ""}: is its implementation UUPS?` });
+
+	warnings.push(...proxyWarnings(record.proxy.kind, impl));
 
 	// the new implementation must read the proxy's storage the way the old one wrote it
 	const layout = await checkLayout(ctx, record, current, impl);
@@ -207,7 +210,7 @@ export async function finalizeUpgrade(ctx: Context, p: Prepared, hash: Hex, { ti
 	// the old implementation's layout no longer applies; the new one's, when known
 	const { layout: _, ...was } = r.proxy;
 	ctx.store.update(p.label, p.version, {
-		abi: p.contract.abi,
+		abi: abiBehind(r.proxy.kind, p.contract.abi),
 		proxy: {
 			...was,
 			implementation: u.to,

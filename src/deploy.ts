@@ -37,7 +37,7 @@ import { layoutOf } from "./layout.ts";
 import type { SolcLayout } from "./storage.ts";
 import type { UpgradeInfo } from "./proxyupgrade.ts";
 import { finalizeUpgrade } from "./proxyupgrade.ts";
-import { initData, initializerOf, proxyContract } from "./proxy.ts";
+import { abiBehind, initData, initializerOf, proxyArgs, proxyContract, proxyWarnings } from "./proxy.ts";
 import { quenchVersion } from "./upgrade.ts";
 import { coerceArgs, parseInteger, ValueError } from "./values.ts";
 
@@ -56,9 +56,10 @@ export type PrepareInput = {
 	/**
 	 * deploy behind an ERC-1967 proxy: `contract` is the implementation, already deployed at
 	 * `implementation`; the proxy calls `initializer` (a name or signature; default `initialize`
-	 * when it has one, "" for none) with `args`, or `data` when it's encoded already
+	 * when it has one, "" for none) with `args`, or `data` when it's encoded already. With an
+	 * `owner`, it's an ownable proxy: the owner upgrades it, instead of the implementation (UUPS)
 	 */
-	proxy?: { implementation: string; initializer?: string; args?: unknown[]; data?: Hex };
+	proxy?: { implementation: string; owner?: string; initializer?: string; args?: unknown[]; data?: Hex };
 	/**
 	 * upgrade the proxy recorded as `label` (latest, or `version`) to `implementation`, an already
 	 * deployed `contract`, then call `call` (a name or signature) with `args`; see prepareUpgrade
@@ -88,7 +89,7 @@ export type Prepared = {
 	salt?: Hex;
 	/** linked into `contract` (whose code is already linked) */
 	libraries?: Libraries;
-	/** behind a proxy: `contract` is the proxy, and the record gets the implementation's ABI */
+	/** behind a proxy: `contract` is the proxy, and `abi` is what answers at its address (see abiBehind) */
 	proxy?: ProxyInfo;
 	abi?: Abi;
 	/** an upgrade of the recorded proxy `label` v`version` (at `predicted`), not a deployment */
@@ -256,11 +257,23 @@ export async function estimateCosts(
 }
 
 /**
- * Behind a proxy: the proxy contract, and its constructor's two arguments, `impl`'s address and the
- * initializer call. Problems go in `errors` (paths under `proxy.`, the initializer's arguments under `init.`).
+ * Behind a proxy: the proxy contract, what it points at (and its owner), and the initializer call
+ * its constructor makes. Problems go in `errors` (paths under `proxy.`, the initializer's arguments under `init.`).
  */
 async function proxyCall(ctx: Context, impl: Contract, p: NonNullable<PrepareInput["proxy"]>, errors: PrepareResult["errors"]) {
-	const proxy = proxyContract(ctx.contracts);
+	const kind = p.owner === undefined ? "erc1967" : "ownable";
+	const proxy = proxyContract(ctx.contracts, kind);
+	let owner: Address | undefined;
+	if (p.owner !== undefined) {
+		const param = [{ name: "owner", type: "address" }];
+		try {
+			owner = coerceArgs(param, await resolveNames(param, [p.owner], ensResolver(ctx)))[0] as Address;
+			if (owner === zeroAddress) errors.push({ path: "proxy.owner", message: "the zero address can't upgrade the proxy: give it an owner" });
+		} catch (err) {
+			if (!(err instanceof ValueError)) throw err;
+			errors.push({ path: "proxy.owner", message: `the proxy's owner: ${err.message}` });
+		}
+	}
 	let implementation: Address = zeroAddress;
 	try {
 		implementation = getAddress(p.implementation);
@@ -289,8 +302,9 @@ async function proxyCall(ctx: Context, impl: Contract, p: NonNullable<PrepareInp
 	}
 	const record = ctx.store.all().find((r) => r.address.toLowerCase() === implementation.toLowerCase());
 	const info: ProxyInfo = {
-		kind: "erc1967",
+		kind,
 		implementation,
+		...(owner ? { owner } : {}),
 		...(record ? { implementationLabel: record.label, implementationVersion: record.version } : {}),
 		...(fn ? { initializer: toFunctionSignature(fn) } : {}),
 	};
@@ -372,7 +386,8 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	const through: Contract = behind ? { ...contract, abi: [...contract.abi, ...found.abi] } : contract;
 	// the record keeps the implementation's storage layout, to check upgrades against
 	const layout = behind ? (await layoutOf(ctx, found)).layout : undefined;
-	const proxied = behind ? { proxy: { ...behind.info, ...(layout ? { layout } : {}) }, abi: found.abi } : {};
+	const proxied = behind ? { proxy: { ...behind.info, ...(layout ? { layout } : {}) }, abi: abiBehind(behind.info.kind, found.abi) } : {};
+	if (behind) warnings.push(...proxyWarnings(behind.info.kind, found, behind.proxy));
 	const shown = behind ? { ...behind.info, contract: behind.proxy.id } : undefined;
 
 	let from: Address | undefined;
@@ -383,7 +398,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	}
 
 	let args: unknown[] = [];
-	if (behind) args = [behind.info.implementation, behind.data];
+	if (behind) args = proxyArgs(behind.info, behind.data);
 	else {
 		try {
 			const params = contract.ctor?.inputs ?? [];
