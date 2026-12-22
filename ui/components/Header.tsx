@@ -128,7 +128,8 @@ export function WalletMenu({ big = false }: { big?: boolean }) {
 							#{dev.accounts.indexOf(w.account)} {name ? <span className="max-w-40 truncate font-sans font-medium">{name}</span> : shortAddr(w.account)}
 						</SelectValue>
 					</SelectTrigger>
-					<SelectContent>
+					{/* below the button: lined up with the selected account, the ones above it wouldn't fit in the window */}
+					<SelectContent position="popper" align="end">
 						{dev.accounts.map((a, i) => (
 							<SelectItem key={a} value={a} className="font-mono text-xs">#{i} {shortAddr(a)}</SelectItem>
 						))}

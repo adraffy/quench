@@ -130,7 +130,6 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 	test("ownable: a contract with no upgrade code, deployed and upgraded by the proxy's owner", async () => {
 		await pick("Note");
 		await page.click(/^Behind an ERC-1967 proxy/);
-		await page.click(/^Deploy a new proxy/);
 		await page.see("Nameable via Ownable (the proxy's owner)");
 		await page.fill("n", "7", { in: "Initializer" });
 		await page.click("my address", { in: "Record" });
@@ -150,6 +149,12 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		await page.see("NotProxyOwner", { in: "Preview" });
 		expect(await page.enabled(/^Upgrade/, { in: "Preview" })).toBe(false);
 		await page.click(/^#1/, { in: "header" });
+		// the whole menu fits: the accounts above the selected one aren't scrolled out of it
+		await page.see(/^#0 .*#9/, { in: "[role=listbox]" });
+		expect(await page.evaluate<boolean>(`(() => {
+			const r = [...document.querySelectorAll("[role=option]")].find((o) => o.innerText.startsWith("#0")).getBoundingClientRect();
+			return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("[role=option]");
+		})()`)).toBe(true);
 		await page.click(/^#0/, { in: "[role=listbox]" });
 		await page.click(/^Upgrade Note v1/, { in: "Preview" });
 		await page.see("Note v1 upgraded", { in: "Preview" });
