@@ -82,6 +82,18 @@ export const rpcVar = (chainId: number) => `QUENCH_RPC_${chainId}`;
 /** The variable holding who plans on a chain are simulated as by default: QUENCH_FROM_<chainId> (e.g. its Safe). */
 export const fromVar = (chainId: number) => `QUENCH_FROM_${chainId}`;
 
+/** The API keys quench can save (Settings, `quench etherscan`, `quench blockscout`). */
+export type ApiKey = { name: string; what: string; format: RegExp };
+export const API_KEYS = {
+	etherscan: { name: "ETHERSCAN_API_KEY", what: "Etherscan API key", format: /^[A-Za-z0-9]{10,100}$/ },
+	blockscout: { name: "BLOCKSCOUT_API_KEY", what: "Blockscout API key", format: /^proapi_[\w-]{8,200}$/ },
+} satisfies Record<string, ApiKey>;
+
+export const notAKey = (k: ApiKey) => `that doesn't look like ${/^E/.test(k.what) ? "an" : "a"} ${k.what}${k.name === API_KEYS.blockscout.name ? " (they start with proapi_)" : ""}`;
+
+/** "ABCD…7890" */
+export const maskKey = (key: string) => (key.length > 8 ? `${key.slice(0, 4)}…${key.slice(-4)}` : "…");
+
 /** quench's global settings (non-secret preferences), from settings.json in the config folder. */
 export type Settings = { showPrices: boolean };
 const DEFAULT_SETTINGS: Settings = { showPrices: true };

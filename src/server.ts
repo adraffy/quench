@@ -5,12 +5,15 @@ import { isAddress, isHex } from "viem";
 import { existsSync, readFileSync } from "node:fs";
 import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
-import { blockscoutExplorer } from "./blockscout.ts";
+import type { Explorer } from "./blockscout.ts";
+import { BLOCKSCOUT_KEY, blockscoutExplorer, blockscoutTarget } from "./blockscout.ts";
 import { CREATE2_FACTORY, redact } from "./chain.ts";
 import { checkRecords } from "./check.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { adopt, finalize, prepare } from "./deploy.ts";
-import { globalConfigDir, globalEnvFile, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
+import type { KeyCheck, KeyKind } from "./keycheck.ts";
+import { checkKey } from "./keycheck.ts";
+import { API_KEYS, globalConfigDir, globalEnvFile, maskKey, notAKey, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
 import { librarySlots, sameCode } from "./link.ts";
 import { storageLayout } from "./storage.ts";
@@ -35,7 +38,7 @@ import { forgeEnv, run } from "./project.ts";
 import { toJSON } from "./json.ts";
 import type { StoredDeployment } from "./store.ts";
 import type { Verifier, VerifyJob } from "./verify.ts";
-import { etherscanKeySource, runVerify, verifierAvailability, verifyArgs, VERIFIERS } from "./verify.ts";
+import { challengeHint, etherscanKeySource, runVerify, verifierAvailability, verifyArgs, verifyEnv, VERIFIERS } from "./verify.ts";
 
 const UI_DIR = join(import.meta.dir, "..", "ui");
 const PREPARED_TTL = 60 * 60_000;
@@ -343,31 +346,52 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	});
 	const standardJson = new Map<string, string>();
 
+	/** An API key as the page may see it: masked, and where it's from. */
+	const keyView = (name: string, source: string | undefined) => {
+		const key = process.env[name];
+		return {
+			set: !!source,
+			masked: key ? maskKey(key) : null,
+			source: source ?? null,
+			// set by the shell or project .env, which win over the global file
+			overridden: !!key && ctx.project.envSources[name] !== globalEnvFile(),
+		};
+	};
+
+	/** Save (or with "", forget) an API key in the global .env, and apply it now unless the shell or project .env sets it. */
+	const saveKey = (name: string, key: string) => {
+		const file = setGlobalEnv(name, key || null);
+		if (ctx.project.envSources[name] !== file && process.env[name] !== undefined) return;
+		if (key) {
+			process.env[name] = key;
+			ctx.project.envSources[name] = file;
+		} else {
+			delete process.env[name];
+			delete ctx.project.envSources[name];
+		}
+	};
+
+	/** The chain a Blockscout key matters on: this one, when its explorer takes the key; else Ethereum. */
+	const keyChain = () => (blockscout?.hosted ? ctx.chain.chain.id : 1);
+
 	const settingsView = () => {
-		const key = process.env.ETHERSCAN_API_KEY;
 		const file = globalEnvFile();
-		const source = etherscanKeySource(ctx.project.config, ctx.project.envSources);
 		return {
 			showPrices: readSettings().showPrices,
 			globalEnvFile: file,
 			home: homedir(),
-			etherscan: {
-				set: !!source,
-				masked: key ? (key.length > 8 ? `${key.slice(0, 4)}…${key.slice(-4)}` : "…") : null,
-				source: source ?? null,
-				// set by the shell or project .env, which win over the global file
-				overridden: !!key && ctx.project.envSources.ETHERSCAN_API_KEY !== file,
-			},
+			etherscan: keyView("ETHERSCAN_API_KEY", etherscanKeySource(ctx.project.config, ctx.project.envSources)),
+			blockscout: keyView(BLOCKSCOUT_KEY, process.env[BLOCKSCOUT_KEY] ? (ctx.project.envSources[BLOCKSCOUT_KEY] ?? "environment") : undefined),
 		};
 	};
 	let port = 0;
 
 	// this chain's Blockscout explorer, looked up once (the session waits for it)
-	let blockscout: string | undefined;
+	let blockscout: Explorer | undefined;
 	const blockscoutReady = ctx.anvil ? Promise.resolve() : blockscoutExplorer(ctx.chain.chain.id).then((u) => void (blockscout = u));
 	const verifiers = () => {
 		if (ctx.anvil) return Object.fromEntries(VERIFIERS.map((v) => [v, "not available on a local anvil chain"])) as Record<Verifier, string>;
-		return verifierAvailability(ctx.project.config, ctx.project.envSources, process.env, { explorer: blockscout, chainId: ctx.chain.chain.id });
+		return verifierAvailability(ctx.project.config, ctx.project.envSources, process.env, { explorer: blockscout?.url, chainId: ctx.chain.chain.id });
 	};
 
 	const startVerify = (label: string, version: number, verifier: Verifier): VerifyJob => {
@@ -380,10 +404,15 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		// quench's bundled proxy isn't in the project: verify it from a copy of its own folder
 		const own = r.artifact === bundledProxy().fqn ? bundledProxyCopy() : undefined;
 		const root = own?.dir ?? ctx.project.root;
-		void runVerify(root, verifyArgs(root, ctx.chain.chain.id, r, verifier, { blockscout }), forgeEnv(own ? "default" : ctx.project.profile))
+		const chainId = ctx.chain.chain.id;
+		const target = verifier === "blockscout" && blockscout ? blockscoutTarget(chainId, blockscout, process.env[BLOCKSCOUT_KEY]) : undefined;
+		const env = verifyEnv(forgeEnv(own ? "default" : ctx.project.profile), verifier, target?.key);
+		void runVerify(root, verifyArgs(root, chainId, r, verifier, { verifierUrl: target?.url }), env)
 			.finally(() => own?.cleanup())
-			.then(({ ok, output }) => {
+			.then(({ ok, challenged, output }) => {
 				job.output = output.slice(-4000);
+				if (!ok && verifier === "blockscout" && blockscout) job.manual = `${blockscout.url}address/${r.address}/contract-verification`;
+				if (challenged) Object.assign(job, challengeHint({ hosted: !!blockscout?.hosted, hasKey: !!target?.key }));
 				job.status = ok ? "verified" : "failed";
 				if (ok) {
 					const cur = ctx.store.get(label, version);
@@ -450,31 +479,32 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			return json(settingsView());
 		}
 		if (method === "POST" && path === "/api/settings") {
-			let body: { etherscanKey?: string | null; showPrices?: boolean };
+			let body: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean };
 			try {
 				body = await req.json();
 			} catch {
 				return fail(400, "invalid JSON");
 			}
-			if (body.etherscanKey !== undefined) {
-				const key = typeof body.etherscanKey === "string" ? body.etherscanKey.trim() : "";
-				if (key && !/^[A-Za-z0-9]{10,100}$/.test(key)) return fail(400, "that doesn't look like an Etherscan API key");
-				const file = setGlobalEnv("ETHERSCAN_API_KEY", key || null);
-				// apply now unless a higher-priority source (shell or project .env) sets it
-				const src = ctx.project.envSources.ETHERSCAN_API_KEY;
-				const ownedByGlobal = src === file || process.env.ETHERSCAN_API_KEY === undefined;
-				if (ownedByGlobal) {
-					if (key) {
-						process.env.ETHERSCAN_API_KEY = key;
-						ctx.project.envSources.ETHERSCAN_API_KEY = file;
-					} else {
-						delete process.env.ETHERSCAN_API_KEY;
-						delete ctx.project.envSources.ETHERSCAN_API_KEY;
-					}
-				}
-			}
+			// check both (that they look right, then that they work) before saving either
+			const keys = ([["etherscan", body.etherscanKey], ["blockscout", body.blockscoutKey]] as const)
+				.filter(([, given]) => given !== undefined)
+				.map(([kind, given]) => ({ kind, ...API_KEYS[kind], key: typeof given === "string" ? given.trim() : "" }));
+			for (const k of keys) if (k.key && !k.format.test(k.key)) return fail(400, notAKey(k));
+			const checks: Partial<Record<KeyKind, KeyCheck>> = {};
+			await Promise.all(keys.filter((k) => k.key).map(async (k) => void (checks[k.kind] = await checkKey(k.kind, k.key, keyChain()))));
+			const bad = Object.values(checks).filter((r) => r.status === "rejected");
+			if (bad.length) return fail(400, `${bad.map((r) => r.message).join("; ")}. Nothing was saved.`);
+			for (const k of keys) saveKey(k.name, k.key);
 			if (typeof body.showPrices === "boolean") writeSettings({ showPrices: body.showPrices });
-			return json(settingsView());
+			return json({ ...settingsView(), checks });
+		}
+		if (method === "POST" && path === "/api/settings/check") {
+			// the key in use, wherever it's from; the page only ever has it masked
+			const { key: kind } = (await readBody<{ key?: string }>(req)) ?? {};
+			if (kind !== "etherscan" && kind !== "blockscout") return fail(400, "which key?");
+			const key = process.env[API_KEYS[kind].name];
+			if (!key) return fail(400, `no ${API_KEYS[kind].what} is set`);
+			return json(await checkKey(kind, key, keyChain()));
 		}
 		if (method === "GET" && path === "/api/price") {
 			if (!readSettings().showPrices) return json({ disabled: true });

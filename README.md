@@ -314,19 +314,23 @@ Tick *Verify after deploy* (for a plan: *Verification* in the summary), or use t
 
 - **Sourcify** needs no key.
 - **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
-- **Blockscout** needs no key. quench finds the chain's explorer in [Blockscout's chain list](https://chains.blockscout.com) (including self-hosted ones, like OP's); set `QUENCH_BLOCKSCOUT_<chainId>` (in quench's global `.env`, say) to use your own instance. Some hosted explorers sit behind a Cloudflare check that can block forge's request; quench says so when it happens.
+- **Blockscout** works without a key on many chains, but the main explorers Blockscout runs (Ethereum, Base, Arbitrum and others) are now behind a Cloudflare check that refuses scripts. With a Blockscout API key, quench verifies through [Blockscout's API](https://docs.blockscout.com/devs/verification/foundry-verification) instead. Get one at [dev.blockscout.com](https://dev.blockscout.com); there's a free plan, which doesn't cover every chain (Base, for one). The key is only used for explorers Blockscout runs. quench finds the chain's explorer in [Blockscout's chain list](https://chains.blockscout.com) (including self-hosted ones, like OP's); set `QUENCH_BLOCKSCOUT_<chainId>` (in quench's global `.env`, say) to use your own instance.
 - None of them can verify contracts built with **Solar** yet; quench says so instead of offering to verify. Deploy a solc build with a [profile](#foundry-profiles).
 
-The easiest way to add a key is `quench etherscan <key>`, or the **Settings** dialog (gear icon). Both save it to quench's global `.env` (see [Settings](#settings)), for all projects. `quench etherscan` shows the key in use (masked) and where it comes from; `quench etherscan rm` forgets it.
+When one fails, **why?** next to it shows the reason and forge's output.
 
-quench looks for `ETHERSCAN_API_KEY` in, from highest priority:
+The easiest way to add a key is `quench etherscan <key>` or `quench blockscout <key>`, or the **Settings** dialog (gear icon). Both save it to quench's global `.env` (see [Settings](#settings)), for all projects. Without a key, the command shows the one in use (masked) and where it comes from; `rm` forgets it.
+
+A new key is tried before it's saved, with one small request to that service: a key it doesn't recognize isn't saved. **Check** in Settings, or the command without a key, tries the one in use and shows what's left of its quota. A Blockscout plan may not cover every chain: Settings checks the chain you're on, and `quench blockscout --chain base` checks another.
+
+quench looks for `ETHERSCAN_API_KEY` and `BLOCKSCOUT_API_KEY` in, from highest priority:
 
 1. your shell environment
 2. the project's `.env` (next to `foundry.toml`, wherever you run quench from)
 3. quench's global `.env` (see [Settings](#settings)), for a default across projects
-4. an `[etherscan]` entry in `foundry.toml`
+4. for Etherscan, an `[etherscan]` entry in `foundry.toml`
 
-The startup banner says which one it's using.
+The startup banner says which Etherscan key it's using.
 
 Any variable in those `.env` files is available to quench and forge, so the global file also works for RPC keys referenced as `${VAR}` in `foundry.toml`.
 
@@ -344,9 +348,9 @@ The page also says when quench stops responding, or was restarted (open the new 
 
 ## Settings
 
-The **Settings** dialog (gear icon) sets the Etherscan key and turns USD prices on or off. The sun/moon button switches between light and dark (it follows your system until you pick).
+The **Settings** dialog (gear icon) sets the Etherscan and Blockscout keys and turns USD prices on or off. The sun/moon button switches between light and dark (it follows your system until you pick).
 
-Settings are saved for all projects in quench's global folder: `$QUENCH_CONFIG_DIR` when set, else `$XDG_CONFIG_HOME/quench/`, else `~/.config/quench/`. Secrets go in its `.env` (owner-only permissions: the Etherscan key, RPCs saved with `quench rpc`, anything else you add), preferences in `settings.json`. Variables in that `.env` are available to quench and forge in every project, below the shell and the project's own `.env`.
+Settings are saved for all projects in quench's global folder: `$QUENCH_CONFIG_DIR` when set, else `$XDG_CONFIG_HOME/quench/`, else `~/.config/quench/`. Secrets go in its `.env` (owner-only permissions: API keys, RPCs saved with `quench rpc`, anything else you add), preferences in `settings.json`. Variables in that `.env` are available to quench and forge in every project, below the shell and the project's own `.env`.
 
 The header shows the project's folder name. The **(i)** button shows the quench and Foundry versions in use, the compiler, and where the project, RPC, records and settings are.
 

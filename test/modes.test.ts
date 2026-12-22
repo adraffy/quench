@@ -7,7 +7,7 @@ import { createContext, startApp } from "../src/app.ts";
 import { startServer } from "../src/server.ts";
 import { Store } from "../src/store.ts";
 import { verifyArgs } from "../src/verify.ts";
-import { startAnvil, tempProject } from "./helpers.ts";
+import { startAnvil, startKeyApi, tempProject } from "./helpers.ts";
 
 function client(base: string, token: string) {
 	return async <T = any>(path: string, body?: unknown): Promise<{ status: number; data: T }> => {
@@ -225,10 +225,10 @@ describe("verification", () => {
 
 	test("verifyArgs points Blockscout at the chain's explorer API", () => {
 		const r = { address: "0x0000000000000000000000000000000000000001", artifact: "src/X.sol:X", argsEncoded: "0x", compiler: { version: "0.8.30", optimizer: { enabled: false, runs: 200 }, viaIR: false } } as never;
-		const args = verifyArgs("/p", 8453, r, "blockscout", { blockscout: "https://base.blockscout.com/" }).join(" ");
+		const args = verifyArgs("/p", 8453, r, "blockscout", { verifierUrl: "https://base.blockscout.com/api/" }).join(" ");
 		expect(args).toContain("--verifier blockscout");
 		expect(args).toContain("--verifier-url https://base.blockscout.com/api/");
-		expect(verifyArgs("/p", 1, r, "sourcify", { blockscout: "https://x/" })).not.toContain("--verifier-url");
+		expect(verifyArgs("/p", 1, r, "sourcify", { verifierUrl: "https://x/" })).not.toContain("--verifier-url");
 	});
 });
 
@@ -240,10 +240,13 @@ describe("settings, prices, downloads", () => {
 	let ctx: Awaited<ReturnType<typeof createContext>>;
 	let api: ReturnType<typeof client>;
 	let savedKey: string | undefined;
+	let keys: ReturnType<typeof startKeyApi>;
 
 	beforeAll(async () => {
+		keys = startKeyApi();
 		savedKey = process.env.ETHERSCAN_API_KEY;
 		delete process.env.ETHERSCAN_API_KEY;
+		delete process.env.BLOCKSCOUT_API_KEY;
 		anvil = await startAnvil();
 		project = tempProject();
 		ctx = await createContext({ cwd: project.dir, rpc: anvil.url, quiet: true });
@@ -255,6 +258,7 @@ describe("settings, prices, downloads", () => {
 	afterAll(async () => {
 		if (savedKey !== undefined) process.env.ETHERSCAN_API_KEY = savedKey;
 		else delete process.env.ETHERSCAN_API_KEY;
+		keys?.stop();
 		await server?.stop();
 		ctx?.cleanup();
 		anvil?.stop();
@@ -267,6 +271,8 @@ describe("settings, prices, downloads", () => {
 		expect(status).toBe(200);
 		expect(data.etherscan.set).toBe(true);
 		expect(data.etherscan.masked).toBe("ABCD…7890");
+		expect(data.checks.etherscan.status).toBe("ok");
+		expect((await api("/api/settings/check", { key: "etherscan" })).data.message).toContain("99,978 of 100,000");
 		expect(JSON.stringify(data)).not.toContain("ABCDEFGHIJ1234567890");
 		const file = data.globalEnvFile as string;
 		expect(readFileSync(file, "utf8")).toContain("ETHERSCAN_API_KEY=ABCDEFGHIJ1234567890");
@@ -280,8 +286,25 @@ describe("settings, prices, downloads", () => {
 		expect(readFileSync(data.globalEnvFile, "utf8")).not.toContain("ETHERSCAN_API_KEY");
 	});
 
-	test("rejects junk keys", async () => {
+	test("a Blockscout key is saved the same way, next to Etherscan's", async () => {
+		expect((await api("/api/settings", { blockscoutKey: "proapi_abcdefghijkl" })).data.blockscout).toMatchObject({ set: true, masked: "proa…ijkl" });
+		const { data } = await api("/api/settings", { blockscoutKey: null });
+		expect(data.blockscout.set).toBe(false);
+		expect(readFileSync(data.globalEnvFile, "utf8")).not.toContain("BLOCKSCOUT_API_KEY");
+	});
+
+	test("a key the service doesn't know isn't saved, nor the good one with it", async () => {
+		const { status, data } = await api("/api/settings", { etherscanKey: "ABCDEFGHIJ1234567890", blockscoutKey: "proapi_nobodyknows" });
+		expect(status).toBe(400);
+		expect(data.error).toBe("Blockscout doesn't recognize this key. Nothing was saved.");
+		expect((await api("/api/settings")).data.etherscan.set).toBe(false);
+		expect((await api("/api/settings/check", { key: "blockscout" })).status).toBe(400); // none set
+	});
+
+	test("rejects junk keys, saving neither when one is bad", async () => {
 		expect((await api("/api/settings", { etherscanKey: "not a key!" })).status).toBe(400);
+		expect((await api("/api/settings", { etherscanKey: "ABCDEFGHIJ1234567890", blockscoutKey: "not_theirs_123456" })).status).toBe(400);
+		expect((await api("/api/settings")).data.etherscan.set).toBe(false);
 	});
 
 	test("price display can be turned off", async () => {

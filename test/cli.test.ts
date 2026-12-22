@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EXAMPLE, startAnvil, tempProject } from "./helpers.ts";
+import { EXAMPLE, startAnvil, startKeyApi, tempProject } from "./helpers.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -13,6 +13,13 @@ function quench(...args: string[]) {
 function quenchEnv(env: Record<string, string | undefined>, ...args: string[]) {
 	const p = Bun.spawnSync([process.execPath, CLI, ...args], { env: { ...process.env, NO_COLOR: "1", ...env }, cwd: tmpdir() });
 	return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
+}
+
+/** The same without blocking, for a server running in this process. */
+async function quenchAsync(env: Record<string, string | undefined>, ...args: string[]) {
+	const p = Bun.spawn([process.execPath, CLI, ...args], { env: { ...process.env, NO_COLOR: "1", ...env }, cwd: tmpdir(), stdout: "pipe", stderr: "pipe" });
+	const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+	return { code, out, err };
 }
 
 test("quench rpc: save by asking the URL for its chain id, list, remove", async () => {
@@ -39,16 +46,25 @@ test("quench rpc: save by asking the URL for its chain id, list, remove", async 
 	}
 }, 30_000);
 
-test("quench etherscan: save, show masked, remove", () => {
-	const env = { QUENCH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "quench-config-")), ETHERSCAN_API_KEY: undefined };
-	expect(quenchEnv(env, "etherscan").out).toContain("no Etherscan API key");
-	expect(quenchEnv(env, "etherscan", "bad key!").err).toContain("doesn't look like an Etherscan API key");
-	expect(quenchEnv(env, "etherscan", "ABCDEFGHIJ1234567890").out).toContain("saved the Etherscan API key");
-	expect(quenchEnv(env, "etherscan").out).toContain("ABCD…7890");
-	expect(quenchEnv({ ...env, ETHERSCAN_API_KEY: "SHELLKEY12345678" }, "etherscan").out).toContain("SHEL…5678 (shell)");
-	expect(quenchEnv(env, "etherscan", "rm").out).toContain("removed the saved Etherscan API key");
-	expect(quenchEnv(env, "etherscan", "rm").err).toContain("no Etherscan API key is saved");
-});
+test("quench etherscan: check and save, show masked, remove", async () => {
+	const keys = startKeyApi();
+	try {
+		const env = { QUENCH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "quench-config-")), ETHERSCAN_API_KEY: undefined, QUENCH_KEY_API: keys.url };
+		expect((await quenchAsync(env, "etherscan")).out).toContain("no Etherscan API key");
+		expect((await quenchAsync(env, "etherscan", "bad key!")).err).toContain("doesn't look like an Etherscan API key");
+		expect((await quenchAsync(env, "etherscan", "ABCDEFGHIJ0000000000")).err).toContain("Etherscan doesn't recognize this key; it wasn't saved");
+		expect((await quenchAsync(env, "etherscan")).out).toContain("no Etherscan API key");
+		expect((await quenchAsync(env, "etherscan", "ABCDEFGHIJ1234567890")).out).toContain("saved the Etherscan API key");
+		const shown = (await quenchAsync(env, "etherscan")).out;
+		expect(shown).toContain("ABCD…7890");
+		expect(shown).toContain("✓ works: 99,978 of 100,000 calls left today");
+		expect((await quenchAsync({ ...env, ETHERSCAN_API_KEY: "SHELLKEY12345678" }, "etherscan")).out).toContain("SHEL…5678 (shell)");
+		expect((await quenchAsync(env, "etherscan", "rm")).out).toContain("removed the saved Etherscan API key");
+		expect((await quenchAsync(env, "etherscan", "rm")).err).toContain("no Etherscan API key is saved");
+	} finally {
+		keys.stop();
+	}
+}, 30_000);
 
 test("unknown commands get a suggestion, not the script-mode message", () => {
 	const r = quench("update");
@@ -116,3 +132,22 @@ test("quench types: writes the types and, with no tsconfig.json, one that maps \
 		p.cleanup();
 	}
 }, 120_000);
+
+test("quench blockscout: check (on a chain) and save, show masked, remove", async () => {
+	const keys = startKeyApi();
+	try {
+		const env = { QUENCH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "quench-config-")), BLOCKSCOUT_API_KEY: undefined, QUENCH_KEY_API: keys.url };
+		expect((await quenchAsync(env, "blockscout")).out).toContain("no Blockscout API key");
+		expect((await quenchAsync(env, "blockscout", "ABCDEFGHIJ1234567890")).err).toContain("doesn't look like a Blockscout API key (they start with proapi_)");
+		// a plan that leaves out a chain is worth saying, not refusing
+		const saved = (await quenchAsync(env, "blockscout", "proapi_abcdefghijkl", "--chain", "base")).out;
+		expect(saved).toContain("won't serve it on Base");
+		expect(saved).toContain("saved the Blockscout API key");
+		const shown = (await quenchAsync(env, "blockscout")).out;
+		expect(shown).toContain("proa…ijkl");
+		expect(shown).toContain("✓ works on Ethereum");
+		expect((await quenchAsync(env, "blockscout", "rm")).out).toContain("removed the saved Blockscout API key");
+	} finally {
+		keys.stop();
+	}
+}, 30_000);

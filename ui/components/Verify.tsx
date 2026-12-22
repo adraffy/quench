@@ -1,11 +1,14 @@
-import { Loader2, RotateCcw, ShieldCheck, ShieldX } from "lucide-react";
-import type { Deployment, Verifier } from "../api.ts";
+import { ExternalLink, KeyRound, Loader2, RotateCcw, ShieldCheck, ShieldX } from "lucide-react";
+import { useState } from "react";
+import type { Deployment, Verifier, VerifyJob } from "../api.ts";
 import { useApp } from "../context.ts";
 import { isSolarVersion, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
+import { CopyButton, Ver } from "./common.tsx";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
 import { SectionDivider } from "./Section.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 
@@ -48,6 +51,7 @@ export function VerifyChoices({ title, value, onChange }: { title: string; value
 /** Verification status per verifier, with buttons to start or retry. */
 export function VerifyStatus({ d }: { d: Deployment }) {
 	const { session, deployments, jobs, verify } = useApp();
+	const [shown, setShown] = useState<Verifier>();
 	const cur = deployments.find((x) => x.label === d.label && x.version === d.version) ?? d;
 	if (isSolarVersion(cur.compiler) && !Object.values(cur.verified).some(Boolean)) {
 		return <span className="cursor-help text-xs text-muted-foreground underline decoration-dotted" title={SOLAR_VERIFY_HINT}>Solar build · can't verify</span>;
@@ -63,13 +67,54 @@ export function VerifyStatus({ d }: { d: Deployment }) {
 		}
 		const failed = job?.status === "failed";
 		if (why || cur.readonly || cur.ephemeral) {
-			return failed ? [<Badge key={v} variant="outline" className="text-destructive" title={job!.output}><ShieldX /> {VERIFIER_NAMES[v]}</Badge>] : [];
+			return failed ? [<Badge key={v} variant="outline" className="text-destructive"><ShieldX /> {VERIFIER_NAMES[v]}</Badge>, <WhyButton key={`${v}-why`} v={v} onClick={() => setShown(v)} />] : [];
 		}
 		return [
-			<Button key={v} type="button" size="xs" variant={failed ? "outline" : "secondary"} className={failed ? "text-destructive" : ""} title={failed ? job!.output : `forge verify-contract --verifier ${v}`} onClick={() => verify(d, v)}>
+			<Button key={v} type="button" size="xs" variant={failed ? "outline" : "secondary"} className={failed ? "text-destructive" : ""} title={`forge verify-contract --verifier ${v}`} onClick={() => verify(d, v)}>
 				{failed ? <RotateCcw /> : <ShieldCheck />} {failed ? `Retry ${VERIFIER_NAMES[v]}` : `Verify on ${VERIFIER_NAMES[v]}`}
 			</Button>,
+			...(failed ? [<WhyButton key={`${v}-why`} v={v} onClick={() => setShown(v)} />] : []),
 		];
 	});
-	return items.length ? <span className="inline-flex flex-wrap items-center gap-1.5">{items}</span> : <span className="text-muted-foreground">—</span>;
+	const failure = shown && jobs.find((j) => j.label === d.label && j.version === d.version && j.verifier === shown && j.status === "failed");
+	return (
+		<>
+			{items.length ? <span className="inline-flex flex-wrap items-center gap-1.5">{items}</span> : <span className="text-muted-foreground">—</span>}
+			{failure && <FailureDialog job={failure} onClose={() => setShown(undefined)} />}
+		</>
+	);
+}
+
+const WhyButton = ({ v, onClick }: { v: Verifier; onClick(): void }) => (
+	<Button type="button" size="xs" variant="link" className="h-auto px-0 text-muted-foreground" aria-label={`Why ${VERIFIER_NAMES[v]} verification failed`} onClick={onClick}>why?</Button>
+);
+
+/** Why a verification failed: the reason and what to do when quench knows, and forge's output. */
+function FailureDialog({ job, onClose }: { job: VerifyJob; onClose(): void }) {
+	const { openSettings } = useApp();
+	return (
+		<Dialog open onOpenChange={(o) => !o && onClose()}>
+			<DialogContent className="sm:max-w-2xl">
+				<DialogHeader>
+					<DialogTitle className="flex items-center gap-2"><ShieldX className="size-4 text-destructive" /> {VERIFIER_NAMES[job.verifier]} verification failed</DialogTitle>
+					<DialogDescription>{job.label} <Ver n={job.version} /></DialogDescription>
+				</DialogHeader>
+				{job.hint && <p className="text-sm">{job.hint}</p>}
+				{(job.needsKey || job.manual) && (
+					<div className="flex flex-wrap gap-2">
+						{job.needsKey && <Button type="button" size="sm" onClick={() => { onClose(); openSettings(); }}><KeyRound /> Add an API key</Button>}
+						{job.manual && (
+							<Button asChild size="sm" variant="outline">
+								<a href={job.manual} target="_blank" rel="noreferrer"><ExternalLink /> Verify on the explorer</a>
+							</Button>
+						)}
+					</div>
+				)}
+				<div className="grid min-w-0 gap-1">
+					<div className="flex items-center gap-1 text-xs text-muted-foreground">forge's output <CopyButton text={job.output} /></div>
+					<pre className="max-h-72 overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{job.output || "(nothing)"}</pre>
+				</div>
+			</DialogContent>
+		</Dialog>
+	);
 }

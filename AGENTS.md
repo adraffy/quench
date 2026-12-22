@@ -39,9 +39,10 @@ src/
   server.ts           Bun.serve: static UI, /api/*, token + Host checks, pending deploys, runs
   pending.ts          deployments/<chainId>/.pending/ (sent, not yet recorded)
   verify.ts           forge verify-contract (Etherscan, Sourcify, Blockscout)
-  blockscout.ts       a chain's Blockscout explorer (registry, or QUENCH_BLOCKSCOUT_<chainId>)
+  blockscout.ts       a chain's Blockscout explorer (registry, or QUENCH_BLOCKSCOUT_<chainId>), and where forge submits (their API host with a key)
   env.ts              .env parsing, global config dir, settings.json
-  config-commands.ts  quench rpc / quench etherscan
+  config-commands.ts  quench rpc / quench etherscan / quench blockscout
+  keycheck.ts         does an API key work (one read of Etherscan or Blockscout; tests use startKeyApi)
   export.ts           quench export (json, md, ts) and the Deployments tab's Export menu
   safe.ts             Safe senders: detection, the Transaction Builder file, finding the Safe's execution of an exported batch
   check.ts            quench check and the Deployments tab's Status: records vs code on chain (immutables masked) and vs the build
@@ -108,7 +109,7 @@ test/
 - Versions are positive integers, strictly increasing per label and chain; a recorded version is reused only if code and args match, otherwise it's an error that says what changed.
 - Mainnet is the default chain. The buttons that send on real mainnet are red ("Deploy to mainnet", "Execute … on mainnet"); the chain badge stays neutral so it doesn't read as an error.
 - `quench upgrade` only (no `update` alias; it's a "did you mean").
-- Never put private keys on the command line or in files; the browser wallet signs. Secrets (Etherscan key, RPC URLs) live in the global `.env`, written owner-only (`setGlobalEnv`).
+- Never put private keys on the command line or in files; the browser wallet signs. Secrets (Etherscan and Blockscout keys, RPC URLs) live in the global `.env`, written owner-only (`setGlobalEnv`).
 - Files quench writes are written atomically (temp file + rename).
 
 ## Code conventions

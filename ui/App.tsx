@@ -1,6 +1,6 @@
 import { ChevronRight, File, FolderClosed, FolderOpen, FolderTree, List, Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Candidates, ContractInfo, Deployment, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
+import type { Candidates, ContractInfo, Deployment, KeyCheck, KeyKind, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 import { api, hasToken } from "./api.ts";
 import { DeployView } from "./components/DeployView.tsx";
 import { Deployments } from "./components/Deployments.tsx";
@@ -192,9 +192,10 @@ export function App() {
 				return p;
 			},
 			async saveSettings(patch) {
-				const next = await api<Settings>("/api/settings", patch);
+				const { checks, ...next } = await api<Settings & { checks: Partial<Record<KeyKind, KeyCheck>> }>("/api/settings", patch);
 				setSettings(next);
 				setSession(await api<Session>("/api/session")); // verifier availability may have changed
+				return checks;
 			},
 			openSettings: () => setSettingsOpen(true),
 			out,

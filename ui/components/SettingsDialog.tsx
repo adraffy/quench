@@ -1,25 +1,32 @@
 import { DollarSign, KeyRound, Loader2, Settings as SettingsIcon, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { KeyCheck, KeyInfo, KeyKind } from "../api.ts";
+import { api } from "../api.ts";
 import { useApp } from "../context.ts";
+import { cn } from "../lib/utils.ts";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
 import { Input } from "./ui/input.tsx";
 import { Label } from "./ui/label.tsx";
-import { Separator } from "./ui/separator.tsx";
+import { Section } from "./Section.tsx";
 import { Switch } from "./ui/switch.tsx";
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange(open: boolean): void }) {
 	const { settings, saveSettings } = useApp();
 	const [key, setKey] = useState("");
+	const [blockscoutKey, setBlockscoutKey] = useState("");
 	const [showPrices, setShowPrices] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string>();
+	const [checks, setChecks] = useState<Partial<Record<KeyKind, KeyCheck | "checking">>>({});
 
 	useEffect(() => {
 		if (!open) return;
 		setKey("");
+		setBlockscoutKey("");
 		setError(undefined);
+		setChecks({});
 		setShowPrices(settings?.showPrices ?? true);
 	}, [open, settings?.showPrices]);
 
@@ -27,9 +34,14 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 		setBusy(true);
 		setError(undefined);
 		try {
-			await saveSettings(patch);
-			setKey("");
-			if (close) onOpenChange(false);
+			const results = await saveSettings(patch);
+			// only what was saved (or removed): the other field may hold a key not saved yet
+			if (patch.etherscanKey !== undefined) setKey("");
+			if (patch.blockscoutKey !== undefined) setBlockscoutKey("");
+			// what was said about a removed key no longer applies
+			setChecks((was) => ({ ...was, ...(patch.etherscanKey === null ? { etherscan: undefined } : {}), ...(patch.blockscoutKey === null ? { blockscout: undefined } : {}), ...results }));
+			// stay open when a saved key has something to say
+			if (close && Object.values(results).every((r) => r.status === "ok")) onOpenChange(false);
 		} catch (err) {
 			setError((err as Error).message);
 		} finally {
@@ -37,7 +49,12 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 		}
 	};
 
-	const e = settings?.etherscan;
+	const check = async (key: KeyKind) => {
+		setChecks((was) => ({ ...was, [key]: "checking" }));
+		const r = await api<KeyCheck>("/api/settings/check", { key }).catch((err): KeyCheck => ({ status: "unchecked", message: (err as Error).message }));
+		setChecks((was) => ({ ...was, [key]: r }));
+	};
+
 	const home = (p: string) => (settings?.home && p.startsWith(settings.home) ? "~" + p.slice(settings.home.length) : p);
 
 	return (
@@ -45,50 +62,49 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2"><SettingsIcon className="size-4" /> Settings</DialogTitle>
-					<DialogDescription>
+					<DialogDescription className="[overflow-wrap:anywhere]">
 						Saved for all projects in <span className="font-mono">{settings ? home(settings.globalEnvFile).replace(/\.env$/, "") : "~/.config/quench/"}</span>
 					</DialogDescription>
 				</DialogHeader>
 
-				<div className="grid gap-3">
-					<Label htmlFor="etherscan-key" className="flex items-center gap-2"><KeyRound className="size-4" /> Etherscan API key</Label>
-					<div className="flex items-center gap-2 text-sm">
-						{e?.set ? (
-							<>
-								<Badge variant="secondary" className="font-mono">{e.masked ?? "set"}</Badge>
-								<span className="truncate text-xs text-muted-foreground" title={e.source ?? ""}>from {home(e.source ?? "")}</span>
-							</>
-						) : (
-							<span className="text-muted-foreground">Not set — Etherscan verification is off.</span>
-						)}
-					</div>
-					{e?.overridden && (
-						<p className="text-xs text-warning">
-							Your shell or the project's .env sets ETHERSCAN_API_KEY, which takes priority over the key saved here.
-						</p>
-					)}
-					<div className="flex gap-2">
-						<Input
+				<Section title="API keys" icon={<KeyRound />}>
+					<div className="grid min-w-0 gap-5">
+						<ApiKeyField
 							id="etherscan-key"
-							className="font-mono text-xs"
-							autoComplete="off"
-							spellCheck={false}
-							placeholder={e?.set ? "Enter a new key to replace it" : "Paste your key"}
+							title="Etherscan"
+							info={settings?.etherscan}
+							unset="Not set: Etherscan verification is off."
+							variable="ETHERSCAN_API_KEY"
 							value={key}
-							onChange={(ev) => setKey(ev.target.value)}
-						/>
-						{e?.set && e.source === settings?.globalEnvFile && (
-							<Button type="button" variant="outline" size="icon" title="Remove the saved key" disabled={busy} onClick={() => run({ etherscanKey: null })}>
-								<Trash2 />
-							</Button>
-						)}
+							onChange={setKey}
+							busy={busy}
+							onRemove={() => run({ etherscanKey: null })}
+							check={checks.etherscan}
+							onCheck={() => check("etherscan")}
+						>
+							One Etherscan v2 key works on every chain.
+						</ApiKeyField>
+						<ApiKeyField
+							id="blockscout-key"
+							title="Blockscout"
+							info={settings?.blockscout}
+							unset="Not set: optional, but some explorers refuse forge without it."
+							variable="BLOCKSCOUT_API_KEY"
+							value={blockscoutKey}
+							onChange={setBlockscoutKey}
+							busy={busy}
+							onRemove={() => run({ blockscoutKey: null })}
+							check={checks.blockscout}
+							onCheck={() => check("blockscout")}
+						>
+							For the explorers Blockscout runs, on the chains your plan covers. Get one at{" "}
+							<a href="https://dev.blockscout.com" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">dev.blockscout.com</a>.
+						</ApiKeyField>
+						<p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+							Stored in <span className="font-mono">{settings ? home(settings.globalEnvFile) : ""}</span> (readable only by you).
+						</p>
 					</div>
-					<p className="text-xs text-muted-foreground">
-						One Etherscan v2 key works on every chain. Stored in <span className="font-mono">{settings ? home(settings.globalEnvFile) : ""}</span> (readable only by you).
-					</p>
-				</div>
-
-				<Separator />
+				</Section>
 
 				<div className="flex items-start justify-between gap-4">
 					<div className="grid gap-1">
@@ -107,12 +123,77 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 					<Button
 						type="button"
 						disabled={busy}
-						onClick={() => run({ ...(key.trim() ? { etherscanKey: key.trim() } : {}), showPrices }, true)}
+						onClick={() => run({ ...(key.trim() ? { etherscanKey: key.trim() } : {}), ...(blockscoutKey.trim() ? { blockscoutKey: blockscoutKey.trim() } : {}), showPrices }, true)}
 					>
 						{busy && <Loader2 className="animate-spin" />} Save
 					</Button>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** One API key: whether it's set and from where, buttons to check or forget it, and a field to replace it. */
+function ApiKeyField({ id, title, info, unset, variable, value, onChange, busy, onRemove, check, onCheck, children }: {
+	id: string;
+	title: string;
+	info?: KeyInfo;
+	/** what not having it means */
+	unset: string;
+	variable: string;
+	value: string;
+	onChange(v: string): void;
+	busy: boolean;
+	onRemove(): void;
+	/** whether the key in use works, once asked */
+	check?: KeyCheck | "checking";
+	onCheck(): void;
+	children: React.ReactNode;
+}) {
+	const { settings } = useApp();
+	const home = (p: string) => (settings?.home && p.startsWith(settings.home) ? "~" + p.slice(settings.home.length) : p);
+	return (
+		<div className="grid min-w-0 gap-2">
+			<Label htmlFor={id}>{title}</Label>
+			<div className="flex min-w-0 items-center gap-2 text-sm">
+				{info?.set ? (
+					<>
+						<Badge variant="secondary" className="font-mono">{info.masked ?? "set"}</Badge>
+						<span className="truncate text-xs text-muted-foreground" title={info.source ?? ""}>from {home(info.source ?? "")}</span>
+						{/* what can be done with the saved key; the field below is for a new one */}
+						<span className="ml-auto flex shrink-0 items-center gap-1.5">
+							{info.masked && (
+								<Button type="button" variant="outline" size="xs" disabled={check === "checking"} aria-label={`Check the ${title} key`} onClick={onCheck}>
+									{check === "checking" && <Loader2 className="animate-spin" />} Check
+								</Button>
+							)}
+							{info.source === settings?.globalEnvFile && (
+								<Button type="button" variant="outline" size="icon-xs" title="Remove the saved key" aria-label={`Remove the saved ${title} key`} disabled={busy} onClick={onRemove}>
+									<Trash2 />
+								</Button>
+							)}
+						</span>
+					</>
+				) : (
+					<span className="text-xs text-muted-foreground">{unset}</span>
+				)}
+			</div>
+			{check && check !== "checking" && (
+				<p className={cn("text-xs [overflow-wrap:anywhere]", check.status === "ok" ? "text-success" : check.status === "rejected" ? "text-destructive" : "text-warning")}>
+					{check.status === "unchecked" ? `Not checked: ${check.message}` : check.message.charAt(0).toUpperCase() + check.message.slice(1)}
+				</p>
+			)}
+			{info?.overridden && <p className="text-xs text-warning">Your shell or the project's .env sets {variable}, which takes priority over the key saved here.</p>}
+			<Input
+				id={id}
+				className="font-mono text-xs"
+				autoComplete="off"
+				spellCheck={false}
+				placeholder={info?.set ? "Enter a new key to replace it" : "Paste your key"}
+				value={value}
+				onChange={(ev) => onChange(ev.target.value)}
+			/>
+			<p className="text-xs text-muted-foreground">{children}</p>
+		</div>
 	);
 }

@@ -29,7 +29,7 @@ quench deploy/ens.ts --dry --json --set owner=0x…
 quench new deploy/ens.ts             # start a plan (+ editor types)
 quench types                         # editor types (+ tsconfig.json if there's none)
 quench rpc <url> | quench rpc | quench rpc rm <chain>     # default RPCs
-quench etherscan <key> | quench etherscan | quench etherscan rm
+quench etherscan <key> | quench etherscan | quench etherscan rm          # also: quench blockscout …
 quench export [json|md|ts] [--all] [--abi] [--chain x] [--out file]   # addresses for frontends and docs
 quench check [--chain x | --rpc url] [--strict] [--json]               # records vs the chain and the build
 quench upgrade | quench version
@@ -204,7 +204,7 @@ Details in [script.md](script.md).
 
 ## Verification
 
-`forge verify-contract <addr> <path:Name> --chain <id> --constructor-args <hex> --compiler-version … --num-of-optimizations …` using settings from the record, so it matches the build. Etherscan v2 (one key for all chains: `quench etherscan <key>`, `ETHERSCAN_API_KEY`, or `foundry.toml`), Sourcify (no key), and Blockscout (no key; `--verifier-url` from Blockscout's chain registry, or `QUENCH_BLOCKSCOUT_<chainId>`). Runs async; status shown in the UI and written to the record. Unverified deployments can be verified later from the *Deployments* tab. Solar builds can't be verified yet; a `[profile.quench]` with solc works around it.
+`forge verify-contract <addr> <path:Name> --chain <id> --constructor-args <hex> --compiler-version … --num-of-optimizations …` using settings from the record, so it matches the build. Etherscan v2 (one key for all chains: `quench etherscan <key>`, `ETHERSCAN_API_KEY`, or `foundry.toml`), Sourcify (no key), and Blockscout (`--verifier-url` from Blockscout's chain registry, or `QUENCH_BLOCKSCOUT_<chainId>`; with `BLOCKSCOUT_API_KEY`, Blockscout's API host for the explorers they run). Runs async; status shown in the UI and written to the record. Unverified deployments can be verified later from the *Deployments* tab. Solar builds can't be verified yet; a `[profile.quench]` with solc works around it.
 
 ## Stack
 
