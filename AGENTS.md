@@ -58,6 +58,7 @@ src/
   about.ts            the (i) dialog's data: versions, folders, RPC
   price.ts            gas token → USD (Coinbase, CoinGecko fallback; a fixed token table), cached a minute
   owner.ts            CREATE2 ownership check: would the factory be owner()/admin? (probe via eth_call state override)
+  nameable.ts         can someone give the contract an ENS name (ENSv2's AccountNamerLib rules, from the ABI)
   l1fee.ts            rollup L1 data fee: OP stack (GasPriceOracle) or Arbitrum (NodeInterface), detected by probing; Linea (extraData costs, linea_estimateGas)
   upgrade.ts          quench upgrade / version (GitHub or npm installs)
   errors.ts, json.ts, color.ts, open.ts   QuenchError, bigint-safe JSON, terminal colors, opening the browser

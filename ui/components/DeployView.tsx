@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, Binary, BookCheck, Braces, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck,
+	AlertTriangle, Binary, BookCheck, Braces, Check, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -33,6 +33,8 @@ import { VerifyChoices, VerifyStatus } from "./Verify.tsx";
 
 // Used to preview before a wallet is connected (CREATE2 only: the sender doesn't affect the address).
 const PREVIEW_SENDER: Address = "0x0000000000000000000000000000000000000001";
+
+const NAMING_DOCS = "https://docs.ens.domains/ensv2/reverse-resolution";
 
 type Draft = { args: unknown[]; label: string; version: string; value: string; salt: string; method: "create2" | "create"; libs?: Record<string, LibraryPick>; proxy?: ProxyDraft };
 
@@ -298,6 +300,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							</>
 						)}
 					</div>
+					{contract.nameable && <Nameable via={contract.nameable} />}
 					<Docs doc={contract.natspec} title={contract.natspec?.title} className="mt-1.5" />
 				</div>
 
@@ -662,6 +665,24 @@ function Implementation({ u }: { u: UpgradeInfo }) {
 			<span className="text-muted-foreground">→</span>
 			{u.implementationLabel && u.implementationVersion !== undefined ? <span>{u.implementationLabel} <Ver n={u.implementationVersion} /></span> : <Hex value={u.to} short />}
 		</span>
+	);
+}
+
+/** Whether anyone could give the contract an ENS name once it's deployed (src/nameable.ts). */
+function Nameable({ via }: { via: string[] }) {
+	const ok = via.length > 0;
+	const Icon = ok ? Check : X;
+	return (
+		<div className="flex items-center gap-1.5 text-xs">
+			<Icon className={cn("size-3.5 shrink-0", ok ? "text-success" : "text-warning")} />
+			{ok ? (
+				<span className="text-success" title="how ENS checks who can set its primary name (ENSv2 reverse resolution)">Nameable via {via.join(", ")}</span>
+			) : (
+				<a href={NAMING_DOCS} target="_blank" rel="noreferrer" title="it has no owner(), isContractNamer() or hasRole(), so ENS would let no one but the contract itself set its primary name" className="text-warning underline underline-offset-2 hover:text-foreground">
+					Contract is not nameable
+				</a>
+			)}
+		</div>
 	);
 }
 
