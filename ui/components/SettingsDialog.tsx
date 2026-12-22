@@ -1,6 +1,6 @@
-import { DollarSign, KeyRound, Loader2, Settings as SettingsIcon, Trash2 } from "lucide-react";
+import { Compass, DollarSign, KeyRound, Loader2, Settings as SettingsIcon, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { KeyCheck, KeyInfo, KeyKind } from "../api.ts";
+import type { KeyCheck, KeyInfo, KeyKind, Settings } from "../api.ts";
 import { api } from "../api.ts";
 import { useApp } from "../context.ts";
 import { cn } from "../lib/utils.ts";
@@ -9,6 +9,7 @@ import { Button } from "./ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
 import { Input } from "./ui/input.tsx";
 import { Label } from "./ui/label.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select.tsx";
 import { Section } from "./Section.tsx";
 import { Switch } from "./ui/switch.tsx";
 
@@ -17,6 +18,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 	const [key, setKey] = useState("");
 	const [blockscoutKey, setBlockscoutKey] = useState("");
 	const [showPrices, setShowPrices] = useState(true);
+	const [explorer, setExplorer] = useState<Settings["explorer"]>("etherscan");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string>();
 	const [checks, setChecks] = useState<Partial<Record<KeyKind, KeyCheck | "checking">>>({});
@@ -28,7 +30,8 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 		setError(undefined);
 		setChecks({});
 		setShowPrices(settings?.showPrices ?? true);
-	}, [open, settings?.showPrices]);
+		setExplorer(settings?.explorer ?? "etherscan");
+	}, [open, settings?.showPrices, settings?.explorer]);
 
 	const run = async (patch: Parameters<typeof saveSettings>[0], close = false) => {
 		setBusy(true);
@@ -59,13 +62,25 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2"><SettingsIcon className="size-4" /> Settings</DialogTitle>
 					<DialogDescription className="[overflow-wrap:anywhere]">
 						Saved for all projects in <span className="font-mono">{settings ? home(settings.globalEnvFile).replace(/\.env$/, "") : "~/.config/quench/"}</span>
 					</DialogDescription>
 				</DialogHeader>
+
+				<div className="grid min-w-0 gap-2">
+					<Label htmlFor="explorer" className="flex items-center gap-2"><Compass className="size-4" /> Block explorer</Label>
+					<Select value={explorer} onValueChange={(v) => setExplorer(v as Settings["explorer"])}>
+						<SelectTrigger id="explorer" size="sm" className="w-full"><SelectValue /></SelectTrigger>
+						<SelectContent>
+							<ExplorerItem value="etherscan" name="Etherscan" url={settings?.explorers.etherscan} />
+							<ExplorerItem value="blockscout" name="Blockscout" url={settings?.explorers.blockscout} />
+						</SelectContent>
+					</Select>
+					<p className="text-xs text-muted-foreground">Where address and transaction links open. A chain without the one you pick uses the explorer it has.</p>
+				</div>
 
 				<Section title="API keys" icon={<KeyRound />}>
 					<div className="grid min-w-0 gap-5">
@@ -123,13 +138,22 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 					<Button
 						type="button"
 						disabled={busy}
-						onClick={() => run({ ...(key.trim() ? { etherscanKey: key.trim() } : {}), ...(blockscoutKey.trim() ? { blockscoutKey: blockscoutKey.trim() } : {}), showPrices }, true)}
+						onClick={() => run({ ...(key.trim() ? { etherscanKey: key.trim() } : {}), ...(blockscoutKey.trim() ? { blockscoutKey: blockscoutKey.trim() } : {}), showPrices, explorer }, true)}
 					>
 						{busy && <Loader2 className="animate-spin" />} Save
 					</Button>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** An explorer choice, and the site it means on this chain. */
+function ExplorerItem({ value, name, url }: { value: Settings["explorer"]; name: string; url?: string | null }) {
+	return (
+		<SelectItem value={value}>
+			{name} <span className="text-muted-foreground">{url ? new URL(url).host : "none on this chain"}</span>
+		</SelectItem>
 	);
 }
 

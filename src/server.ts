@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
 import type { Explorer } from "./blockscout.ts";
-import { BLOCKSCOUT_KEY, blockscoutExplorer, blockscoutTarget } from "./blockscout.ts";
+import { BLOCKSCOUT_KEY, blockscoutExplorer, blockscoutTarget, linkExplorer } from "./blockscout.ts";
 import { CREATE2_FACTORY, redact } from "./chain.ts";
 import { checkRecords } from "./check.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
@@ -376,8 +376,12 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 
 	const settingsView = () => {
 		const file = globalEnvFile();
+		const { showPrices, explorer } = readSettings();
 		return {
-			showPrices: readSettings().showPrices,
+			showPrices,
+			explorer: explorer === "blockscout" ? explorer : "etherscan",
+			// what each choice means on this chain (null: it has none)
+			explorers: { etherscan: ctx.chain.chain.blockExplorers?.default.url ?? null, blockscout: blockscout?.url ?? null },
 			globalEnvFile: file,
 			home: homedir(),
 			etherscan: keyView("ETHERSCAN_API_KEY", etherscanKeySource(ctx.project.config, ctx.project.envSources)),
@@ -446,7 +450,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 					id: chain.id,
 					name: chain.name,
 					nativeCurrency: chain.nativeCurrency,
-					explorer: chain.blockExplorers?.default.url ?? null,
+					explorer: linkExplorer(readSettings().explorer, chain.blockExplorers?.default.url, blockscout?.url) ?? null,
 					testnet: !!chain.testnet,
 					publicRpc: chain.rpcUrls.default.http[0] ?? null,
 				},
@@ -476,10 +480,11 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			return json(await checkRecords(ctx.chain.client, ctx.store.all(), ctx.contracts));
 		}
 		if (method === "GET" && path === "/api/settings") {
+			await blockscoutReady;
 			return json(settingsView());
 		}
 		if (method === "POST" && path === "/api/settings") {
-			let body: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean };
+			let body: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean; explorer?: string };
 			try {
 				body = await req.json();
 			} catch {
@@ -496,6 +501,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (bad.length) return fail(400, `${bad.map((r) => r.message).join("; ")}. Nothing was saved.`);
 			for (const k of keys) saveKey(k.name, k.key);
 			if (typeof body.showPrices === "boolean") writeSettings({ showPrices: body.showPrices });
+			if (body.explorer === "etherscan" || body.explorer === "blockscout") writeSettings({ explorer: body.explorer });
 			return json({ ...settingsView(), checks });
 		}
 		if (method === "POST" && path === "/api/settings/check") {

@@ -193,7 +193,8 @@ export async function switchChain(chain: { id: number; name: string; nativeCurre
 				chainName: chain.name,
 				nativeCurrency: chain.nativeCurrency,
 				rpcUrls: [chain.publicRpc],
-				blockExplorerUrls: chain.explorer ? [chain.explorer] : undefined,
+				// wallets refuse the whole chain over an http explorer (your own, say)
+				blockExplorerUrls: chain.explorer?.startsWith("https:") ? [chain.explorer] : undefined,
 			}],
 		});
 	}

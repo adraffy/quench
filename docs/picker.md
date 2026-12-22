@@ -123,7 +123,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/source?contract=&path=` | one of those files' text; only files in the contract's metadata that resolve inside the project |
 | `GET /api/artifact`, `/api/standard-json`, `/api/abi` | downloads |
 | `POST /api/settings/check` | `{ key: "etherscan" \| "blockscout" }` → tries the key in use (`src/keycheck.ts`) → `{ status: ok \| rejected \| refused \| unchecked, message }`. Saving a key through `POST /api/settings` does this first (the answers are in `checks`): a `rejected` key is a 400 and nothing is saved |
-| `GET/POST /api/settings`, `GET /api/price` | Etherscan and Blockscout keys (masked) and `showPrices`; the gas token's USD price (`src/price.ts`: a fixed table of tokens, since symbols collide across exchanges; `{disabled}` when prices are off) |
+| `GET/POST /api/settings`, `GET /api/price` | Etherscan and Blockscout keys (masked), `showPrices` and `explorer` (`etherscan`, meaning viem's default explorer for the chain, or `blockscout`: which one `/api/session`'s `chain.explorer` is, for links; `linkExplorer`), with `explorers`, what each choice is on this chain; the gas token's USD price (`src/price.ts`: a fixed table of tokens, since symbols collide across exchanges; `{disabled}` when prices are off) |
 | `POST /api/dev/rpc` | anvil only: the built-in wallet's RPC (a fixed list of methods; sends only from anvil's accounts) |
 | `GET /api/ping` | heartbeat (every 3s): the page shows a banner when quench stops, and `out` says whether `out/` changed under quench (`src/outwatch.ts`) |
 | `POST /api/rebuild` | `forge build` with quench's profile (or reload `out/` with `--no-build`), then use the new artifacts; refused during a plan run |

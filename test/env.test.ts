@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { globalEnvFile, loadEnvFiles, parseEnv } from "../src/env.ts";
-import { blockscoutTarget } from "../src/blockscout.ts";
+import { blockscoutTarget, linkExplorer } from "../src/blockscout.ts";
 import { challengeHint, cleanOutput, etherscanKeySource, runVerify, verifierAvailability, verifyEnv } from "../src/verify.ts";
 
 test("parseEnv", () => {
@@ -70,6 +70,15 @@ test("Blockscout: a key goes through their API host, only for explorers they run
 	expect(challengeHint({ hosted: true, hasKey: false }).needsKey).toBe(true);
 	expect(challengeHint({ hosted: true, hasKey: true }).needsKey).toBeUndefined();
 	expect(challengeHint({ hosted: false, hasKey: false }).needsKey).toBeUndefined();
+});
+
+test("linkExplorer: the one preferred, else whichever the chain has", () => {
+	const [scan, scout] = ["https://etherscan.io", "https://eth.blockscout.com/"];
+	expect(linkExplorer("etherscan", scan, scout)).toBe(scan);
+	expect(linkExplorer("blockscout", scan, scout)).toBe("https://eth.blockscout.com");
+	expect(linkExplorer("blockscout", scan, undefined)).toBe(scan);
+	expect(linkExplorer("etherscan", undefined, scout)).toBe("https://eth.blockscout.com");
+	expect(linkExplorer("etherscan", undefined, undefined)).toBeUndefined();
 });
 
 test("Blockscout never gets the Etherscan key", () => {

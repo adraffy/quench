@@ -29,7 +29,7 @@ export type AppCtx = {
 	verify(d: { label: string; version: number }, v: Verifier): void;
 	candidates(internalType: string): Promise<Candidates>;
 	/** save; resolves with how each new key checked out (one that doesn't work is an error) */
-	saveSettings(patch: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean }): Promise<Partial<Record<KeyKind, KeyCheck>>>;
+	saveSettings(patch: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean; explorer?: Settings["explorer"] }): Promise<Partial<Record<KeyKind, KeyCheck>>>;
 	openSettings(): void;
 	explorer(kind: "address" | "tx", v: Address | string): string | undefined;
 };
