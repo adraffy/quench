@@ -183,20 +183,23 @@ function LeafField({ param, path, value, onChange, ctx, hideHead, doc }: FieldPr
 	const control =
 		type === "bool" ? (
 			<label className="flex items-center gap-2 text-sm">
-				<Checkbox checked={value === true} onCheckedChange={(c) => set(c === true)} />
+				<Checkbox aria-label={path} checked={value === true} onCheckedChange={(c) => set(c === true)} />
 				{value === true ? "true" : "false"}
 			</label>
 		) : type === "bytes" ? (
 			<textarea
 				className={cn("min-h-16 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50", error && "border-destructive")}
+				aria-label={path}
 				spellCheck={false}
 				placeholder={placeholder}
 				value={String(value ?? "")}
 				onChange={(e) => set(e.target.value)}
 				onBlur={() => setTouched(true)}
+				aria-invalid={!!error}
 			/>
 		) : (
 			<Input
+				aria-label={path}
 				className={cn(mono && "font-mono text-xs", error && "border-destructive")}
 				spellCheck={false}
 				autoComplete="off"

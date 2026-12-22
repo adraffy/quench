@@ -386,11 +386,12 @@ bun run try test/example/deploy/libraries.ts --anvil --dry # a plan that deploys
 bun run try test/example/deploy/proxy.ts --anvil --dry     # a plan that deploys Box behind a proxy
 bun run try test/example/deploy/ownable.ts --anvil --dry   # …Counter behind a proxy its owner can upgrade
 bun run try test/example/deploy/upgrade.ts --anvil --dry   # …Box behind a proxy, then upgraded to BoxV2
-bun test                         # unit + anvil integration tests (needs forge and anvil)
+bun test                         # unit, anvil and browser tests (needs forge and anvil; Chrome, except on macOS)
+bun run test:browser             # …only the ones that drive the page in a browser
 bun run check                    # typecheck
 ```
 
-CI runs `bun run check` and `bun test` on every push to `main` and on pull requests; the tests use local anvil only, no public RPCs.
+CI runs `bun run check` and all the tests (the browser ones as a job of their own) on every push to `main` and on pull requests; the tests use local anvil only, no public RPCs.
 
 `bun run try` runs quench on the example Foundry project in [`test/example`](test/example): a token, a vault that takes an `IERC20`, a registry (bytes32, enum, string[]), a payable splitter (array of structs), a counter and its factory in one file, another `Counter` in `src/legacy/` (same name, so it's picked by its full name), a treasury that sets `owner = msg.sender` (quench warns that CREATE2 would make the factory its owner), a ledger that uses an internal library (`Percent`) and links an external one (`Stats`), a box meant to sit behind a proxy (`Box`, UUPS) and its upgrade (`BoxV2`), and a test helper in `test/` (`Rejector`). Any quench flags go after it. With no `--anvil` or `--chain` it uses quench's default chain, mainnet. Restart after editing quench's code (the UI is bundled at startup). Records from real chains go to `test/example/deployments/`, which git ignores.
 

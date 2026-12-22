@@ -330,8 +330,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						)}
 						{payable && (
 							<div className="grid gap-1.5">
-								<Label>Value ({session.chain.nativeCurrency.symbol})</Label>
-								<Input className="font-mono text-xs" placeholder="0, 1.5 ether, 1e18 (wei)" value={draft.value} onChange={(e) => setDraft({ value: e.target.value })} />
+								<Label htmlFor="deploy-value">Value ({session.chain.nativeCurrency.symbol})</Label>
+								<Input id="deploy-value" className="font-mono text-xs" placeholder="0, 1.5 ether, 1e18 (wei)" value={draft.value} onChange={(e) => setDraft({ value: e.target.value })} />
 							</div>
 						)}
 					</div>
@@ -365,12 +365,13 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 					<div className="grid gap-4">
 						<div className="grid grid-cols-[1fr_6rem] gap-3">
 							<div className="grid gap-1.5">
-								<Label>Label</Label>
-								<Input placeholder={kin?.label ?? contract.name} value={draft.label} onChange={(e) => setDraft({ label: e.target.value })} />
+								<Label htmlFor="record-label">Label</Label>
+								<Input id="record-label" placeholder={kin?.label ?? contract.name} value={draft.label} onChange={(e) => setDraft({ label: e.target.value })} />
 							</div>
 							<div className="grid gap-1.5">
-								<Label>Version</Label>
+								<Label htmlFor="record-version">Version</Label>
 								<Input
+									id="record-version"
 									inputMode="numeric"
 									disabled={!!target}
 									title={target ? `upgrading ${target.label} v${target.version}: it keeps its version` : undefined}
@@ -424,8 +425,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						</div>
 						{method === "create2" && (
 							<div className="grid gap-1.5">
-								<Label>Salt</Label>
-								<Input className="font-mono text-xs" placeholder={contract.library ? "default: 0 (same as forge script)" : "default: keccak256(abi.encode(label, version))"} value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
+								<Label htmlFor="record-salt">Salt</Label>
+								<Input id="record-salt" className="font-mono text-xs" placeholder={contract.library ? "default: 0 (same as forge script)" : "default: keccak256(abi.encode(label, version))"} value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
 							</div>
 						)}
 						{!session.anvil && isSolarVersion(contract.compiler) && (
