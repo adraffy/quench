@@ -32,6 +32,7 @@ quench rpc <url> | quench rpc | quench rpc rm <chain>     # default RPCs
 quench etherscan <key> | quench etherscan | quench etherscan rm          # also: quench blockscout …
 quench export [json|md|ts] [--all] [--abi] [--chain x] [--out file]   # addresses for frontends and docs
 quench check [--chain x | --rpc url] [--strict] [--json]               # records vs the chain and the build
+quench import [<folder|address>] [--dry] [--tx 0x…] [--as Label]      # record contracts deployed some other way
 quench upgrade | quench version
 ```
 
@@ -126,6 +127,7 @@ deployments/
   "upgrades": [{ "from": "0x…", "to": "0x…", "implementationLabel": "BoxImpl", "implementationVersion": 2, "call": "migrate(uint256)", "transactionHash": "0x…", "block": 21000100, "timestamp": "…" }],   // optional: a proxy's upgrades; abi and proxy follow the latest
   "value": "1000000000000000000",   // optional: wei sent to a payable constructor (absent when none)
   "adopted": true,       // optional: recorded from code already at its CREATE2 address
+  "imported": { "from": "hardhat-deploy", "file": "deployments/mainnet/Root.json" },   // optional: deployed by something else ("forge", or "address")
   "libraries": { "src/libraries/Stats.sol:Stats": "0x…" },   // optional: the libraries linked in
   "codeHash": "0x…",     // keccak(creation bytecode with the CBOR metadata hash removed)
   "argsEncoded": "0x…",
@@ -136,7 +138,18 @@ deployments/
 
 `quench` is the version that wrote the record, not a format version: records written before it was added don't have it and aren't rewritten (a missing field means "before quench stamped its version"). Fields only ever get added, so there's no format version yet; one comes with the first change old readers couldn't handle.
 
+An imported record can lack what couldn't be found: `timestamp` (its `block` is then 0), `method` (a contract created it), `argsEncoded` (its arguments aren't known; `args` is empty) and `compiler`.
+
 The `codeHash` ignores the metadata hash, so editing comments or moving/renaming files doesn't count as a code change. Changing logic or compiler settings does.
+
+### Importing records
+
+`quench import` and the *Deployments* tab's **Import** record deployments quench didn't make (`src/import.ts`):
+
+- **Reading.** hardhat-deploy's and rocketh's files (`deployments/<network>/<Name>.json`, the chain from `.chainId` or `.chain`; `X`, `X_Proxy` and `X_Implementation` become a proxy record and its implementation's), forge's `broadcast/<script>/<chainId>/run-*.json`, or an address. One folder at a time: archived sets of the same contracts would otherwise compete for the latest version.
+- **Matching.** The file's `deployedBytecode` must be the code on chain (immutables and the metadata hash aside). Without one (or by address), the build's runtime code is searched for it, with library placeholders standing for any address; those addresses are kept as `libraries`. When only the metadata differs, the record keeps the chain's code, so `quench check` compares like with like.
+- **Arguments.** The init code comes from the deployment transaction (its address is recomputed from the sender and nonce, or the CREATE2 salt), and what follows the creation code is the arguments. A file's own are used only when a contract did the creating.
+- **Versions** (`src/importplan.ts`, shared with the page) follow deployment order and never put an older contract after a newer record.
 
 ### Checking records
 
@@ -215,7 +228,7 @@ Details in [script.md](script.md).
 ## What's next
 
 Fixes and gaps:
-- **Adopt contracts deployed some other way** (CREATE, or another salt): compare the runtime code with the artifact (immutables masked) and take the constructor arguments from the user, since they can't be proven. CREATE2 deployments at quench's own address are already adopted.
+- **Import by address without the source**: take the ABI of code this build doesn't have from Sourcify or an explorer.
 - **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
@@ -226,7 +239,6 @@ Features:
 - **A hardhat-deploy format for `quench export`**: the latest version per label in hardhat-deploy's layout (`deployments/<network>/<Name>.json`), for tools that read it.
 
 Infrastructure:
-- **Browser end-to-end tests** (Playwright with the built-in anvil wallet), so layout and flow regressions are caught without checking by hand.
 - **`--compile` single binary**: needs the UI bundle and CSS built ahead of time.
 
 Revisit (non-goals today): running one plan on several chains.

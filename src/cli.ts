@@ -20,6 +20,10 @@ import type { ExportFormat } from "./export.ts";
 import { FORMATS, recordedChains, recordsOnDisk, renderExport, writeExport } from "./export.ts";
 import type { CheckResult } from "./check.ts";
 import { checkRecords, isProblem } from "./check.ts";
+import type { Context } from "./deploy.ts";
+import type { Candidate, ImportSource, OnProgress } from "./import.ts";
+import { examine, findAt, findSources, importAll, readSource, sourceIn, waitingForRpc } from "./import.ts";
+import { planVersions } from "./importplan.ts";
 import { Store } from "./store.ts";
 import { findRoot, loadProject } from "./project.ts";
 import { simulate } from "./script/engine.ts";
@@ -49,6 +53,11 @@ usage:
   quench check                  compare every record with the chain: code still there and the
                                 same, and whether the build has moved on (--chain for one chain,
                                 --strict to fail on that too, --json for tools)
+  quench import [<folder|address>]  record contracts deployed some other way: those in a
+                                hardhat-deploy or forge broadcast folder, or the one at an
+                                address (--tx <hash>: its deployment transaction, --as <label>).
+                                Without either, list the folders here. --dry only shows what
+                                would be recorded
   quench upgrade                update quench to the latest version
   quench version                show which quench this is (also: --version)
 
@@ -97,6 +106,7 @@ const COMMANDS: Record<string, { run: (args: string[], values: Values) => Promis
 	blockscout: { run: (a, v) => keyCommand("blockscout", a, { chain: v.chain as string | undefined }), args: 1 },
 	export: { run: (a, v) => exportCommand(a[0], v), args: 1 },
 	check: { run: (_, v) => checkCommand(v), args: 0 },
+	import: { run: (a, v) => importCommand(a[0], v), args: 1 },
 };
 
 /** `quench export [json|md|ts]`: recorded addresses, to stdout or --out. */
@@ -173,6 +183,89 @@ async function checkCommand(v: Values) {
 	] as const;
 	console.log(`  ${tally.filter(([n]) => n).map(([n, what, color]) => color(`${n} ${what}`)).join(c.gray(" · ")) || "nothing to check"}`);
 	if (!strict && count((x) => x.build === "changed")) console.log(c.gray("  (--strict to fail when the build has moved on)"));
+}
+
+/** `quench import`: record deployments quench didn't make. */
+async function importCommand(what: string | undefined, v: Values) {
+	const root = findRoot(typeof v.root === "string" ? v.root : process.cwd());
+	const isFolder = what !== undefined && !isAddress(what, { strict: false });
+	if ((what === undefined || isFolder) && (v.tx || v.as)) throw new QuenchError("--tx and --as go with an address: quench import 0x…");
+	if (what === undefined) return listSources(findSources(root));
+	const source = isFolder ? sourceIn(root, what) : undefined;
+
+	const { project, contracts } = await loadForTypes(v);
+	const chain = await resolveChain({
+		// a folder says its own chain; an address is on --chain's, mainnet by default
+		chain: (v.chain as string | undefined) ?? (v.rpc ? undefined : String(source?.chainId ?? 1)),
+		rpc: v.rpc as string | undefined,
+		endpoints: project.config.rpc_endpoints,
+	});
+	if (source?.chainId !== undefined && source.chainId !== chain.chain.id) throw new QuenchError(`${source.path} is for chain ${source.chainId}, not ${chain.chain.name} (${chain.chain.id})`);
+	const ctx: Context = { project, contracts, chain, store: new Store(project.root, chain.chain.id) };
+	let found = source ? await withProgress("comparing", (on) => examine(ctx, readSource(source, contracts), on)) : await findAt(ctx, what, v.tx as string | undefined);
+	// --as names what's at the address, which comes last (after a proxy's implementation)
+	if (v.as) found = found.map((f, i) => ({ ...f, label: i === found.length - 1 ? String(v.as) : `${v.as}Impl` }));
+
+	console.log(`  ${c.bold(`${chain.chain.name} (${chain.chain.id})`)}${c.gray(`  ${redact(chain.rpcUrl)}`)}`);
+	const width = Math.max(0, ...found.map((f) => f.label.length));
+	const line = (mark: string, f: { label: string; address: string }, note: string) => console.log(`    ${mark} ${f.label.padEnd(width)}  ${c.gray(f.address)}  ${note}`);
+	const refused = (f: Candidate, why: string) => (f.recorded ? line(c.gray("·"), f, c.gray(why)) : line(c.yellow("!"), f, c.yellow(why)));
+	for (const f of found) if (f.blocked) refused(f, f.blocked);
+	const ready = found.filter((f) => !f.blocked);
+	if (v.dry) {
+		const plan = planVersions(ready, ctx.store.all());
+		ready.forEach((f, i) => {
+			const p = plan[i]!;
+			if ("blocked" in p) refused(f, p.blocked);
+			else line(c.green("+"), f, `v${p.version} ${c.gray(`· ${importNote(f)}`)}`);
+		});
+		console.log(`\n  ${plan.filter((p) => "version" in p).length} to import ${c.gray("(--dry: nothing was recorded)")}`);
+		return;
+	}
+	const results = await withProgress("recording", (on) => importAll(ctx, ready, on));
+	results.forEach((r, i) => {
+		if (r.record) line(c.green("✓"), r, `v${r.record.version} ${c.gray(`· ${importNote(ready[i]!)}${r.record.argsEncoded === undefined ? " · constructor arguments unknown" : ""}`)}`);
+		else line(c.red("✗"), r, c.red(r.error ?? "failed"));
+	});
+	const n = results.filter((r) => r.record).length;
+	console.log(`\n  ${n} imported${n ? c.gray(` into ${relative(process.cwd(), ctx.store.dir) || "."}`) : ""}`);
+	// an address that couldn't be imported is a failure; in a folder, what's left out is only listed
+	if (results.some((r) => r.error) || (!source && found.some((f) => f.blocked && !f.recorded))) process.exitCode = 1;
+}
+
+/** Runs `work` with a line saying how far it is, on a terminal; it's gone when the work is done. */
+async function withProgress<T>(what: string, work: (on: OnProgress) => Promise<T>): Promise<T> {
+	if (!process.stdout.isTTY) return work(() => {});
+	let at = { done: 0, total: 0 };
+	const show = () => at.total && process.stdout.write(`\r\x1b[K${c.gray(`  ${what} ${at.done} of ${at.total}${waitingForRpc() ? " · waiting: the RPC limits how often it's asked" : ""}`)}`);
+	// also on a timer: while it waits, nothing gets done
+	const timer = setInterval(show, 250);
+	try {
+		return await work((p) => {
+			at = p;
+			show();
+		});
+	} finally {
+		clearInterval(timer);
+		process.stdout.write("\r\x1b[K");
+	}
+}
+
+/** How a deployment compares with the build, in a few words. */
+function importNote(f: Candidate) {
+	const build = { same: "same code as the build", changed: "the build has different code", gone: "not in the build" }[f.build];
+	return f.code === "unknown" ? `${build} · its file has no code to compare` : build;
+}
+
+function listSources(sources: ImportSource[]) {
+	if (!sources.length) throw new QuenchError("no deployments/<network>/ or broadcast/<script>/<chain>/ folder here; name a folder or an address to import");
+	const width = Math.max(...sources.map((s) => s.path.length));
+	for (const s of sources) {
+		const chain = s.chainId === undefined ? "chain not given" : (findChain(s.chainId)?.name ?? `chain ${s.chainId}`);
+		console.log(`  ${c.bold(s.path.padEnd(width))}  ${c.gray(`${s.kind} · ${chain} · ${s.files} file${s.files === 1 ? "" : "s"}`)}`);
+	}
+	const example = sources.find((s) => s.chainId === 1) ?? sources[0]!;
+	console.log(`\n  import one with ${c.bold(`quench import ${example.path}`)} ${c.gray("(--dry to look first)")}`);
 }
 
 /** A recorded chain's RPC: as for --chain, or the saved one for a chain quench doesn't know by id. */
@@ -253,6 +346,8 @@ async function main() {
 			abi: { type: "boolean" },
 			out: { type: "string" },
 			strict: { type: "boolean" },
+			tx: { type: "string" },
+			as: { type: "string" },
 			help: { type: "boolean", short: "h" },
 		},
 	});

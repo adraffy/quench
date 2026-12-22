@@ -161,7 +161,7 @@ export async function prepareUpgrade(ctx: Context, input: PrepareInput): Promise
 		initcode: "0x",
 		label: record.label,
 		version: record.version,
-		method: record.method,
+		method: record.method ?? "create",
 		from,
 		tx,
 		predicted: record.address,

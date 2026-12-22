@@ -171,7 +171,8 @@ export type Deployment = {
 	artifact: string;
 	args: unknown[];
 	deployer?: Address;
-	method: "create2" | "create";
+	/** absent on an imported one that a contract created */
+	method?: "create2" | "create";
 	/** the libraries linked into it (fully qualified name → address) */
 	libraries?: Record<string, Address>;
 	/** its code is a library's (the page also checks the build, for via-IR libraries) */
@@ -181,10 +182,15 @@ export type Deployment = {
 	/** a proxy's upgrades, oldest first (`proxy` and the ABI follow the latest) */
 	upgrades?: UpgradeRecord[];
 	block: number;
-	timestamp: string;
+	/** absent on an imported one whose block isn't known */
+	timestamp?: string;
 	transactionHash?: Hex;
 	/** recorded from code already at its CREATE2 address, not from a deployment quench sent */
 	adopted?: boolean;
+	/** deployed by something else and imported (src/import.ts) */
+	imported?: { from: "hardhat-deploy" | "forge" | "address"; file?: string };
+	/** imported, and nobody knows what its constructor was given */
+	argsUnknown?: boolean;
 	verified: Record<string, boolean>;
 	/** compiler version string, e.g. "0.8.38+commit.…" or "…solar.0.3.1" */
 	compiler?: string;
@@ -192,6 +198,34 @@ export type Deployment = {
 	readonly?: boolean;
 	ephemeral?: boolean;
 };
+
+/** GET /api/import: a folder with deployments for this chain */
+export type ImportSource = { kind: "hardhat-deploy" | "forge"; path: string; chainId?: number; files: number };
+
+/** POST /api/import/find: a deployment that can be imported, or why not (`blocked`) */
+export type ImportCandidate = {
+	id: string;
+	label: string;
+	address: Address;
+	artifact: string;
+	file?: string;
+	block?: number;
+	txIndex?: number;
+	/** ok: the file's code is on chain · unknown: the file has none to compare */
+	code: "ok" | "unknown" | "missing" | "different" | "error";
+	build: "same" | "changed" | "gone";
+	recorded?: { label: string; version: number };
+	blocked?: string;
+	/** it's a proxy, pointing here */
+	implementation?: Address;
+	library?: boolean;
+};
+
+/** GET /api/import/progress: how far a look or an import is, in contracts (null before it knows how many) */
+export type ImportProgress = { done: number; total: number; waiting: boolean };
+
+/** POST /api/import */
+export type ImportResult = { label: string; address: Address; record?: Deployment; error?: string };
 
 export type PendingDeploy = {
 	id: string;

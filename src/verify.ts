@@ -1,6 +1,9 @@
 import { stripVTControlCharacters } from "node:util";
+import type { Contract } from "./artifacts.ts";
 import { blockscoutVar } from "./blockscout.ts";
+import { buildStatus } from "./check.ts";
 import { globalEnvFile } from "./env.ts";
+import { QuenchError } from "./errors.ts";
 import type { ForgeConfig } from "./project.ts";
 import type { StoredDeployment } from "./store.ts";
 
@@ -61,11 +64,21 @@ export function verifierAvailability(
 	};
 }
 
+/** Why an imported record can't be verified from this project: forge submits the build's sources, which must be its code. */
+export function cannotVerify(r: StoredDeployment, contracts: readonly Contract[]): string | undefined {
+	if (!r.imported) return undefined;
+	if (buildStatus(r, contracts) !== "same") return `${r.label} v${r.version} was imported, and this build doesn't have its code, so there's no source here to verify it with`;
+	if (!r.argsEncoded) return `${r.label} v${r.version} was imported without its constructor arguments, which verifying needs`;
+	return undefined;
+}
+
 /**
  * Arguments for `forge verify-contract`, using the compiler settings recorded at deploy time.
  * `verifierUrl`: Blockscout's endpoint for the chain (see blockscoutTarget).
  */
 export function verifyArgs(root: string, chainId: number, r: StoredDeployment, verifier: Verifier, opts: { verifierUrl?: string } = {}): string[] {
+	const { compiler } = r;
+	if (!compiler) throw new QuenchError(`${r.label} v${r.version} was imported without its compiler settings`);
 	const args = [
 		"verify-contract",
 		r.address,
@@ -73,15 +86,15 @@ export function verifyArgs(root: string, chainId: number, r: StoredDeployment, v
 		"--root", root,
 		"--chain", String(chainId),
 		"--verifier", verifier,
-		"--compiler-version", r.compiler.version.startsWith("v") ? r.compiler.version : `v${r.compiler.version}`,
+		"--compiler-version", compiler.version.startsWith("v") ? compiler.version : `v${compiler.version}`,
 		"--watch",
 	];
 	if (verifier === "blockscout" && opts.verifierUrl) args.push("--verifier-url", opts.verifierUrl);
 	if (r.argsEncoded && r.argsEncoded !== "0x") args.push("--constructor-args", r.argsEncoded);
 	for (const [fqn, address] of Object.entries(r.libraries ?? {})) args.push("--libraries", `${fqn}:${address}`);
-	if (r.compiler.optimizer.enabled) args.push("--num-of-optimizations", String(r.compiler.optimizer.runs));
-	if (r.compiler.evmVersion) args.push("--evm-version", r.compiler.evmVersion);
-	if (r.compiler.viaIR) args.push("--via-ir");
+	if (compiler.optimizer.enabled) args.push("--num-of-optimizations", String(compiler.optimizer.runs));
+	if (compiler.evmVersion) args.push("--evm-version", compiler.evmVersion);
+	if (compiler.viaIR) args.push("--via-ir");
 	return args;
 }
 

@@ -1,4 +1,4 @@
-import { AlertTriangle, Braces, CheckCircle2, ChevronDown, Download, FileCode2, FileText, Layers, Loader2, XCircle } from "lucide-react";
+import { AlertTriangle, Braces, CheckCircle2, ChevronDown, Download, FileCode2, FileText, Import, Layers, Loader2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CheckResult } from "../api.ts";
 import { api, apiBlob } from "../api.ts";
@@ -6,6 +6,7 @@ import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
 import { ContractIcon, Hex, Ver } from "./common.tsx";
+import { ImportDialog } from "./ImportDialog.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Card } from "./ui/card.tsx";
@@ -17,6 +18,7 @@ export function Deployments() {
 	// a record's contract is a library if the build says so, or (no longer in the build) its code does
 	const libraries = new Set(contracts.filter((c) => c.library).flatMap((c) => [c.id, c.fqn]));
 	const checks = useChecks(refreshKey, out?.rev);
+	const [importing, setImporting] = useState(false);
 	const rows = [...deployments].sort((a, b) => b.block - a.block || a.label.localeCompare(b.label));
 	// sent but not recorded yet (or failed): newest first, above the records
 	const inflight = pending.filter((p) => p.status !== "confirmed").sort((a, b) => b.submittedAt - a.submittedAt);
@@ -24,10 +26,14 @@ export function Deployments() {
 		<div className="grid gap-4 p-4 sm:p-6">
 			<div className="flex flex-wrap items-center gap-3">
 				<h1 className="flex items-center gap-2 text-xl font-semibold"><Layers className="size-5" /> Deployments on {session.chain.name}</h1>
-				{rows.length > 0 && <ExportMenu />}
+				<div className="ml-auto flex gap-2">
+					<Button variant="outline" size="sm" onClick={() => setImporting(true)}><Import /> Import</Button>
+					{rows.length > 0 && <ExportMenu />}
+				</div>
+				<ImportDialog open={importing} onOpenChange={setImporting} />
 			</div>
 			{rows.length === 0 && inflight.length === 0 ? (
-				<p className="py-10 text-center text-muted-foreground">Nothing deployed on this chain yet.</p>
+				<p className="py-10 text-center text-muted-foreground">Nothing recorded on this chain yet. Deploy a contract, or import ones deployed some other way.</p>
 			) : (
 				<Card className="overflow-x-auto p-0">
 					<table className="w-full text-sm">
@@ -63,7 +69,7 @@ export function Deployments() {
 										<span className="font-medium">{d.label}</span> <Ver n={d.version} />
 										{d.readonly && <Badge variant="outline" className="ml-2" title="from the real chain's records">real</Badge>}
 										{d.adopted && <Badge variant="outline" className="ml-2" title="recorded from code already at its CREATE2 address, not deployed by quench">adopted</Badge>}
-
+										{d.imported && <Badge variant="outline" className="ml-2" title={[d.imported.file ? `from ${d.imported.file} (${d.imported.from})` : "found by its address", ...(d.argsUnknown ? ["its constructor arguments aren't known"] : [])].join("\n")}>imported</Badge>}
 									</td>
 									<td className="px-4 py-2.5 font-mono text-xs" title={[d.artifact, ...Object.entries(d.libraries ?? {}).map(([l, a]) => `linked to ${l} at ${a}`)].join("\n")}>
 										<span className="flex items-center gap-1.5">
@@ -84,8 +90,8 @@ export function Deployments() {
 										</span>
 									</td>
 									<td className="px-4 py-2.5"><Hex value={d.address} nowrap /></td>
-									<td className="px-4 py-2.5 whitespace-nowrap" title={`block ${d.block}`}>{new Date(d.timestamp).toLocaleString()}</td>
-									<td className="px-4 py-2.5 text-xs">{d.method.toUpperCase()}</td>
+									<td className="px-4 py-2.5 whitespace-nowrap" title={d.block ? `block ${d.block}` : undefined}>{d.timestamp ? new Date(d.timestamp).toLocaleString() : <span className="text-muted-foreground">unknown</span>}</td>
+									<td className="px-4 py-2.5 text-xs">{d.method?.toUpperCase() ?? <span className="text-muted-foreground" title="a contract created it, or its transaction wasn't found">unknown</span>}</td>
 									<td className="px-4 py-2.5"><CheckStatus r={checks?.get(`${d.label}@${d.version}`)} loading={!checks} /></td>
 									{!session.anvil && <td className="px-4 py-2.5"><VerifyStatus d={d} /></td>}
 								</tr>
@@ -154,7 +160,7 @@ function ExportMenu() {
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<Button variant="outline" size="sm" className="ml-auto"><Download /> Export <ChevronDown className="opacity-60" /></Button>
+				<Button variant="outline" size="sm"><Download /> Export <ChevronDown className="opacity-60" /></Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-72">
 				<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Latest version of each label on {session.chain.name}</DropdownMenuLabel>

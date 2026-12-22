@@ -586,7 +586,7 @@ export async function adopt(ctx: Context, p: Prepared, { findTx = true } = {}): 
 }
 
 /** The first block with code at `address` (binary search over historical state), or undefined if the RPC can't say. */
-async function creationBlock(client: Context["chain"]["client"], address: Address): Promise<bigint | undefined> {
+export async function creationBlock(client: Context["chain"]["client"], address: Address): Promise<bigint | undefined> {
 	try {
 		const has = async (n: bigint) => {
 			const code = await client.getCode({ address, blockNumber: n });

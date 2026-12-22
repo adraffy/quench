@@ -1004,7 +1004,7 @@ class Runner {
 						initcode: "0x",
 						label: r.label,
 						version: r.version,
-						method: r.method,
+						method: r.method ?? "create",
 						from: this.sender,
 						tx: { to: proxy, data: prior.tx.data, value: BigInt(prior.tx.value) },
 						predicted: proxy,
@@ -1326,7 +1326,7 @@ class Runner {
 		c: Contract,
 		label: string,
 		version: number,
-		existing: { address: Address; timestamp: string; argsEncoded: Hex; artifact: string; libraries?: Record<string, Address> },
+		existing: { address: Address; timestamp?: string; argsEncoded?: Hex; artifact: string; libraries?: Record<string, Address> },
 		sameCode: boolean,
 		argsEncoded: Hex,
 		libraries: Libraries = {},
@@ -1336,7 +1336,8 @@ class Runner {
 		if (!sameCode && existing.artifact === c.fqn && relinked.length) {
 			for (const l of relinked) lines.push(`library ${libraryName(l)}  ${existing.libraries?.[l] ?? "(none)"} → ${libraries[l]}`);
 		} else if (!sameCode) lines.push(existing.artifact !== c.fqn ? `contract  ${existing.artifact} → ${c.fqn}` : "code      changed");
-		if (existing.argsEncoded?.toLowerCase() !== argsEncoded.toLowerCase()) {
+		if (!existing.argsEncoded) lines.push("args      not known (it was imported without them)");
+		else if (existing.argsEncoded.toLowerCase() !== argsEncoded.toLowerCase()) {
 			const inputs = c.ctor?.inputs ?? [];
 			try {
 				const was = decodeAbiParameters(inputs, existing.argsEncoded);

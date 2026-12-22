@@ -528,7 +528,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> {up ? "upgraded" : r.adopted ? "recorded" : "deployed"}
 				</div>
 				<Block icon={<MapPin />} label={up ? "Proxy address" : "Deployed address"}><Hex value={r.address} nowrap="sm" className="text-success" /></Block>
-				{up && <Row wide label="Implementation"><Implementation u={up} /></Row>}
+				{up && <Row wide label="Upgrade"><Implementation u={up} /></Row>}
 				{up ? (
 					<Row wide label="Transaction"><Hex value={up.transactionHash} kind="tx" short /></Row>
 				) : r.transactionHash ? (
@@ -594,7 +594,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			{p.upgrade && p.predictedAddress && (
 				<>
 					<Block icon={<MapPin />} label="Proxy address"><Hex value={p.predictedAddress} nowrap="sm" /></Block>
-					<Row label="Implementation"><Implementation u={p.upgrade} /></Row>
+					<Row label="Upgrade"><Implementation u={p.upgrade} /></Row>
 					{p.upgrade.call && <Row label="Then calls"><span className="font-mono text-xs">{p.upgrade.call}</span></Row>}
 					<SectionDivider />
 				</>

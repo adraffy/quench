@@ -37,6 +37,8 @@ src/
   verify.ts       `forge verify-contract`
   blockscout.ts   a chain's Blockscout explorer
   check.ts        records vs code on chain and vs the build, and proxies vs their recorded implementation (Status, `quench check`)
+  import.ts       records from hardhat-deploy or forge files, or by address (Import dialog, `quench import`)
+  importplan.ts   the version each import gets (shared with the page)
   export.ts       records as JSON, Markdown or TypeScript (Export menu, `quench export`)
   sources.ts      a contract's source files and NatSpec, from its metadata
   storage.ts      a contract's storage layout
@@ -129,6 +131,10 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/ping` | heartbeat (every 3s): the page shows a banner when quench stops, and `out` says whether `out/` changed under quench (`src/outwatch.ts`) |
 | `POST /api/rebuild` | `forge build` with quench's profile (or reload `out/` with `--no-build`), then use the new artifacts; refused during a plan run |
 | `GET /api/export?format=json\|md\|ts[&all][&abi]` | this chain's records as a file (`src/export.ts`, shared with `quench export`) |
+| `GET /api/import` | folders in the project with deployments for this chain |
+| `POST /api/import/find` | `{ folder }` or `{ address, tx? }`: what's there, compared with the chain, the build and the records |
+| `GET /api/import/progress` | how far that look or import is, in contracts, and whether it's waiting for an RPC that limits requests (`src/patience.ts`) |
+| `POST /api/import` | `{ rows: [{ id, label }] }` records the chosen ones; each has its record or its error |
 | `GET /api/about` | versions (quench; Foundry from `forge --version`; compilers) and where things are (project, records, settings, RPC) |
 | `/api/plan…`, `/api/run…` | plan mode: see [script.md](script.md#server--ui) |
 
@@ -251,14 +257,14 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 - **Header:** the project's folder name (with the quench icon; for a local browser, a button that shows the folder: `Revealable` in `common.tsx`), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet (its primary ENS name when it has one); banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
 - **Left:** contract list (300px; its edge drags from 200 to 560px, double-click resets, arrow keys too; remembered per browser) with search, shown by folder (the default: the source tree, collapsible; a top folder without `src` contracts, such as `lib/`, `test/` or `script/`, starts closed, and every folder opens while searching; a file with one same-named contract is one row) or by file, with `src` / `lib` / `test` / `script` filters when more than one of them has contracts (the folder view needs none: close a folder instead). Badges: deployment count. Contracts have a blue file icon and libraries a brown book (`text-contract`, `text-library`); a contract's tooltip names the libraries it links. Abstract contracts, interfaces and internal-only libraries hidden.
 - **Main:** contract name (for a local browser, a button that shows its file, like the project's name), path and compiler, *Source*, *ABI* and *Storage* buttons, then whether it can get an ENS name ("Nameable via Ownable", or an amber "Contract is not nameable" linking to the ENS docs), then its NatSpec (`@title`, `@notice`, `@dev`, in the comment color with a left border) → *Libraries* (when it links any) → *Constructor* (its NatSpec, then each field with its `@param`) → *Initializer* or *Call on upgrade* (behind a proxy) → *Record* (label, version, recorded versions + history; whether it goes behind a proxy; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2; under a "Verify after Deploy" divider, one checkbox per verifier) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata, code size (amber from 90% of the limit, red over), warnings such as the CREATE2 ownership check, then below a divider the Download menu and Deploy). The line under the contract's name ends with its code size, colored the same way.
-- **Deployments tab:** confirming deploys first, then records on this chain: label + version, contract, full address, date, method, status (on chain, no code, or different code, plus "build differs" on a label's latest version when the build has other code; the same check as `quench check`), verification (hidden on anvil); an **Export** menu (JSON, JSON with ABIs, TypeScript, Markdown) for this chain.
+- **Deployments tab:** confirming deploys first, then records on this chain: label + version, contract, full address, date, method, status (on chain, no code, or different code, plus "build differs" on a label's latest version when the build has other code; the same check as `quench check`), verification (hidden on anvil); an **Export** menu (JSON, JSON with ABIs, TypeScript, Markdown) for this chain, and **Import** for contracts deployed some other way (a folder, or an address).
 
 ## Testing
 
 - **Unit:** artifact indexing (fixture `out/`), value parsers, salt, address prediction, CBOR stripping, store version rules.
 - **Integration:** fixture forge project + `anvil` (with the CREATE2 factory, which anvil includes by default): prepare → send with an anvil account → submitted → record written → re-prepare same version errors.
 - **CLI:** spawn `src/cli.ts` and check output and exit codes.
-- Later: Playwright E2E against the real UI with the built-in anvil wallet.
+- **Browser:** `test/browser/` drives the page with `Bun.WebView`.
 
 ## Limitations
 

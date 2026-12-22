@@ -26,7 +26,7 @@ Run `bun run check` and `bun test` before calling work done. When trying the app
 
 ```
 src/
-  cli.ts              arg parsing, commands (new, types, rpc, etherscan, export, check, upgrade, version), banner
+  cli.ts              arg parsing, commands (new, types, rpc, etherscan, export, check, import, upgrade, version), banner
   app.ts              createContext: project + artifacts + chain + store (+ anvil detection)
   project.ts          foundry.toml discovery, forge config/build, profiles, .env loading
   artifacts.ts        out/ → Contract[] (stale-artifact dedupe)
@@ -44,6 +44,9 @@ src/
   env.ts              .env parsing, global config dir, settings.json
   config-commands.ts  quench rpc / quench etherscan / quench blockscout
   keycheck.ts         does an API key work (one read of Etherscan or Blockscout; tests use startKeyApi)
+  import.ts           quench import and the Import dialog: hardhat-deploy / rocketh / forge broadcast files, or an address → records
+  importplan.ts       which version each import gets; shared with the page
+  patience.ts         reading a lot from a public RPC: wait and ask again after "too many requests"
   export.ts           quench export (json, md, ts) and the Deployments tab's Export menu
   safe.ts             Safe senders: detection, the Transaction Builder file, finding the Safe's execution of an exported batch
   check.ts            quench check and the Deployments tab's Status: records vs code on chain (immutables masked) and vs the build
@@ -81,7 +84,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   styles.css          Tailwind + the theme tokens (light and dark), e.g. --gas, --contract, --library
   App.tsx             boot, polling (pending, verify), tabs, the contract list (by folder or by file)
   hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
-  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments (+ Export),
+  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments (+ Export), ImportDialog,
                       AbiForm, Libraries (a contract's library slots), Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners),
                       LabelHistory, OutBanner, AboutDialog, SettingsDialog, QuenchIcon, common.tsx + Section.tsx (shared pieces)
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Address } from "viem";
+import type { Address, Hex } from "viem";
 import { encodeFunctionData, parseAbi } from "viem";
+import { findContracts } from "../../src/artifacts.ts";
 import { Page, skipBrowser } from "./page.ts";
 import { CHAIN_ID, injectWallet, read, startChain, startQuench } from "./setup.ts";
 
@@ -161,6 +162,39 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		expect(await read(rpcUrl(), proxy, call("note"))).toBe(7n);
 		expect(await read(rpcUrl(), proxy, call("step"))).toBe(0n);
 		expect(q.ctx.store.latest("Note")?.proxy?.implementationVersion).toBe(2);
+	}, T);
+
+	test("import: a hardhat-deploy folder, then a contract by its address", async () => {
+		const { client } = q.ctx.chain;
+		const treasury = findContracts(q.ctx.contracts, "Treasury")[0]!;
+		const deploy = async () => {
+			const hash = (await client.request({ method: "eth_sendTransaction", params: [{ from: q.ctx.anvil!.accounts[0], data: treasury.bytecode }] } as never)) as Hex;
+			return (await client.waitForTransactionReceipt({ hash })).contractAddress!;
+		};
+		const dir = join(q.ctx.project.root, "deployments", "local");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "Safe.json"), JSON.stringify({ address: await deploy(), abi: treasury.abi, bytecode: treasury.bytecode, deployedBytecode: treasury.deployedBytecode, args: [] }));
+		writeFileSync(join(dir, "Gone.json"), JSON.stringify({ address: `0x${"12".repeat(20)}`, abi: treasury.abi }));
+
+		await page.click(/^Deployments/, { in: "header" });
+		await page.click("Import");
+		await page.see("same as the build", { in: "[role=dialog]" });
+		await page.see("no code at this address on Anvil", { in: "[role=dialog]" });
+		await page.click(/^Import 1$/, { in: "[role=dialog]" });
+		await page.gone("Import deployments on Anvil");
+		await page.see(/Safe v1\s*imported/);
+
+		await page.click("Import");
+		await page.click(/deployments\/local/, { in: "[role=dialog]" });
+		await page.click("A contract's address", { in: "[role=listbox]" });
+		await page.fill("Address", await deploy(), { in: "[role=dialog]" });
+		await page.click("Find", { in: "[role=dialog]" });
+		await page.see("same as the build", { in: "[role=dialog]" });
+		await page.click(/^Import 1$/, { in: "[role=dialog]" });
+		await page.gone("Import deployments on Anvil");
+		// Treasury may have versions from the tests above: this is the next one
+		await page.see(/Treasury v\d+\s*imported/);
+		await page.click("Deploy", { in: "header" });
 	}, T);
 });
 
