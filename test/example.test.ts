@@ -51,6 +51,7 @@ test("every example contract is deployable", async () => {
 		"src/Box.sol:BoxV2",
 		"src/Counter.sol:Counter",
 		"src/Counter.sol:CounterFactory",
+		"src/Guestbook.sol:Guestbook",
 		"src/Ledger.sol:Ledger",
 		"src/Registry.sol:Registry",
 		"src/Splitter.sol:Splitter",
@@ -187,6 +188,7 @@ test("what makes a contract nameable in ENS", async () => {
 	const { data } = await api("/api/contracts");
 	const nameable = (id: string) => data.find((c: { id: string }) => c.id === id).nameable;
 	expect(nameable("src/Vault.sol:Vault")).toEqual(["Ownable"]);
+	expect(nameable("src/Guestbook.sol:Guestbook")).toEqual(["Ownable", "IContractNamer"]);
 	expect(nameable("src/Token.sol:Token")).toEqual([]);
 	expect(nameable("src/libraries/Stats.sol:Stats")).toBeUndefined();
 });
