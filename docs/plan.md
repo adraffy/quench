@@ -14,7 +14,7 @@ A browser-signed deployment tool for Foundry projects. Run one command in a forg
 
 ## Non-goals (for now)
 
-Transparent proxies (UUPS proxies deploy and upgrade; see What's next), multi-chain in one run, general contract interaction UI, watch mode.
+Transparent proxies (UUPS and ownable proxies deploy and upgrade; see What's next), multi-chain in one run, general contract interaction UI, watch mode.
 
 ## CLI
 
@@ -219,7 +219,7 @@ Fixes and gaps:
 - **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
-- **Transparent proxies** (OpenZeppelin v5's, with their ProxyAdmin): deploying and upgrading them, next to the UUPS proxies quench already handles.
+- **Transparent proxies** (OpenZeppelin v5's, with their ProxyAdmin): deploying and upgrading them, next to the UUPS and ownable proxies quench already handles.
 - **Live values in the Storage tab** for a deployed record: each slot's value read from the chain.
 - **Propose to the Safe directly** (Safe Transaction Service) instead of downloading a Transaction Builder file; needs an owner's signature in the browser.
 - **Export-as-plan** from the picker: a starter `deploy/x.ts` from what was deployed.

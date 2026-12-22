@@ -119,7 +119,7 @@ export function recordedLabels(root: string): Record<string, string> {
 
 /** The .d.ts text for this project. */
 export function generateTypes(all: Contract[], labels: Record<string, string> = {}): string {
-	// quench's bundled proxy is deployed for you (deploy's `proxy` option), not by name
+	// quench's bundled proxies are deployed for you (deploy's `proxy` option), not by name
 	const contracts = all.filter((c) => !c.bundled);
 	// key contracts by name when unique, else by fully qualified name
 	const byName = new Map<string, Contract[]>();
@@ -159,8 +159,8 @@ export function generateTypes(all: Contract[], labels: Record<string, string> = 
 	L.push("\tmethod?: \"create2\" | \"create\";");
 	L.push("\t/** the libraries it links, by name: an address or a handle (default: deployed at salt 0, e.g. by an earlier unit, or recorded with this code) */");
 	L.push("\tlibraries?: Record<string, Address | { readonly address: Address }>;");
-	L.push("\t/** deploy behind an ERC-1967 proxy: this contract is the implementation (`<label>Impl`); the proxy calls `initializer` (default: initialize) with `args` */");
-	L.push("\tproxy?: true | { initializer?: string; args?: readonly unknown[]; implementation?: { as?: string; version?: number } };");
+	L.push("\t/** deploy behind an ERC-1967 proxy: this contract is the implementation (`<label>Impl`); the proxy calls `initializer` (default: initialize) with `args`. With an `owner`, the proxy's owner upgrades it; without, the implementation does (UUPS) */");
+	L.push("\tproxy?: true | { owner?: AddressLike; initializer?: string; args?: readonly unknown[]; implementation?: { as?: string; version?: number } };");
 	L.push("};");
 	L.push("export type UpgradeOpts = TxOpts & {");
 	L.push("\t/** the proxy's version (default: its latest) */");
@@ -259,7 +259,7 @@ export interface Plan<E = Builtins> {
 	/** An existing deployment from the records (latest version, or \`{ version }\`). */
 	use<K extends string, L extends keyof Labels>(key: K, label: L, opts?: { version?: number }): With<E, K, HandleOf<Labels[L]>>;
 	use<K extends string, C extends keyof Contracts>(key: K, label: string, opts: { version?: number; contract: C }): With<E, K, Handle<C>>;
-	/** Upgrade the UUPS proxy recorded as \`label\` to \`contract\` (deployed or reused as \`<label>Impl\`); nothing is sent if it already points there. */
+	/** Upgrade the proxy (UUPS or ownable) recorded as \`label\` to \`contract\` (deployed or reused as \`<label>Impl\`); nothing is sent if it already points there. */
 	upgrade<K extends string, C extends keyof Deployable>(key: K, label: keyof Labels | (string & {}), contract: C, opts?: Arg<E, UpgradeOpts>): With<E, K, Handle<C>>;
 	/** Any contract by name (for its ABI) and address. */
 	at<K extends string, C extends keyof Contracts>(key: K, contract: C, address: Arg<E, AddressLike>): With<E, K, Handle<C>>;

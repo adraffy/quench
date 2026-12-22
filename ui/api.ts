@@ -151,8 +151,10 @@ export type CheckResult = {
 	implementation?: string;
 };
 
-/** An ERC-1967 proxy's record: which implementation it points at, and what it called on deploying. */
-export type ProxyInfo = { kind: "erc1967"; implementation: Address; implementationLabel?: string; implementationVersion?: number; initializer?: string };
+/** "erc1967": UUPS, the implementation upgrades itself; "ownable": the proxy's owner upgrades it. */
+export type ProxyKind = "erc1967" | "ownable";
+/** An ERC-1967 proxy's record: which implementation it points at, what it called on deploying, and an ownable one's first owner. */
+export type ProxyInfo = { kind: ProxyKind; owner?: Address; implementation: Address; implementationLabel?: string; implementationVersion?: number; initializer?: string };
 
 /** A proxy's upgrade: its implementation from and to, and the function called on the new one. */
 export type UpgradeInfo = { from: Address; to: Address; implementationLabel?: string; implementationVersion?: number; call?: string };
@@ -249,8 +251,8 @@ export type PrepareInput = {
 	salt?: string;
 	/** fully qualified name → address, for libraries chosen in the form (the rest get their default) */
 	libraries?: Record<string, string>;
-	/** deploy behind an ERC-1967 proxy: `contract` is the implementation, at `implementation` */
-	proxy?: { implementation: string; initializer?: string; args?: unknown[] };
+	/** deploy behind an ERC-1967 proxy: `contract` is the implementation, at `implementation`; with an `owner`, an ownable one */
+	proxy?: { implementation: string; owner?: string; initializer?: string; args?: unknown[] };
 	/** upgrade the proxy recorded as `label` (latest, or `version`) to `implementation`, an already deployed `contract`, calling `call` with `args` */
 	upgrade?: { label: string; version?: number; implementation: string; call?: string; args?: unknown[]; unsafeSkipStorageCheck?: boolean };
 	from: Address;

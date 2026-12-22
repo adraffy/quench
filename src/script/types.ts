@@ -18,12 +18,18 @@ export type DeployOpts = TxOpts & {
 	/**
 	 * deploy behind an ERC-1967 proxy: the contract (with `args`) is the implementation, deployed or
 	 * reused first as `<label>Impl`; the proxy calls `initializer` (default `initialize`, when it has
-	 * one) with `args`. The unit's value is the proxy, with the implementation's functions.
+	 * one) with `args`. The unit's value is the proxy, with the implementation's functions. `true`,
+	 * or without an `owner`, is a UUPS proxy: the implementation has the upgrade function.
 	 */
 	proxy?: true | ProxyOpts;
 };
 
 export type ProxyOpts = {
+	/**
+	 * makes it an ownable proxy: the proxy has the upgrade function, for this owner (an address, a
+	 * handle or an ENS name) to call, so the implementation needs none
+	 */
+	owner?: string | { readonly address: Address };
 	/** the function the proxy calls once, by name or signature (default: initialize; "" for none) */
 	initializer?: string;
 	args?: readonly unknown[];
@@ -124,7 +130,7 @@ export interface Plan<E = Builtins> {
 	/** An existing deployment from the records (latest version, or `{ version }`). */
 	use<K extends string>(key: K, label: string, opts?: { version?: number }): Plan<E & { [P in K]: AnyHandle }>;
 	/**
-	 * Upgrade the ERC-1967 (UUPS) proxy recorded as `label` to `contract`: the new implementation is
+	 * Upgrade the ERC-1967 proxy (UUPS or ownable) recorded as `label` to `contract`: the new implementation is
 	 * deployed or reused as `<label>Impl`, then the proxy's upgradeToAndCall is sent. Nothing is sent
 	 * if the proxy already points at it. The value is the proxy, with the new implementation's functions.
 	 */

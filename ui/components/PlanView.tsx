@@ -1145,7 +1145,7 @@ function UnitRow({ u, live, run, plan, highlight, onHover, onVersion, known, onP
 				{shown.kind === "deploy" && shown.implementation && (
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
 						<span>
-							behind an ERC-1967 proxy
+							{shown.proxy?.kind === "ownable" && shown.proxy.owner ? <span className="inline-flex items-center gap-1.5">behind an ownable proxy, owner <Hex value={shown.proxy.owner} short /></span> : "behind an ERC-1967 proxy"}
 							{shown.proxy?.initializer && <>, calling <span className="font-mono text-foreground">{shown.proxy.initializer.split("(")[0]}</span></>}
 						</span>
 						<span className="inline-flex items-center gap-1.5">

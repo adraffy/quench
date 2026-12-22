@@ -21,7 +21,7 @@ import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
 import { chosenLibraries, LibrariesSection } from "./Libraries.tsx";
 import type { ProxyDraft } from "./ProxySection.tsx";
-import { CallSection, chosenInitializer, ProxyMode, ProxyStep, upgradable, useImplementation, useWrites } from "./ProxySection.tsx";
+import { CallSection, chosenInitializer, defaultKind, OWNER_PARAM, ProxyKindChoice, ProxyMode, ProxyStep, upgradable, useImplementation, useWrites } from "./ProxySection.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import { Button } from "./ui/button.tsx";
@@ -125,6 +125,10 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const initParams = (initFn?.inputs ?? []) as readonly Param[];
 	const given = target ? draft.proxy?.callArgs : draft.proxy?.args;
 	const initArgs = given?.length === initParams.length ? given : defaultValues(initParams);
+	/** who upgrades the proxy: the recorded one's kind when upgrading, else the one chosen */
+	const kind = target?.kind ?? draft.proxy?.kind ?? defaultKind(writes?.fns);
+	const owner = draft.proxy?.owner ?? "";
+	const newOwnable = proxyOn && !upgradeChosen && kind === "ownable";
 	/** deploying the proxy (or upgrading) now, its implementation on chain, as opposed to the implementation */
 	const proxyStep = proxyOn && !!impl?.record;
 	/** upgrading, the implementation on chain: the upgrade is what's sent */
@@ -136,8 +140,11 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const setProxy = (patch: Partial<ProxyDraft>) => setDraft({ proxy: { on: proxyOn, args: draft.proxy?.args ?? [], ...draft.proxy, ...patch } });
 
 	const localErrors = useMemo(
-		() => (proxyStep ? collectErrors(initParams, initArgs).map((e) => ({ ...e, path: `init.${e.path}` })) : collectErrors(params, draft.args)),
-		[params, draft.args, proxyStep, initParams, initArgs],
+		() =>
+			proxyStep
+				? [...(newOwnable ? collectErrors(OWNER_PARAM, [owner]) : []), ...collectErrors(initParams, initArgs).map((e) => ({ ...e, path: `init.${e.path}` }))]
+				: collectErrors(params, draft.args),
+		[params, draft.args, proxyStep, newOwnable, owner, initParams, initArgs],
 	);
 	const method = session.create2 ? draft.method : "create";
 	const canCreate = !w.smartAccount;
@@ -166,7 +173,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				args: [],
 				label: draft.label.trim() || undefined,
 				version: draft.version.trim() ? Number(draft.version) : undefined,
-				proxy: { implementation: impl.record.address, initializer: initFn ? toFunctionSignature(initFn) : "", args: cleanValues(initParams, initArgs) },
+				proxy: { implementation: impl.record.address, ...(kind === "ownable" ? { owner: owner.trim() } : {}), initializer: initFn ? toFunctionSignature(initFn) : "", args: cleanValues(initParams, initArgs) },
 			};
 		}
 		return {
@@ -300,7 +307,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							</>
 						)}
 					</div>
-					{contract.nameable && <Nameable via={contract.nameable} />}
+					{proxyOn && kind === "ownable" ? <Nameable via={["Ownable", ...(contract.nameable ?? []).filter((v) => v !== "Ownable")]} proxy /> : contract.nameable && <Nameable via={contract.nameable} />}
 					<Docs doc={contract.natspec} title={contract.natspec?.title} className="mt-1.5" />
 				</div>
 
@@ -379,14 +386,15 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								? "On anvil, records are kept in a temp folder until quench exits (not saved to deployments/)."
 								: <>Saved to <span className="font-mono">deployments/{session.chain.id}/{label}/v{version}.json</span></>}
 						</p>
+						<SectionDivider title="Proxy" />
 						<label className="flex items-start gap-2 text-sm">
 							<Checkbox className="mt-0.5" checked={proxyOn} onCheckedChange={(c) => setProxy({ on: c === true })} />
 							<span>
 								Behind an ERC-1967 proxy
 								<span className="block text-xs text-muted-foreground">
 									{target
-										? `UUPS: ${baseLabel} v${target.version} is a proxy already; ${baseLabel}Impl is its implementation.`
-										: `UUPS: ${proxyOn ? baseLabel : contract.name}Impl is the implementation, and ${proxyOn ? baseLabel : contract.name} is the proxy, which calls an initializer instead of a constructor.`}
+										? `${baseLabel} v${target.version} is ${target.kind === "ownable" ? "an ownable" : "a UUPS"} proxy already; ${baseLabel}Impl is its implementation.`
+										: `${proxyOn ? baseLabel : contract.name}Impl is the implementation, and ${proxyOn ? baseLabel : contract.name} is the proxy, which calls an initializer instead of a constructor.`}
 								</span>
 							</span>
 						</label>
@@ -400,6 +408,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								onNew={() => setProxy({ mode: "new" })}
 							/>
 						)}
+						{proxyOn && !upgradeChosen && <ProxyKindChoice kind={kind} owner={owner} contract={contract.name} upgradesItself={defaultKind(writes?.fns) === "erc1967"} hasOwner={contract.nameable?.includes("Ownable") ?? false} className={proxies.length ? "pl-12" : "pl-6"} onChange={setProxy} ctx={formCtx} />}
 						<SectionDivider title="Creation Method" />
 						<div className="grid gap-1.5">
 							<div className="grid gap-2 text-sm">
@@ -438,7 +447,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			<Section title="Preview" icon={<Eye />} className="xl:sticky xl:top-20">
 				<div className="grid gap-3">
 					<NoWalletAlert />
-					{proxyOn && impl && phase.kind !== "done" && <ProxyStep impl={impl} label={baseLabel} upgrading={!!target} />}
+					{proxyOn && impl && phase.kind !== "done" && <ProxyStep impl={impl} kind={kind} label={baseLabel} upgrading={!!target} />}
 					{layoutError && phase.kind !== "done" && (
 						<div className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive [overflow-wrap:anywhere]"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {layoutError}</div>
 					)}
@@ -618,6 +627,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				</>
 			)}
 			{p.label && p.version !== undefined && <Row label="Record">{p.label} <Ver n={p.version} /></Row>}
+			{p.proxy?.owner && <Row label="Owner"><Hex value={p.proxy.owner} short /></Row>}
 			{Object.entries(p.libraries ?? {}).map(([fqn, a]) => (
 				<Row key={fqn} label="Links">
 					<span className="flex min-w-0 items-center gap-1.5" title={fqn}>{fqn.split(":").at(-1)} <Hex value={a} short /></span>
@@ -675,14 +685,14 @@ function Implementation({ u }: { u: UpgradeInfo }) {
 }
 
 /** Whether anyone could give the contract an ENS name once it's deployed (src/nameable.ts). */
-function Nameable({ via }: { via: string[] }) {
+function Nameable({ via, proxy = false }: { via: string[]; /** behind an ownable proxy, whose owner() answers */ proxy?: boolean }) {
 	const ok = via.length > 0;
 	const Icon = ok ? Check : X;
 	return (
 		<div className="flex items-center gap-1.5 text-xs">
 			<Icon className={cn("size-3.5 shrink-0", ok ? "text-success" : "text-warning")} />
 			{ok ? (
-				<span className="text-success" title="how ENS checks who can set its primary name (ENSv2 reverse resolution)">Nameable via {via.join(", ")}</span>
+				<span className="text-success" title="how ENS checks who can set its primary name (ENSv2 reverse resolution)">Nameable via {via.map((v) => (proxy && v === "Ownable" ? "Ownable (the proxy's owner)" : v)).join(", ")}</span>
 			) : (
 				<a href={NAMING_DOCS} target="_blank" rel="noreferrer" title="it has no owner(), isContractNamer() or hasRole(), so ENS would let no one but the contract itself set its primary name" className="text-warning underline underline-offset-2 hover:text-foreground">
 					Contract is not nameable

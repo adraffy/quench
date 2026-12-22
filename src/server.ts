@@ -16,8 +16,9 @@ import { checkKey } from "./keycheck.ts";
 import { API_KEYS, globalConfigDir, globalEnvFile, maskKey, notAKey, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
 import { librarySlots, sameCode } from "./link.ts";
+import { logError, logWarn } from "./log.ts";
 import { storageLayout } from "./storage.ts";
-import { bundledProxy, bundledProxyCopy, implementationOf, proxyContract } from "./proxy.ts";
+import { bundledProxies, bundledProxyCopy, implementationOf, proxyContract } from "./proxy.ts";
 import { checkLayout, prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
 import { nameableVia } from "./nameable.ts";
@@ -213,7 +214,7 @@ export function uiBundle(): Promise<Bundle> {
 			buildUiCss(UI_DIR, {
 				stats(s) {
 					if (!s.utilities) {
-						console.warn(
+						logWarn(
 							`quench: the UI stylesheet has no utility classes (${s.files} source files, ${s.candidates} class candidates, ${s.bytes} bytes); the page will look unstyled. UI folder: ${UI_DIR}`,
 						);
 					}
@@ -267,7 +268,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			for (const v of verify) if (!available[v] && !/\bsolar\b/i.test(record.compiler?.version ?? "")) startVerify(record.label, record.version, v);
 		} catch (err) {
 			Object.assign(entry, { status: "failed", error: err instanceof QuenchError ? err.message : (err as Error).message, updatedAt: Date.now() });
-			if (!(err instanceof QuenchError)) console.error(err);
+			if (!(err instanceof QuenchError)) logError(err);
 		} finally {
 			if (persist) removePending(ctx.store.dir, p.id);
 		}
@@ -296,7 +297,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const outWatch = new OutWatch(ctx, {
 		canBuild: !!ctx.project.build, // not with --no-build
 		onChanged: (names) =>
-			console.warn(`quench: ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} were` : `${names[0]} was`} rebuilt outside quench (out/ changed). The page still deploys the build quench loaded; rebuild from the page to use the new one.`),
+			logWarn(`quench: ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} were` : `${names[0]} was`} rebuilt outside quench (out/ changed). The page still deploys the build quench loaded; rebuild from the page to use the new one.`),
 	}).start();
 
 	// script mode
@@ -331,7 +332,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				s.loadError = undefined;
 			} catch (err) {
 				s.loadError = (err as Error).message;
-				if (!(err instanceof QuenchError)) console.error(err);
+				if (!(err instanceof QuenchError)) logError(err);
 			}
 		});
 		simulating = next.finally(() => simulations--);
@@ -408,8 +409,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		const r = ctx.store.get(label, version)!;
 		const job: VerifyJob = { label, version, verifier, status: "running", output: "", startedAt: Date.now() };
 		jobs.set(key, job);
-		// quench's bundled proxy isn't in the project: verify it from a copy of its own folder
-		const own = r.artifact === bundledProxy().fqn ? bundledProxyCopy() : undefined;
+		// quench's bundled proxies aren't in the project: verify them from a copy of their own folder
+		const own = bundledProxies().some((c) => c.fqn === r.artifact) ? bundledProxyCopy() : undefined;
 		const root = own?.dir ?? ctx.project.root;
 		const chainId = ctx.chain.chain.id;
 		const target = verifier === "blockscout" && blockscout ? blockscoutTarget(chainId, blockscout, process.env[BLOCKSCOUT_KEY]) : undefined;
@@ -631,7 +632,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		}
 		if (method === "GET" && path === "/api/implementation") {
 			// behind a proxy: the newest record of `label` with this build's code that's on chain (reused,
-			// so only the proxy is sent), and which proxy contract would be deployed
+			// so only the proxy is sent), and which proxy contract would be deployed for UUPS
 			const params = new URL(req.url).searchParams;
 			const c = ctx.contracts.find((x) => x.id === params.get("contract"));
 			if (!c) return fail(404, "no such contract");
@@ -654,6 +655,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				// checked now, so a mismatch shows before the implementation is deployed
 				const layout = await checkLayout(ctx, p, implementation, c);
 				existing = {
+					kind: p.proxy.kind,
 					label: p.label,
 					version: p.version,
 					address: p.address,
@@ -1004,7 +1006,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			try {
 				return await api(req, url.pathname, isLocalClient(srv.requestIP(req)?.address));
 			} catch (err) {
-				console.error(err);
+				logError(err);
 				return fail(500, (err as Error).message);
 			}
 		}
@@ -1016,7 +1018,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 					? new Response(b.js, { headers: { "content-type": "text/javascript; charset=utf-8" } })
 					: new Response(b.css, { headers: { "content-type": "text/css; charset=utf-8" } });
 			} catch (err) {
-				console.error(err);
+				logError(err);
 				return new Response(`UI build failed: ${(err as Error).message}`, { status: 500 });
 			}
 		}
@@ -1038,7 +1040,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	if (!server) throw new QuenchError(`ports ${first}–${first + 19} are all in use; pass --port`);
 	port = server.port!;
 	// warm up, and say so in the terminal if the UI can't be built (the page would be blank or unstyled)
-	uiBundle().catch((err) => console.error(`quench: couldn't build the web UI: ${(err as Error).message}`, (err as AggregateError).errors ?? ""));
+	uiBundle().catch((err) => logError(`quench: couldn't build the web UI: ${(err as Error).message}`, (err as AggregateError).errors ?? ""));
 	const wildcard = hostname === "0.0.0.0" || hostname === "::";
 	const hosts = loopback
 		? ["127.0.0.1"]

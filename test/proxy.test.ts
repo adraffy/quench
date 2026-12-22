@@ -11,34 +11,37 @@ import type { AppContext } from "../src/app.ts";
 import { createContext } from "../src/app.ts";
 import { buildStatus, checkRecords } from "../src/check.ts";
 import { finalize, prepare } from "../src/deploy.ts";
-import { BUNDLED_PROXY_DIR, bundledProxy, bundledProxyCopy, implementationOf, proxyContract } from "../src/proxy.ts";
+import { abiBehind, BUNDLED_PROXY_DIR, bundledProxies, bundledProxy, bundledProxyCopy, implementationOf, proxyContract } from "../src/proxy.ts";
 import { prepareUpgrade } from "../src/proxyupgrade.ts";
 import type { SignRequest } from "../src/script/engine.ts";
 import { batchCalls, execute, journalBatch, simulate } from "../src/script/engine.ts";
+import { formatPlan } from "../src/script/plan.ts";
 import { EXAMPLE, startAnvil, tempProject } from "./helpers.ts";
 
-describe("the bundled proxy", () => {
-	test("its committed artifact is what its source builds to", async () => {
+describe("the bundled proxies", () => {
+	test("the committed artifacts are what the sources build to", async () => {
 		const copy = bundledProxyCopy();
 		try {
 			const p = Bun.spawnSync(["forge", "build", "--root", copy.dir], { stdout: "pipe", stderr: "pipe" });
 			expect(p.exitCode).toBe(0);
-			const fresh = JSON.parse(readFileSync(join(copy.dir, "out", "ERC1967Proxy.sol", "ERC1967Proxy.json"), "utf8"));
-			const committed = JSON.parse(readFileSync(join(BUNDLED_PROXY_DIR, "out", "ERC1967Proxy.sol", "ERC1967Proxy.json"), "utf8"));
-			expect(fresh.bytecode.object).toBe(committed.bytecode.object);
-			expect(fresh.deployedBytecode.object).toBe(committed.deployedBytecode.object);
+			for (const name of ["ERC1967Proxy", "OwnableProxy"]) {
+				const artifact = (dir: string) => JSON.parse(readFileSync(join(dir, "out", `${name}.sol`, `${name}.json`), "utf8"));
+				expect(artifact(copy.dir).bytecode.object).toBe(artifact(BUNDLED_PROXY_DIR).bytecode.object);
+				expect(artifact(copy.dir).deployedBytecode.object).toBe(artifact(BUNDLED_PROXY_DIR).deployedBytecode.object);
+			}
 		} finally {
 			copy.cleanup();
 		}
 	}, 120_000);
 
-	test("forge can verify it from a copy of its folder (the standard JSON input it would send)", () => {
+	test("forge can verify them from a copy of their folder (the standard JSON input it would send)", () => {
 		const copy = bundledProxyCopy();
 		try {
-			const p = Bun.spawnSync(["forge", "verify-contract", "0x0000000000000000000000000000000000000001", bundledProxy().fqn, "--root", copy.dir, "--show-standard-json-input"], { stdout: "pipe", stderr: "pipe" });
-			expect(p.exitCode).toBe(0);
-			const input = JSON.parse(p.stdout.toString());
-			expect(Object.keys(input.sources)).toEqual(["quench/ERC1967Proxy.sol"]);
+			for (const c of bundledProxies()) {
+				const p = Bun.spawnSync(["forge", "verify-contract", "0x0000000000000000000000000000000000000001", c.fqn, "--root", copy.dir, "--show-standard-json-input"], { stdout: "pipe", stderr: "pipe" });
+				expect(p.exitCode).toBe(0);
+				expect(Object.keys(JSON.parse(p.stdout.toString()).sources)).toEqual([c.path]);
+			}
 		} finally {
 			copy.cleanup();
 		}
@@ -48,6 +51,14 @@ describe("the bundled proxy", () => {
 		const own = { ...bundledProxy(), id: "lib/oz/ERC1967Proxy.sol:ERC1967Proxy", fqn: "lib/oz/ERC1967Proxy.sol:ERC1967Proxy", bundled: undefined } as Contract;
 		expect(proxyContract([bundledProxy()]).bundled).toBe(true);
 		expect(proxyContract([bundledProxy(), own]).fqn).toBe(own.fqn);
+		expect(proxyContract([bundledProxy(), own], "ownable").name).toBe("OwnableProxy");
+	});
+
+	test("the ABI behind an ownable proxy: its own functions in place of the implementation's", () => {
+		const impl = parseAbi(["function owner() view returns (address)", "function transferOwnership(address to)", "function set(uint256 v)", "event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)"]);
+		expect(abiBehind("erc1967", impl)).toBe(impl);
+		const names = abiBehind("ownable", impl).map((x) => ("name" in x ? x.name : x.type));
+		expect(names).toEqual(["set", "OwnershipTransferred", "owner", "transferOwnership", "upgradeToAndCall", "Upgraded", "NoOwner", "NotAContract", "NotProxyOwner"]);
 	});
 });
 
@@ -295,4 +306,154 @@ export default plan().upgrade("box", "Box", "BoxBad", { implementation: { as: "B
 `);
 		expect((await simulate(ctx, file, { from })).error?.message).toBe(`Box v1: ${expected} (to upgrade anyway: { unsafeSkipStorageCheck: true })`);
 	}, 120_000);
+});
+
+describe("behind an ownable proxy, on anvil", () => {
+	let anvil: Awaited<ReturnType<typeof startAnvil>>;
+	let project: ReturnType<typeof tempProject>;
+	let ctx: AppContext;
+	let from: Address;
+	let other: Address;
+	const abi = parseAbi(["function owner() view returns (address)", "function transferOwnership(address)", "function note() view returns (uint256)", "function step() view returns (uint256)", "function write(uint256)"]);
+	const send = async (tx: { to: Address | null; data: Hex }, sender = from) => {
+		const hash = (await ctx.chain.client.request({ method: "eth_sendTransaction", params: [{ from: sender, ...(tx.to ? { to: tx.to } : {}), data: tx.data }] } as never)) as Hex;
+		await ctx.chain.client.waitForTransactionReceipt({ hash });
+		return hash;
+	};
+	const read = (address: Address, functionName: "owner" | "note" | "step") => ctx.chain.client.readContract({ address, abi, functionName });
+	const deployImpl = async (contract: string, label: string) => {
+		const p = await prepare(ctx, { contract, label, from });
+		expect(p.result.errors).toEqual([]);
+		return finalize(ctx, p.prepared!, await send(p.prepared!.tx));
+	};
+
+	beforeAll(async () => {
+		anvil = await startAnvil();
+		project = tempProject(EXAMPLE);
+		writeFileSync(join(project.dir, "src", "Note.sol"), `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+contract Note {
+    uint256 public note;
+    error Once();
+    function initialize(uint256 n) external { if (note != 0) revert Once(); note = n; }
+    function write(uint256 n) external { note = n; }
+}
+contract NoteV2 is Note {
+    uint256 public step;
+    function migrate(uint256 s) external { step = s; }
+}
+contract NoteBad {
+    uint256 public step;
+    uint256 public note;
+}
+contract OwnedNote is Note {
+    address public owner;
+    function transferOwnership(address o) external { owner = o; }
+}
+`);
+		ctx = await createContext({ cwd: project.dir, rpc: anvil.url, quiet: true });
+		[from, other] = ctx.anvil!.accounts as [Address, Address];
+	}, 60_000);
+	afterAll(() => {
+		ctx?.cleanup();
+		anvil?.stop();
+		project?.cleanup();
+	});
+
+	test("the picker: deployed with an owner, upgraded by the owner only, with no upgrade code in the contract", async () => {
+		const v1 = await deployImpl("Note", "NoteImpl");
+		const proxy = (owner: string, args: unknown[] = ["7"]) => prepare(ctx, { contract: "Note", proxy: { implementation: v1.address, owner, args }, from });
+		expect((await proxy("")).result.errors[0]?.path).toBe("proxy.owner");
+		expect((await proxy("0x0000000000000000000000000000000000000000")).result.errors[0]).toEqual({ path: "proxy.owner", message: "the zero address can't upgrade the proxy: give it an owner" });
+
+		const p = await proxy(other);
+		expect(p.result.errors).toEqual([]);
+		expect(p.result.warnings).toEqual([]);
+		expect(p.result.proxy).toMatchObject({ kind: "ownable", owner: other, implementation: v1.address, initializer: "initialize(uint256)", contract: bundledProxy("ownable").fqn });
+		const r = await finalize(ctx, p.prepared!, await send(p.prepared!.tx));
+		expect(r.artifact).toBe(bundledProxy("ownable").fqn);
+		expect(r.proxy).toMatchObject({ kind: "ownable", owner: other });
+		const names = r.abi.flatMap((x) => (x.type === "function" ? [x.name] : []));
+		expect(names).toEqual(expect.arrayContaining(["note", "write", "owner", "transferOwnership", "upgradeToAndCall"]));
+		expect(await read(r.address, "owner")).toBe(other);
+		expect(await read(r.address, "note")).toBe(7n);
+		expect(await implementationOf(ctx.chain.client, r.address)).toBe(v1.address);
+		expect(buildStatus(r, ctx.contracts)).toBe("same");
+		// calls the proxy doesn't answer go to the implementation, and write the proxy's storage
+		await send({ to: r.address, data: encodeFunctionData({ abi, functionName: "write", args: [8n] }) });
+		expect(await read(r.address, "note")).toBe(8n);
+		expect(await read(v1.address, "note")).toBe(0n);
+
+		const v2 = await deployImpl("NoteV2", "NoteImpl");
+		const upgrade = (sender: Address, contract = "NoteV2", to = v2.address) =>
+			prepareUpgrade(ctx, { contract, from: sender, upgrade: { label: "Note", implementation: to, ...(contract === "NoteV2" ? { call: "migrate", args: ["3"] } : {}) } });
+		expect((await upgrade(from)).result.errors[0]?.message).toContain(`NotProxyOwner(${from})`);
+		const bad = await deployImpl("NoteBad", "NoteBad");
+		expect((await upgrade(other, "NoteBad", bad.address)).result.errors.find((e) => e.path === "layout")?.message).toContain("note moved from slot 0 to slot 1");
+
+		const u = await upgrade(other);
+		expect(u.result.errors).toEqual([]);
+		expect(u.result.warnings).toEqual([]);
+		const up = await finalize(ctx, u.prepared!, await send(u.prepared!.tx, other));
+		expect(up.address).toBe(r.address);
+		expect(up.proxy).toMatchObject({ kind: "ownable", implementation: v2.address, implementationVersion: 2 });
+		expect(up.abi.flatMap((x) => (x.type === "function" ? [x.name] : []))).toEqual(expect.arrayContaining(["migrate", "owner", "upgradeToAndCall"]));
+		expect(await read(r.address, "note")).toBe(8n);
+		expect(await read(r.address, "step")).toBe(3n);
+
+		// handed over: the new owner can upgrade it, the old one can't
+		await send({ to: r.address, data: encodeFunctionData({ abi, functionName: "transferOwnership", args: [from] }) }, other);
+		expect(await read(r.address, "owner")).toBe(from);
+		const back = await deployImpl("OwnedNote", "OwnedNote");
+		const to = { contract: "OwnedNote", upgrade: { label: "Note", implementation: back.address, unsafeSkipStorageCheck: true } };
+		expect((await prepareUpgrade(ctx, { ...to, from: other })).result.errors[0]?.message).toContain("NotProxyOwner");
+		expect((await prepareUpgrade(ctx, { ...to, from })).result.errors).toEqual([]);
+	}, 60_000);
+
+	test("warnings: functions the proxy hides, and a UUPS proxy that could never be upgraded", async () => {
+		const owned = ctx.store.latest("OwnedNote")!;
+		const ownable = await prepare(ctx, { contract: "OwnedNote", label: "Hidden", proxy: { implementation: owned.address, owner: from, initializer: "" }, from });
+		expect(ownable.result.warnings).toEqual(["The proxy answers owner() and transferOwnership(address) itself, so OwnedNote's own can't be called through it."]);
+		const note = ctx.store.get("NoteImpl", 1)!;
+		const uups = await prepare(ctx, { contract: "Note", label: "Stuck", proxy: { implementation: note.address, args: ["1"] }, from });
+		expect(uups.result.warnings).toEqual(["Note has no upgradeToAndCall(address,bytes): behind a UUPS proxy, it could never be upgraded. An ownable proxy can be, by its owner."]);
+	}, 60_000);
+
+	test("the example plan, and a plan that deploys and upgrades one, live", async () => {
+		const example = await simulate(ctx, join(project.dir, "deploy", "ownable.ts"), { from });
+		expect(example.error).toBeUndefined();
+		expect(example.units[0]).toMatchObject({ status: "deployed", label: "Counter", proxy: { kind: "ownable", owner: from }, implementation: { label: "CounterImpl" } });
+		expect(example.units[2]!.value).toBe("1");
+		expect(formatPlan(example)).toContain("behind an ownable proxy (owner ");
+
+		const file = join(project.dir, "deploy", "ownednote.ts");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan()
+	.deploy("note", "Note", [], ({ wallet }) => ({ as: "PlanNote", proxy: { owner: wallet, initializer: "write", args: [5], implementation: { as: "NoteImpl" } } }))
+	.upgrade("v2", "PlanNote", "NoteV2", { call: "migrate", args: [2], implementation: { as: "NoteImpl" } })
+	.compute("who", ({ v2 }) => v2.owner());
+`);
+		const expected = await simulate(ctx, file, { from });
+		expect(expected.error).toBeUndefined();
+		expect(expected.units[2]!.value).toBe(from);
+		const run = execute(ctx, file, { expected, submit: async (req: SignRequest) => send({ to: req.tx.to, data: req.tx.data }) });
+		await run.done;
+		expect(run.plan.error).toBeUndefined();
+		const r = ctx.store.get("PlanNote", 1)!;
+		// the initializer the plan named, not the default
+		expect(r.proxy).toMatchObject({ kind: "ownable", owner: from, initializer: "write(uint256)", implementationVersion: 2 });
+		expect(await read(r.address, "note")).toBe(5n);
+		expect(await read(r.address, "step")).toBe(2n);
+		const again = await simulate(ctx, file, { from });
+		expect(again.error).toBeUndefined();
+		expect(again.units.flatMap((u) => u.steps.filter((s) => !s.replayed))).toEqual([]);
+	}, 60_000);
+
+	test("a plan whose owner is undefined stops, rather than deploying the other kind", async () => {
+		const file = join(project.dir, "deploy", "noowner.ts");
+		writeFileSync(file, `import { plan } from "quench";
+export default plan().deploy("note", "Note", [], () => ({ as: "NoOwner", proxy: { owner: undefined, args: [1] } }));
+`);
+		expect((await simulate(ctx, file, { from })).error?.message).toBe("NoOwner: the proxy's owner is undefined");
+	}, 60_000);
 });

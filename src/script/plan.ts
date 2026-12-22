@@ -132,7 +132,7 @@ export function formatPlan(plan: Plan, symbol = "ETH"): string {
 		if (u.libraries) out.push(c.gray(`       links ${Object.entries(u.libraries).map(([n, a]) => `${n} ${short(a)}`).join(", ")}`));
 		if (u.implementation && u.kind === "deploy") {
 			const i = u.implementation;
-			out.push(c.gray(`       behind an ERC-1967 proxy${u.proxy?.initializer ? `, calling ${u.proxy.initializer.split("(")[0]}` : ""}; implementation ${i.label} v${i.version} ${short(i.address)} (${i.status === "reused" ? "reused" : i.status === "adopted" ? "adopted" : "deployed"})`));
+			out.push(c.gray(`       behind ${u.proxy?.kind === "ownable" ? `an ownable proxy (owner ${names.get(u.proxy.owner!.toLowerCase()) ?? short(u.proxy.owner!)})` : "an ERC-1967 proxy"}${u.proxy?.initializer ? `, calling ${u.proxy.initializer.split("(")[0]}` : ""}; implementation ${i.label} v${i.version} ${short(i.address)} (${i.status === "reused" ? "reused" : i.status === "adopted" ? "adopted" : "deployed"})`));
 		}
 		if (u.kind === "upgrade" && u.implementation) {
 			const i = u.implementation;

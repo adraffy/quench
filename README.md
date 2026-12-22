@@ -11,7 +11,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - No private keys on the command line: your browser wallet signs.
 - Typed constructor forms generated from the ABI, with NatSpec beside each field and a live preview of the predicted address, gas, cost (optionally in USD) and code size.
 - Linked libraries handled for you: deployed where `forge script` puts them, and linked in the picker and in plans.
-- Upgradeable contracts behind an ERC-1967 proxy (UUPS), with its initializer, and upgrades of them, from the picker or a plan; the proxy is your build's, or one quench bundles and verifies.
+- Upgradeable contracts behind an ERC-1967 proxy (UUPS, or one with an owner), with its initializer, and upgrades of them, from the picker or a plan; the proxy is your build's, or one quench bundles and verifies.
 - Each contract's source, ABI and storage layout one click away.
 - ENS names wherever an address goes (`vitalik.eth`), in the form, in prompts and in plan arguments.
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
@@ -164,19 +164,26 @@ A contract that calls a library's `external` or `public` functions is linked to 
 
 ### Behind a proxy
 
-Tick **Behind an ERC-1967 proxy** in the *Record* section to deploy an upgradeable (UUPS) contract: the contract is the implementation, recorded as `<label>Impl`, and the label goes to an ERC-1967 proxy pointing at it, which calls an initializer (chosen in the *Initializer* section, `initialize` by default; its NatSpec and `@param` docs show with it) instead of a constructor. Two steps, each with its own preview:
+Tick **Behind an ERC-1967 proxy** under *Proxy* in the *Record* section to deploy an upgradeable contract: the contract is the implementation, recorded as `<label>Impl`, and the label goes to an ERC-1967 proxy pointing at it, which calls an initializer (chosen in the *Initializer* section, `initialize` by default; its NatSpec and `@param` docs show with it) instead of a constructor. Two steps, each with its own preview:
 
 1. **The implementation**, unless one with this build's code is already on chain (then it's reused).
 2. **The proxy**, which can only be simulated once its implementation exists.
 
-The proxy's record has the implementation's ABI (so its address works as the contract everywhere: suggestions, exports, plans) and a `proxy` field: which implementation, and the call it made. The Deployments tab shows it as `ERC1967Proxy → BoxImpl v1`.
+**Two kinds of proxy**, by who has the upgrade function:
 
-The proxy is your build's `ERC1967Proxy` when it has one (OpenZeppelin's, say; forge only builds a `lib/` contract something imports), else a minimal one bundled with quench ([vendor/erc1967](vendor/erc1967)), with the same constructor. quench verifies the bundled one from a copy of that folder, so Etherscan, Sourcify and Blockscout all work.
+- **UUPS**: the implementation has it (`upgradeToAndCall`), and decides who may call it. This is the default when the contract has one.
+- **Ownable**: the proxy has it, along with an owner (`owner()`, `transferOwnership(address)`) who is the only one who can call it. The contract needs no upgrade code, so this is the default for any other. Give the owner's address; the zero address is refused.
+
+An ownable proxy answers `owner()`, `transferOwnership(address)` and `upgradeToAndCall(address,bytes)` itself. If the contract has the same functions, its own can't be called through the proxy, and quench warns: a contract with an owner of its own is better off with UUPS. Since `owner()` answers, any contract behind an ownable proxy is [nameable in ENS](#ens-names) by the proxy's owner.
+
+The proxy's record has the implementation's ABI (so its address works as the contract everywhere: suggestions, exports, plans) and a `proxy` field: which implementation, the call it made, and an ownable one's first owner. An ownable proxy's own functions are in the ABI too. The Deployments tab shows it as `ERC1967Proxy → BoxImpl v1`.
+
+A UUPS proxy is your build's `ERC1967Proxy` when it has one (OpenZeppelin's, say; forge only builds a `lib/` contract something imports), else a minimal one bundled with quench ([vendor/erc1967](vendor/erc1967)), with the same constructor. An ownable proxy is always quench's `OwnableProxy`, from the same folder; its constructor takes the implementation, the owner and the initializer call, like hardhat-deploy's `EIP173Proxy`. quench verifies its own from a copy of that folder, so Etherscan, Sourcify and Blockscout all work.
 
 **Upgrading.** Pick the new contract (`BoxV2`) and tick **Behind an ERC-1967 proxy**. When proxies are on record, choose **Upgrade a proxy** (and which one) or **Deploy a new proxy**. Upgrading is the default when the label is already a proxy, or, with no label typed, when the contract's name extends one (`Box` for `BoxV2`). Again two steps:
 
 1. **The implementation**, recorded as the next `BoxImpl` version (or reused, if one with this build's code is on chain).
-2. **The upgrade**: the proxy's `upgradeToAndCall` (UUPS: the function is on the current implementation), optionally calling a function on the new one as it switches (*Call on upgrade*, none by default; a reinitializer, say). With no call, an implementation that only has `upgradeTo` works too.
+2. **The upgrade**: the proxy's `upgradeToAndCall` (on the current implementation for UUPS, on the proxy itself for an ownable one), optionally calling a function on the new one as it switches (*Call on upgrade*, none by default; a reinitializer, say). With no call, an implementation that only has `upgradeTo` works too.
 
 **The storage layout is checked first.** The new implementation has to read the proxy's storage the way the old one wrote it. Every old variable must stay at its slot and offset, with a type stored the same way.
 - **Allowed:** new variables after the old ones, in a `__gap`, or in a slot's unused bytes; and new fields at the end of a struct held in a mapping or an array.
@@ -185,7 +192,7 @@ The proxy is your build's `ERC1967Proxy` when it has one (OpenZeppelin's, say; f
 
 The proxy's record keeps the layout it follows (from deploy, then from each upgrade). Records from before that are checked against the old implementation's code in your build.
 
-The proxy keeps its address, label and version. Its record takes the new implementation's ABI and `proxy` field, and lists each upgrade under `upgrades` (from, to, the call, the transaction). If the proxy already points at this build's code, there's nothing to upgrade. Upgrading only works for UUPS implementations; Transparent proxies (with a ProxyAdmin) aren't supported yet.
+The proxy keeps its address, label and version. Its record takes the new implementation's ABI and `proxy` field, and lists each upgrade under `upgrades` (from, to, the call, the transaction). If the proxy already points at this build's code, there's nothing to upgrade. A proxy keeps its kind. Transparent proxies (with a ProxyAdmin) aren't supported yet.
 
 In a plan, `.upgrade("box", "Box", "BoxV2", { call: "migrate", args: [5] })` does the same (see [docs/script.md](docs/script.md)).
 
@@ -377,7 +384,8 @@ bun run try test/example/deploy/example.ts --anvil         # the example plan, e
 bun run try test/example/deploy/example.ts --anvil --dry   # …or just simulated
 bun run try test/example/deploy/libraries.ts --anvil --dry # a plan that deploys a library and links it
 bun run try test/example/deploy/proxy.ts --anvil --dry     # a plan that deploys Box behind a proxy
-bun run try test/example/deploy/upgrade.ts --anvil --dry   # …and one that then upgrades it to BoxV2
+bun run try test/example/deploy/ownable.ts --anvil --dry   # …Counter behind a proxy its owner can upgrade
+bun run try test/example/deploy/upgrade.ts --anvil --dry   # …Box behind a proxy, then upgraded to BoxV2
 bun test                         # unit + anvil integration tests (needs forge and anvil)
 bun run check                    # typecheck
 ```
