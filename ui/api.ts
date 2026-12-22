@@ -14,8 +14,9 @@ export class ApiError extends Error {
 	}
 }
 
-export async function api<T>(path: string, body?: unknown): Promise<T> {
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
 	const res = await fetch(path, {
+		signal,
 		method: body === undefined ? "GET" : "POST",
 		headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
 		body: body === undefined ? undefined : JSON.stringify(body),
@@ -91,6 +92,8 @@ export type Session = {
 	project: { name: string };
 	/** the page is on the machine quench runs on, so "Show file" works: the file manager's name ("Finder"), else null */
 	reveal: string | null;
+	/** …and quench can open the system's folder dialog there */
+	chooseFolder: boolean;
 };
 
 export type Verifier = "sourcify" | "etherscan" | "blockscout";

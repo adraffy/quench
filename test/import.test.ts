@@ -350,4 +350,42 @@ contract Two {
 			await server.stop();
 		}
 	});
+
+	test("the server: Choose… asks for a folder, one at a time, until the page goes away", async () => {
+		// a page on this machine, whatever the tests run on
+		const env = { DISPLAY: process.env.DISPLAY, SSH_CONNECTION: process.env.SSH_CONNECTION, SSH_CLIENT: process.env.SSH_CLIENT, SSH_TTY: process.env.SSH_TTY };
+		for (const k of Object.keys(env)) delete process.env[k];
+		process.env.DISPLAY = ":0";
+		let answer: string | null = join(project.dir, "deployments");
+		let wait = false;
+		const closed = Promise.withResolvers<void>();
+		const server = startServer(ctx, {
+			port: 0,
+			chooseFolder: async (from, signal) => {
+				expect(from).toBe(ctx.project.root);
+				if (wait) await new Promise<void>((done) => signal!.addEventListener("abort", () => (closed.resolve(), done())));
+				return answer;
+			},
+		});
+		const post = (path: string, signal?: AbortSignal) => fetch(`http://127.0.0.1:${server.port}${path}`, { method: "POST", body: "{}", signal, headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" } });
+		try {
+			folder("local", { ".chainId": "31337" });
+			expect(await (await post("/api/import/choose")).json()).toEqual({ folder: "deployments" });
+			answer = null;
+			expect(await (await post("/api/import/choose")).json()).toEqual({ folder: null });
+			wait = true;
+			const page = new AbortController();
+			const first = post("/api/import/choose", page.signal).catch(() => "gone");
+			await Bun.sleep(50);
+			expect((await post("/api/import/choose")).status).toBe(409);
+			page.abort();
+			expect(await first).toBe("gone");
+			await closed.promise;
+			process.env.SSH_CONNECTION = "1.2.3.4 5 6.7.8.9 22";
+			expect((await post("/api/import/choose")).status).toBe(403);
+		} finally {
+			for (const [k, v] of Object.entries(env)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+			await server.stop();
+		}
+	});
 });

@@ -306,6 +306,7 @@ quench import lib/ens-contracts/deployments/mainnet      # any other folder
 quench import 0x… --chain base              # one contract, by its address (--as <label>, --tx <hash>)
 ```
 
+- In the page, **Another folder** takes a path. When the browser is on the machine quench runs on, **Choose…** opens the system's folder dialog.
 - The files aren't changed. The chain decides what's true: a file's code has to be the code at its address, and the constructor arguments, block and deployer are read from the deployment transaction.
 - **Versions** follow the order of deployment: a new label starts at v1, and a label with records goes on from its latest. A contract deployed before that latest record is left out, since a higher version would make it look like the newest. Import it under another label (in the page, or with `--as` for an address).
 - The code doesn't have to be in your build. hardhat-deploy's files bring their own ABI, so older contracts are recorded too; only verifying them needs a build with their code. forge's files have no ABI, so there the build must have the same code.

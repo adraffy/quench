@@ -154,8 +154,20 @@ export class Page {
 	}
 
 	/** Clicks a button, link, label or menu item by its text. */
-	click(want: Want, within: Within = {}) {
-		return this.press("clickable", want, within);
+	async click(want: Want, within: Within = {}) {
+		await this.press("clickable", want, within);
+		// a menu that's still opening can miss the click: its option is highlighted, but not chosen
+		for (let left = 3; left && (await this.optionStays()); left--) await this.view.click("[data-test-target]", { timeout: 2000 }).catch(() => {});
+	}
+
+	/** Was the last click on a menu's option, and is the menu still open a moment later? (Choosing one closes it.) */
+	private async optionStays() {
+		const open = () => this.evaluate<boolean>(`!!document.querySelector("[role=listbox][data-state=open] [data-test-target][role=option]")`);
+		for (let i = 0; i < 20; i++) {
+			if (!(await open())) return false;
+			await Bun.sleep(25);
+		}
+		return true;
 	}
 
 	/** Replaces a field's text, found by its label. */
