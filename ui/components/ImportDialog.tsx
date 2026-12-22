@@ -240,7 +240,7 @@ function Rows({ rows, plans, change, setAll }: { rows: Row[]; plans: Map<string,
 	const sorted = [...rows].sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked));
 	return (
 		<table className="w-full text-sm">
-			<thead className="sticky top-0 z-10 bg-background text-left text-xs text-muted-foreground">
+			<thead className="sticky top-0 z-10 bg-popover text-left text-xs text-muted-foreground">
 				<tr>
 					<th className="px-2 py-2"><Checkbox aria-label="Import all" disabled={!open.length} checked={on === 0 ? false : on === open.length ? true : "indeterminate"} onCheckedChange={(v) => setAll(v === true)} /></th>
 					{["Label", "Version", "Contract", "Address", "Code"].map((t) => <th key={t} className="px-2 py-2 font-medium">{t}</th>)}
