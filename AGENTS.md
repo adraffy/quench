@@ -88,7 +88,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
 test/
-  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Ledger linking the Stats library and inlining Percent; Box, a UUPS contract to deploy behind a proxy, and BoxV2 to upgrade it to; test/mocks/Rejector, a helper in a second top folder; deploy/example.ts, deploy/libraries.ts, deploy/proxy.ts and deploy/upgrade.ts plans)
+  example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Guestbook: nameable via Ownable and IContractNamer, Ledger linking the Stats library and inlining Percent; Box, a UUPS contract to deploy behind a proxy, and BoxV2 to upgrade it to; test/mocks/Rejector, a helper in a second top folder; deploy/example.ts, deploy/libraries.ts, deploy/proxy.ts and deploy/upgrade.ts plans)
   fixtures/project/   a minimal Foundry project (tempProject's default)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
 ```
