@@ -95,8 +95,12 @@ export const notAKey = (k: ApiKey) => `that doesn't look like ${/^E/.test(k.what
 export const maskKey = (key: string) => (key.length > 8 ? `${key.slice(0, 4)}…${key.slice(-4)}` : "…");
 
 /** quench's global settings (non-secret preferences), from settings.json in the config folder. */
-export type Settings = { showPrices: boolean };
-const DEFAULT_SETTINGS: Settings = { showPrices: true };
+export type Settings = {
+	showPrices: boolean;
+	/** where the page's address and transaction links go: Etherscan (or the main explorer viem lists for the chain), or Blockscout */
+	explorer: "etherscan" | "blockscout";
+};
+const DEFAULT_SETTINGS: Settings = { showPrices: true, explorer: "etherscan" };
 
 export function readSettings(env = process.env): Settings {
 	try {

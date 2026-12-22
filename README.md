@@ -39,7 +39,7 @@ quench version                     # show which version (and commit) you're runn
 bun remove -g @adraffy/quench      # uninstall
 ```
 
-Update with `quench upgrade`: running `bun add -g github:adraffy/quench` again keeps the commit you already have.
+Update with `quench upgrade`.
 
 Numbered releases are on npm, less often: `bun add -g @adraffy/quench`. `quench upgrade` then updates to the latest release instead. To switch from one to the other, run the other install command.
 
@@ -352,7 +352,7 @@ The page also says when quench stops responding, or was restarted (open the new 
 
 ## Settings
 
-The **Settings** dialog (gear icon) sets the Etherscan and Blockscout keys and turns USD prices on or off. The sun/moon button switches between light and dark (it follows your system until you pick).
+The **Settings** dialog (gear icon) sets the Etherscan and Blockscout keys, turns USD prices on or off, and picks the block explorer that address and transaction links open: Etherscan (with its sister sites, like Basescan) or Blockscout. A chain that lacks the one you pick uses the explorer it has, and `QUENCH_BLOCKSCOUT_<chainId>` sets your own Blockscout for links too. The sun/moon button switches between light and dark (it follows your system until you pick).
 
 Settings are saved for all projects in quench's global folder: `$QUENCH_CONFIG_DIR` when set, else `$XDG_CONFIG_HOME/quench/`, else `~/.config/quench/`. Secrets go in its `.env` (owner-only permissions: API keys, RPCs saved with `quench rpc`, anything else you add), preferences in `settings.json`. Variables in that `.env` are available to quench and forge in every project, below the shell and the project's own `.env`.
 

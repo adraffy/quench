@@ -44,6 +44,10 @@ export async function apiBlob(path: string, body?: unknown): Promise<Blob> {
 
 export type Settings = {
 	showPrices: boolean;
+	/** where address and transaction links go */
+	explorer: "etherscan" | "blockscout";
+	/** each choice's explorer on this chain (null: it has none); a few chains' main one isn't Etherscan's */
+	explorers: { etherscan: string | null; blockscout: string | null };
 	globalEnvFile: string;
 	/** the server's home folder, to show paths as ~/… */
 	home: string;

@@ -34,6 +34,12 @@ export async function blockscoutExplorer(chainId: number, env: Record<string, st
 	return e?.url ? { url: withSlash(e.url), hosted: e.hostedBy === "blockscout" } : undefined;
 }
 
+/** The explorer the page links to (no trailing slash): the one preferred, else whichever the chain has. */
+export function linkExplorer(prefer: "etherscan" | "blockscout", usual: string | undefined, blockscout: string | undefined): string | undefined {
+	const url = prefer === "blockscout" ? (blockscout ?? usual) : (usual ?? blockscout);
+	return url?.replace(/\/+$/, "");
+}
+
 const withSlash = (url: string) => (url.endsWith("/") ? url : `${url}/`);
 
 /**

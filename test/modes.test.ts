@@ -313,6 +313,28 @@ describe("settings, prices, downloads", () => {
 		expect((await api("/api/price")).data).toEqual({ disabled: true });
 	});
 
+	test("the block explorer links use: Etherscan (the chain's main one), or Blockscout", async () => {
+		const chain = ctx.chain.chain;
+		ctx.chain.chain = { ...chain, blockExplorers: { default: { name: "Scan", url: "https://scan.example" } } };
+		process.env.QUENCH_BLOCKSCOUT_31337 = "https://scout.example";
+		const other = startServer(ctx, { port: 0 });
+		const ask = client(`http://127.0.0.1:${other.port}`, other.token);
+		try {
+			const { data } = await ask("/api/settings");
+			expect(data.explorer).toBe("etherscan");
+			expect(data.explorers).toEqual({ etherscan: "https://scan.example", blockscout: "https://scout.example/" });
+			expect((await ask("/api/session")).data.chain.explorer).toBe("https://scan.example");
+			expect((await ask("/api/settings", { explorer: "blockscout" })).data.explorer).toBe("blockscout");
+			expect((await ask("/api/session")).data.chain.explorer).toBe("https://scout.example");
+			expect((await ask("/api/settings", { explorer: "elsewhere" })).data.explorer).toBe("blockscout"); // not a choice: unchanged
+			await ask("/api/settings", { explorer: "etherscan" });
+		} finally {
+			ctx.chain.chain = chain;
+			delete process.env.QUENCH_BLOCKSCOUT_31337;
+			await other.stop();
+		}
+	});
+
 	test("downloads: forge artifact and standard JSON input", async () => {
 		const id = "src/Fixtures.sol:A";
 		const art = await fetch(`http://127.0.0.1:${server.port}/api/artifact?contract=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${server.token}` } });
