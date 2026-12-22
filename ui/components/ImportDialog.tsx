@@ -1,5 +1,5 @@
-import { FolderOpen, Import, Loader2, MapPin, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { FolderOpen, FolderSearch, Import, Loader2, MapPin, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { planVersions } from "../../src/importplan.ts";
 import type { ImportCandidate, ImportProgress, ImportResult, ImportSource } from "../api.ts";
 import { api } from "../api.ts";
@@ -47,7 +47,27 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 		}
 	};
 
+	/** the system's folder dialog, while it's open */
+	const [choosing, setChoosing] = useState(false);
+	const chooser = useRef<AbortController>(null);
+	const choose = async () => {
+		const mine = (chooser.current = new AbortController());
+		setChoosing(true);
+		setError(undefined);
+		try {
+			const { folder } = await api<{ folder: string | null }>("/api/import/choose", {}, mine.signal);
+			if (mine.signal.aborted || !folder) return;
+			setFolder(folder);
+			void look({ folder });
+		} catch (err) {
+			if (!mine.signal.aborted) setError((err as Error).message);
+		} finally {
+			if (chooser.current === mine) setChoosing(false);
+		}
+	};
+
 	const pick = (value: string) => {
+		chooser.current?.abort();
 		setFrom(value);
 		setRows(undefined);
 		setError(undefined);
@@ -67,6 +87,7 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 				setSources(found);
 				pick(found[0]?.path ?? ADDRESS);
 			});
+		return () => chooser.current?.abort();
 	}, [open]);
 
 	const progress = useProgress(!!busy);
@@ -143,11 +164,16 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 							}}
 						>
 							<Label htmlFor="import-folder">Folder</Label>
-							<div className="flex gap-2">
-								<Input id="import-folder" className="font-mono text-xs" placeholder="lib/ens-contracts/deployments/mainnet" value={folder} onChange={(e) => setFolder(e.target.value)} />
-								<Button type="submit" size="sm" variant="outline" className="h-9" disabled={!folder.trim() || !!busy}><Search /> Find</Button>
+							<div className="flex flex-wrap gap-2">
+								<Input id="import-folder" className="min-w-52 flex-1 font-mono text-xs" placeholder="lib/ens-contracts/deployments/mainnet" value={folder} disabled={choosing} onChange={(e) => setFolder(e.target.value)} />
+								{session.chooseFolder && (
+									<Button type="button" size="sm" variant="outline" className="h-9" disabled={choosing || !!busy} onClick={() => void choose()}>
+										{choosing ? <Loader2 className="animate-spin" /> : <FolderSearch />} Choose…
+									</Button>
+								)}
+								<Button type="submit" size="sm" variant="outline" className="h-9" disabled={!folder.trim() || choosing || !!busy}><Search /> Find</Button>
 							</div>
-							<p className="text-xs text-muted-foreground">On quench's machine: relative to the project, or a full path.</p>
+							<p className="text-xs text-muted-foreground">{choosing ? "Choose it in the dialog your system opened (it may be behind this window)." : session.chooseFolder ? "Relative to the project, or a full path." : "On quench's machine: relative to the project, or a full path."}</p>
 						</form>
 					)}
 				</div>

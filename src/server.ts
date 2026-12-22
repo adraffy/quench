@@ -24,6 +24,7 @@ import { bundledProxies, bundledProxyCopy, implementationOf, proxyContract } fro
 import { checkLayout, prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
 import { nameableVia } from "./nameable.ts";
+import { chooseFolder, chooserCommand, fromProject } from "./choosefolder.ts";
 import { allowedPath, fileManager, isLocalClient, reveal } from "./reveal.ts";
 import type { ExportFormat } from "./export.ts";
 import { exportFilename, FORMATS, renderExport } from "./export.ts";
@@ -67,6 +68,8 @@ export type PendingDeploy = {
 };
 
 export type ServerOptions = {
+	/** asks for a folder (tests): the system's dialog otherwise */
+	chooseFolder?: typeof chooseFolder;
 	port?: number;
 	hostname?: string;
 	token?: string;
@@ -456,6 +459,9 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		for (const [k, p] of prepared) if (now - p.createdAt > PREPARED_TTL) prepared.delete(k);
 	};
 
+	const canChoose = (local: boolean) => local && (!!opts.chooseFolder || !!chooserCommand(ctx.project.root));
+	let choosing = false;
+
 	/** `local`: the page is on this machine (see `isLocalClient`), so it may ask to show files */
 	const api = async (req: Request, path: string, local: boolean): Promise<Response> => {
 		const method = req.method;
@@ -485,6 +491,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				project: { name: basename(ctx.project.root) },
 				/** this page is on the machine quench runs on: it can show files (POST /api/reveal) in this file manager */
 				reveal: local ? fileManager() : null,
+				/** …and can open its folder dialog (POST /api/import/choose) */
+				chooseFolder: canChoose(local),
 			});
 		}
 		if (method === "GET" && path === "/api/contracts") {
@@ -752,6 +760,21 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		}
 		if (method === "GET" && path === "/api/import/progress") {
 			return json(importProgress ? { ...importProgress, waiting: waitingForRpc() } : null);
+		}
+		if (method === "POST" && path === "/api/import/choose") {
+			if (!canChoose(local)) return fail(403, "the folder dialog only opens for a browser on the machine quench runs on");
+			if (choosing) return fail(409, "a folder dialog is open already");
+			choosing = true;
+			try {
+				// the page closing the request (its dialog closed, or a reload) closes the system's too
+				const chosen = await (opts.chooseFolder ?? chooseFolder)(ctx.project.root, req.signal);
+				return json({ folder: chosen && fromProject(ctx.project.root, chosen) });
+			} catch (err) {
+				if (err instanceof QuenchError) return fail(500, err.message);
+				throw err;
+			} finally {
+				choosing = false;
+			}
 		}
 		if (method === "POST" && path === "/api/import/find") {
 			importProgress = undefined;

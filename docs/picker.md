@@ -43,6 +43,7 @@ src/
   sources.ts      a contract's source files and NatSpec, from its metadata
   storage.ts      a contract's storage layout
   reveal.ts       "Show file" for a browser on this machine
+  choosefolder.ts the system's folder dialog, for a browser on this machine
   ens.ts          ENS names in address fields
   outwatch.ts     notices out/ rebuilt under quench
   price.ts        gas token → USD
@@ -105,7 +106,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 
 | Route | Purpose |
 |---|---|
-| `GET /api/session` | chain (id, name, native currency, explorer, testnet, public RPC), RPC (redacted), CREATE2 availability and factory, verifiers, anvil info, `script` (the plan, in plan mode), `project` (its folder name), `reveal` (the file manager, for a local browser; else null) |
+| `GET /api/session` | chain (id, name, native currency, explorer, testnet, public RPC), RPC (redacted), CREATE2 availability and factory, verifiers, anvil info, `script` (the plan, in plan mode), `project` (its folder name), `reveal` (the file manager, for a local browser; else null), `chooseFolder` (whether it can open the system's folder dialog too) |
 | `GET /api/contracts` | `Contract[]` (minus internals) + deployment count, code size and `natspec` per contract (`natspecOf` in `src/sources.ts`: `title`, `notice`, `details`, and the constructor's as `ctor` with `params`), and `nameable` (`src/nameable.ts`: what would let someone give it an ENS name, `[]` for nothing, absent for a library or when the ABI can't tell) |
 | `GET /api/deployments` | all records on this chain |
 | `GET /api/check` | each record against the chain, and each label's latest against the build (`src/check.ts`; the Status column) |
@@ -132,6 +133,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `POST /api/rebuild` | `forge build` with quench's profile (or reload `out/` with `--no-build`), then use the new artifacts; refused during a plan run |
 | `GET /api/export?format=json\|md\|ts[&all][&abi]` | this chain's records as a file (`src/export.ts`, shared with `quench export`) |
 | `GET /api/import` | folders in the project with deployments for this chain |
+| `POST /api/import/choose` | opens the system's folder dialog (`src/choosefolder.ts`: `osascript`, PowerShell, `zenity` or `kdialog`) and returns the folder, or null when cancelled. Local clients only, like `/api/reveal`; it closes when the page ends the request |
 | `POST /api/import/find` | `{ folder }` or `{ address, tx? }`: what's there, compared with the chain, the build and the records |
 | `GET /api/import/progress` | how far that look or import is, in contracts, and whether it's waiting for an RPC that limits requests (`src/patience.ts`) |
 | `POST /api/import` | `{ rows: [{ id, label }] }` records the chosen ones; each has its record or its error |

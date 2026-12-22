@@ -57,6 +57,7 @@ src/
   proxyupgrade.ts     upgrading a recorded proxy (upgradeToAndCall, the implementation's or an ownable proxy's own): prepareUpgrade, checkLayout, finalizeUpgrade (the record is updated in place)
   layout.ts           the storage layout check before an upgrade (compareLayouts), and the layout a proxy's storage follows
   reveal.ts           "Show file": is the page on this machine, is the path allowed, the file manager command
+  choosefolder.ts     the Import dialog's Choose…: the system's folder dialog, opened by quench (tests pass `startServer` a stand-in)
   ens.ts              ENS names in address slots (resolved on mainnet, or Sepolia for Sepolia)
   outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
   about.ts            the (i) dialog's data: versions, folders, RPC

@@ -125,13 +125,13 @@ export function WalletMenu({ big = false }: { big?: boolean }) {
 				<Select value={w.account} onValueChange={(a) => dev.select(a as Address)}>
 					<SelectTrigger size="sm" className="font-mono text-xs" title={w.account}>
 						<SelectValue>
-							#{dev.accounts.indexOf(w.account)} {name ? <span className="max-w-40 truncate font-sans font-medium">{name}</span> : shortAddr(w.account)}
+							<AccountNumber n={dev.accounts.indexOf(w.account)} /> {name ? <span className="max-w-40 truncate font-sans font-medium">{name}</span> : shortAddr(w.account)}
 						</SelectValue>
 					</SelectTrigger>
 					{/* below the button: lined up with the selected account, the ones above it wouldn't fit in the window */}
 					<SelectContent position="popper" align="end">
 						{dev.accounts.map((a, i) => (
-							<SelectItem key={a} value={a} className="font-mono text-xs">#{i} {shortAddr(a)}</SelectItem>
+							<SelectItem key={a} value={a} className="font-mono text-xs"><AccountNumber n={i} /> {shortAddr(a)}</SelectItem>
 						))}
 					</SelectContent>
 				</Select>
@@ -202,4 +202,9 @@ function ProjectName() {
 			<QuenchIcon className="size-6 shrink-0" /> <span className="truncate">{session.project.name}</span>
 		</Revealable>
 	);
+}
+
+/** Which of anvil's accounts: "#0", as a chip so it doesn't read as part of the address. */
+function AccountNumber({ n }: { n: number }) {
+	return <span className="rounded bg-foreground/10 px-1 font-sans font-medium text-muted-foreground tabular-nums">#{n}</span>;
 }
