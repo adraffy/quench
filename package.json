@@ -18,6 +18,8 @@
   "scripts": {
     "try": "bun src/cli.ts --root test/example",
     "test": "bun test",
+    "test:browser": "bun test test/browser",
+    "test:server": "bun test --path-ignore-patterns 'test/browser/**'",
     "check": "tsc --noEmit"
   },
   "repository": {

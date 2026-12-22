@@ -1,0 +1,213 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Address } from "viem";
+import { encodeFunctionData, parseAbi } from "viem";
+import { Page, skipBrowser } from "./page.ts";
+import { CHAIN_ID, injectWallet, read, startChain, startQuench } from "./setup.ts";
+
+const abi = parseAbi(["function totalSupply() view returns (uint256)", "function value() view returns (uint256)", "function step() view returns (uint256)", "function note() view returns (uint256)", "function owner() view returns (address)"]);
+const call = (functionName: "totalSupply" | "value" | "step" | "note" | "owner") => encodeFunctionData({ abi, functionName });
+const T = 60_000;
+
+/** A contract with no upgrade code, and the next version of it. */
+const NOTE = `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+contract Note {
+    uint256 public note;
+    function initialize(uint256 n) external { require(note == 0); note = n; }
+}
+contract NoteV2 is Note {
+    uint256 public step;
+    function migrate(uint256 s) external { step = s; }
+}
+`;
+
+describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
+	let q: Awaited<ReturnType<typeof startQuench>>;
+	let page: Page;
+	const rpcUrl = () => q.ctx.chain.rpcUrl;
+	// a contract with records has their count after its name
+	const pick = (name: string) => page.click(new RegExp(`^${name}( \\d+)?$`), { in: "aside" });
+	/** Deploys what the preview shows, and returns the address it ended up at. */
+	const send = async (button: RegExp, done: string) => {
+		await page.click(button, { in: "Preview" });
+		await page.see(done, { in: "Preview" });
+		return (await page.see(/0x[0-9a-fA-F]{40}/, { in: "Preview" }))[0] as Address;
+	};
+
+	beforeAll(async () => {
+		q = await startQuench({ anvil: true, sources: { "Note.sol": NOTE } });
+		page = await Page.open(q.url);
+	}, T);
+	afterAll(async () => {
+		try {
+			page?.close();
+		} finally {
+			await q?.stop();
+		}
+	});
+
+	test("a contract: the form's errors, the preview, the deploy, its record", async () => {
+		await pick("Token");
+		await page.see("Needs decimals_, supply, holder", { in: "Preview" });
+		expect(await page.enabled("Deploy", { in: "Preview" })).toBe(false);
+		await page.fill("name_", "Browser");
+		await page.fill("symbol_", "BRW");
+		await page.fill("decimals_", "300");
+		await page.fill("supply", "1.5 ether");
+		await page.fill("holder", "0x1234");
+		await page.see(/decimals_: .*uint8/, { in: "Preview" });
+		await page.see("holder: ", { in: "Preview" });
+		await page.fill("decimals_", "18");
+		await page.click("my address", { in: "Constructor" });
+		const predicted = (await page.see(/Predicted address via CREATE2 (0x[0-9a-fA-F]{40})/, { in: "Preview" }))[1];
+		expect(await send(/^Deploy Token v1/, "Token v1 deployed")).toBe(predicted as Address);
+		expect(await read(rpcUrl(), predicted as Address, call("totalSupply"))).toBe(15n * 10n ** 17n);
+
+		await page.click(/^Deployments/, { in: "header" });
+		await page.see(new RegExp(`Token v1 .*${predicted}.*on chain`), { in: "table" });
+		await page.click("Deploy", { in: "header" });
+	}, T);
+
+	test("the form survives a reload, and the next deploy is the next version", async () => {
+		await pick("Token");
+		await page.reload();
+		await page.see("Token", { in: "main h1" });
+		expect(await page.value("name_")).toBe("Browser");
+		await page.see("Token v1 deployed", { in: "Preview" });
+		await page.click("Deploy another");
+		await page.see("Record Token v2", { in: "Preview" });
+	}, T);
+
+	test("an external library, deployed from its slot and linked", async () => {
+		await pick("Ledger");
+		await page.fill("feeBps_", "250");
+		await page.click(/^Deploy/, { in: "Libraries" });
+		await page.see(/Links Stats/, { in: "Preview" });
+		await send(/^Deploy Ledger v1/, "Ledger v1 deployed");
+	}, T);
+
+	test("a reply that's cut off part-way is a failed request, not data", async () => {
+		await pick("Treasury");
+		// the page asks for the verification jobs when a deploy finishes
+		await page.evaluate(`void (() => {
+			const real = window.fetch;
+			window.fetch = (url, init) => (String(url) === "/api/verify" ? ((window.__cut = true), Promise.resolve(new Response('[{"label":'))) : real(url, init));
+			window.__restore = () => void (window.fetch = real);
+		})()`);
+		await send(/^Deploy Treasury v1/, "Treasury v1 deployed");
+		await page.until("the page to ask", () => page.evaluate<boolean>("!!window.__cut"));
+		await page.see("Treasury", { in: "main h1" });
+		await page.evaluate("window.__restore()");
+	}, T);
+
+	test("UUPS: deployed in two steps, then upgraded to the next contract", async () => {
+		await pick("Box");
+		await page.click(/^Behind an ERC-1967 proxy/);
+		await page.click("my address", { in: "Initializer" });
+		await page.fill("value_", "42", { in: "Initializer" });
+		await page.see("Step 1 of 2: the implementation", { in: "Preview" });
+		await page.click(/^Deploy BoxImpl v1/, { in: "Preview" });
+		await page.see("Step 2 of 2: the proxy", { in: "Preview" });
+		const proxy = await send(/^Deploy Box v1 behind a proxy/, "Box v1 deployed");
+		expect(await read(rpcUrl(), proxy, call("value"))).toBe(42n);
+
+		await pick("BoxV2");
+		await page.click(/^Behind an ERC-1967 proxy/);
+		await page.see("Box v1 is a UUPS proxy already");
+		await page.click(/^none/, { in: "Call on upgrade" });
+		await page.click(/^migrate/, { in: "[role=listbox]" });
+		await page.fill("step_", "5", { in: "Call on upgrade" });
+		await page.click(/^Deploy BoxImpl v2/, { in: "Preview" });
+		await page.click(/^Upgrade Box v1/, { in: "Preview" });
+		await page.see("Box v1 upgraded", { in: "Preview" });
+		await page.see(proxy, { in: "Preview" });
+		expect(await read(rpcUrl(), proxy, call("value"))).toBe(42n);
+		expect(await read(rpcUrl(), proxy, call("step"))).toBe(5n);
+	}, T);
+
+	test("ownable: a contract with no upgrade code, deployed and upgraded by the proxy's owner", async () => {
+		await pick("Note");
+		await page.click(/^Behind an ERC-1967 proxy/);
+		await page.see("Nameable via Ownable (the proxy's owner)");
+		await page.fill("n", "7", { in: "Initializer" });
+		await page.click("my address", { in: "Record" });
+		await page.click(/^Deploy NoteImpl v1/, { in: "Preview" });
+		await page.see("quench's OwnableProxy", { in: "Preview" });
+		const proxy = await send(/^Deploy Note v1 behind a proxy/, "Note v1 deployed");
+		expect(await read(rpcUrl(), proxy, call("owner"))).toBe(BigInt(q.ctx.anvil!.accounts[0]!));
+
+		await pick("NoteV2");
+		await page.click(/^Behind an ERC-1967 proxy/);
+		await page.see("Note v1 is an ownable proxy already");
+		await page.click(/^Deploy NoteImpl v2/, { in: "Preview" });
+		// another account can't: the proxy says why, and there's nothing to press
+		await page.see("Step 2 of 2", { in: "Preview" });
+		await page.click(/^#0/, { in: "header" });
+		await page.click(/^#1/, { in: "[role=listbox]" });
+		await page.see("NotProxyOwner", { in: "Preview" });
+		expect(await page.enabled(/^Upgrade/, { in: "Preview" })).toBe(false);
+		await page.click(/^#1/, { in: "header" });
+		// the whole menu fits: the accounts above the selected one aren't scrolled out of it
+		await page.see(/^#0 .*#9/, { in: "[role=listbox]" });
+		expect(await page.evaluate<boolean>(`(() => {
+			const r = [...document.querySelectorAll("[role=option]")].find((o) => o.innerText.startsWith("#0")).getBoundingClientRect();
+			return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("[role=option]");
+		})()`)).toBe(true);
+		await page.click(/^#0/, { in: "[role=listbox]" });
+		await page.click(/^Upgrade Note v1/, { in: "Preview" });
+		await page.see("Note v1 upgraded", { in: "Preview" });
+		expect(await read(rpcUrl(), proxy, call("note"))).toBe(7n);
+		expect(await read(rpcUrl(), proxy, call("step"))).toBe(0n);
+		expect(q.ctx.store.latest("Note")?.proxy?.implementationVersion).toBe(2);
+	}, T);
+});
+
+describe.skipIf(skipBrowser)("the picker, with a browser wallet", () => {
+	let chain: Awaited<ReturnType<typeof startChain>>;
+	let q: Awaited<ReturnType<typeof startQuench>>;
+
+	beforeAll(async () => {
+		chain = await startChain();
+		q = await startQuench({ rpc: chain.url });
+	}, T);
+	afterAll(async () => {
+		await q?.stop();
+		chain?.stop();
+	});
+
+	test("connect, wrong network, a refused signature, then a deploy that's recorded", async () => {
+		expect(q.ctx.anvil).toBeUndefined();
+		const page = await Page.open(q.url);
+		await page.see("No browser wallet found");
+		await injectWallet(page, chain, { chainId: 1 });
+		await page.click("Treasury", { in: "aside" });
+		await page.click("Connect wallet", { in: "header" });
+		await page.see(new RegExp(chain.accounts[0]!.slice(0, 6), "i"), { in: "header" });
+		await page.see("Your wallet is on chain 1");
+		await page.click("Switch to Chain 94242");
+		await page.gone("Your wallet is on chain 1");
+
+		await page.evaluate(`window.__wallet.signs = 0`);
+		await page.click(/^Deploy Treasury v1/, { in: "Preview" });
+		await page.until("the wallet to be asked", () => page.evaluate<boolean>(`window.__wallet.requests.includes("eth_sendTransaction")`));
+		// refusing isn't an error: the button is back
+		await page.see(/Deploy Treasury v1/, { in: "Preview" });
+		expect(q.ctx.store.latest("Treasury")).toBeUndefined();
+
+		await page.evaluate(`window.__wallet.signs = Infinity`);
+		await page.click(/^Deploy Treasury v1/, { in: "Preview" });
+		await page.see("Treasury v1 deployed", { in: "Preview" });
+		const file = join(q.dir, "deployments", String(CHAIN_ID), "Treasury", "v1.json");
+		expect(existsSync(file)).toBe(true);
+		expect(JSON.parse(readFileSync(file, "utf8")).deployer.toLowerCase()).toBe(chain.accounts[0]!.toLowerCase());
+
+		// back later: the wallet reconnects by itself, without asking
+		await page.reload();
+		await injectWallet(page, chain, { connected: true });
+		await page.see(new RegExp(chain.accounts[0]!.slice(0, 6), "i"), { in: "header" });
+		expect(await page.evaluate<boolean>(`window.__wallet.requests.includes("eth_requestAccounts")`)).toBe(false);
+		page.close();
+	}, T);
+});

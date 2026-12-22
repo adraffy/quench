@@ -13,6 +13,7 @@ quench deploys Foundry contracts with the browser wallet as the only signer. Two
 bun install
 bun run check                                     # tsc --noEmit (strict)
 bun test                                          # all tests; needs forge and anvil on PATH
+bun run test:browser                              # only the page, in a real browser (test:server: everything else)
 bun test test/script.test.ts -t "live runs"       # one file / one test
 bun run try --anvil                               # run this checkout on test/example, throwaway anvil
 bun run try test/example/deploy/example.ts --anvil   # the example plan in the browser
@@ -92,13 +93,14 @@ test/
   example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Guestbook: nameable via Ownable and IContractNamer, Ledger linking the Stats library and inlining Percent; Box, a UUPS contract to deploy behind a proxy, and BoxV2 to upgrade it to; test/mocks/Rejector, a helper in a second top folder; deploy/example.ts, deploy/libraries.ts, deploy/proxy.ts, deploy/ownable.ts and deploy/upgrade.ts plans)
   fixtures/project/   a minimal Foundry project (tempProject's default)
   helpers.ts          startAnvil, tempProject (copies a project to a temp dir)
+  browser/            the page in a real browser: page.ts (Page: click, fill and see by the text a user sees), setup.ts (startQuench offline, startChain: a node that hides it's anvil, injectWallet: a fake EIP-6963 wallet), picker.test.ts, plan.test.ts
 ```
 
 ## How it fits together
 
 - **No build step.** TypeScript runs directly on Bun. The UI is bundled with `Bun.build` when the server starts, so restart quench after editing `ui/`. CSS is compiled with `@tailwindcss/node` in `src/ui-css.ts` (the Bun Tailwind plugin skips files under `~/.bun`, i.e. global installs).
 - **The server is authoritative.** The page prepares through `/api/prepare` and signs; the server waits for receipts, checks them, and writes records, so the page can reload or navigate mid-deploy. In a plan run the server drives: the page polls `/api/run` and signs the `request` it finds.
-- **Polling.** viem polls for receipts every 4s; a client for a node on this machine (`isLocalRpc` in `src/chain.ts`: `--anvil`, a plan's fork, the tests' anvils) polls every 100ms, since anvil mines at once.
+- **Polling.** viem polls for receipts every 4s; a client for a node on this machine (`isLocalRpc` in `src/chain.ts`: `--anvil`, a plan's fork, the tests' anvils) polls every 100ms, since anvil mines at once. The page asks the server about pending deploys every 1.5s and a run every second, or every 250ms on anvil.
 - **Anvil** (`--anvil`, or an `--rpc` that answers `anvil_nodeInfo`): built-in wallet over `/api/dev/rpc`, records in a temp store (`ephemeral`), verification off. On a fork, real records are shown read-only.
 - **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`, or 0 for a library (where `forge script` puts it).
 - **Proxies** (`src/proxy.ts`): `prepare` with `proxy: { implementation, initializer, args }` deploys the proxy (the build's ERC1967Proxy, else `vendor/erc1967`, appended to every build as a `bundled` contract hidden from lists) and records it with the implementation's ABI. With an `owner` in it, that's `OwnableProxy` (`proxy.kind: "ownable"`), and the record's ABI has the proxy's own functions too (`abiBehind`). `prepare` with `upgrade: { label, implementation, call, args }` goes to `prepareUpgrade` (`src/proxyupgrade.ts`): a call to the proxy's `upgradeToAndCall`; `finalize` then updates the proxy's record in place (ABI, `proxy`, `upgrades`), the one change a record gets besides `verified`. Plans: `.upgrade()`, whose unit has two steps like a proxy deploy (implementation, then the upgrade call). The bundled proxy's artifact in `vendor/erc1967/out/` is committed: rebuild it with `forge build` there after editing its source (`test/proxy.test.ts` checks they match).
@@ -135,8 +137,9 @@ test/
 - `bun test` spins up anvil instances (`startAnvil`, on ports the OS picks) and copies `test/example` to temp dirs; tests must not touch the real `~/.config/quench` (set `QUENCH_CONFIG_DIR`) or the repo's `test/example/deployments/`.
 - Prefer integration tests against anvil over mocks: real `forge build` output, real transactions.
 - A fake viem transport (`custom(...)`) that refuses a method should pass `{ retryCount: 0 }`: viem otherwise retries it with backoff, about 1s per refusal.
+- Browser tests (`test/browser/`) use `Bun.WebView`: the system's WebKit on macOS, Chrome elsewhere (skipped if there's none, except in CI). Find things by their visible text or label, in a section by its title (`{ in: "Preview" }`); every action waits, so no sleeps. A new field needs a label (`htmlFor`, or `aria-label`). A wait that times out prints the page's text and saves a screenshot; an error the page logs fails the test. They cover the main flows; put logic in `ui/lib/` or the server and test it there.
 - CLI behavior is tested by spawning `src/cli.ts` (`test/cli.test.ts`); keep messages there in sync with the code.
-- CI (`.github/workflows/ci.yml`: `bun run check` and `bun test` on Ubuntu, pinned Bun and Foundry) has no public RPCs to rely on: tests use local anvil only. A test that needs a real chain must skip unless `QUENCH_NETWORK_TESTS=1`. (forge still downloads solc and its release list, which CI allows.)
+- CI (`.github/workflows/ci.yml`: two jobs on Ubuntu, `test` with `bun run check` and `bun run test:server`, `browser` with `bun run test:browser`; pinned Bun and Foundry) has no public RPCs to rely on: tests use local anvil only. A test that needs a real chain must skip unless `QUENCH_NETWORK_TESTS=1`. (forge still downloads solc and its release list, which CI allows.)
 
 ## Docs
 

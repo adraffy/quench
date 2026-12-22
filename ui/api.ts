@@ -20,7 +20,11 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
 		headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
 		body: body === undefined ? undefined : JSON.stringify(body),
 	});
-	const data = await res.json().catch(() => ({ error: res.statusText }));
+	const data = await res.json().catch(() => {
+		// cut off part-way (quench stopped, say): a failed request, not data
+		if (res.ok) throw new ApiError(res.status, "quench's reply was cut off");
+		return { error: res.statusText };
+	});
 	if (res.status === 401) throw new ApiError(401, "this page's access token is out of date; open the URL quench printed in your terminal");
 	if (!res.ok) throw new ApiError(res.status, data.error ?? res.statusText);
 	return data as T;

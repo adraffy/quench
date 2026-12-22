@@ -5,6 +5,7 @@ import { api, hasToken } from "./api.ts";
 import { DeployView } from "./components/DeployView.tsx";
 import { Deployments } from "./components/Deployments.tsx";
 import { PlanView } from "./components/PlanView.tsx";
+import { QuenchIcon } from "./components/QuenchIcon.tsx";
 import type { Tab } from "./components/Header.tsx";
 import { Header } from "./components/Header.tsx";
 import { OutBanner } from "./components/OutBanner.tsx";
@@ -23,8 +24,14 @@ import { addDevWallet, discover, setCodeCheck } from "./wallet.ts";
 type Category = ContractInfo["category"];
 const CATS: Category[] = ["src", "lib", "test", "script", "other"];
 
+/** Before the app is up (or when it can't be): the quench icon over a message. */
 function Splash({ children }: { children: React.ReactNode }) {
-	return <div className="flex min-h-screen items-center justify-center p-6 text-center text-muted-foreground">{children}</div>;
+	return (
+		<div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center text-muted-foreground">
+			<QuenchIcon size={64} className="size-16" />
+			<div className="flex items-center">{children}</div>
+		</div>
+	);
 }
 
 export function App() {
@@ -123,6 +130,7 @@ export function App() {
 
 	// poll pending deployments while any are waiting for confirmation
 	const waiting = pending.some((p) => p.status === "pending");
+	const every = session?.anvil ? 250 : 1500; // anvil mines at once
 	useEffect(() => {
 		if (!waiting) return;
 		const t = setInterval(async () => {
@@ -137,9 +145,9 @@ export function App() {
 				}
 				return next;
 			});
-		}, 1500);
+		}, every);
 		return () => clearInterval(t);
-	}, [waiting, refreshDeployments]);
+	}, [waiting, every, refreshDeployments]);
 
 	// poll verification jobs while any are running
 	const running = jobs.some((j) => j.status === "running");

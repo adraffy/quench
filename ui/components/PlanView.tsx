@@ -411,7 +411,7 @@ export function PlanView() {
 		const t = setInterval(async () => {
 			const next = await api<RunState | null>("/api/run").catch(() => undefined);
 			if (next !== undefined) setRun(next);
-		}, 1000);
+		}, session.anvil ? 250 : 1000); // anvil mines at once
 		return () => clearInterval(t);
 	}, [running]);
 
