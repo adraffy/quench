@@ -17,6 +17,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
 - Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
 - Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`, can be exported as JSON, TypeScript or Markdown for frontends and docs, and checked against the chain (`quench check`).
+- Contracts deployed some other way can be imported: from hardhat-deploy or forge broadcast files, or by address (`quench import`).
 - Checks before you sign: costs including rollup L1 fees, and a warning when CREATE2 would make the factory a contract's owner.
 - Optional verification on Sourcify, Etherscan or Blockscout via `forge verify-contract`.
 - `--anvil` for a throwaway local chain (or fork) with built-in test accounts.
@@ -291,6 +292,24 @@ Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The recor
 Commit the `deployments/` folder to keep the records.
 
 Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
+
+### Importing deployments
+
+Contracts that quench didn't deploy can be recorded too. Then they can be exported, checked, upgraded, picked for address arguments and used in plans like the rest. Use **Import** on the *Deployments* tab, or:
+
+```sh
+quench import                               # the folders with deployments in this project
+quench import deployments/mainnet --dry     # what would be recorded, and why anything is left out
+quench import deployments/mainnet           # hardhat-deploy or rocketh (the folder says its chain)
+quench import broadcast/Deploy.s.sol/8453   # forge script --broadcast
+quench import lib/ens-contracts/deployments/mainnet      # any other folder
+quench import 0x… --chain base              # one contract, by its address (--as <label>, --tx <hash>)
+```
+
+- The files aren't changed. The chain decides what's true: a file's code has to be the code at its address, and the constructor arguments, block and deployer are read from the deployment transaction.
+- **Versions** follow the order of deployment: a new label starts at v1, and a label with records goes on from its latest. A contract deployed before that latest record is left out, since a higher version would make it look like the newest. Import it under another label (in the page, or with `--as` for an address).
+- The code doesn't have to be in your build. hardhat-deploy's files bring their own ABI, so older contracts are recorded too; only verifying them needs a build with their code. forge's files have no ABI, so there the build must have the same code.
+- **By address**, your build must have the contract's code (its metadata aside). A proxy comes with its implementation. quench looks for the deployment transaction, which needs an RPC with old state; otherwise pass its hash. Without it, the contract is recorded with its constructor arguments unknown.
 
 ### Exporting addresses
 

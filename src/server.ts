@@ -15,6 +15,8 @@ import type { KeyCheck, KeyKind } from "./keycheck.ts";
 import { checkKey } from "./keycheck.ts";
 import { API_KEYS, globalConfigDir, globalEnvFile, maskKey, notAKey, readSettings, setGlobalEnv, writeSettings } from "./env.ts";
 import { ensNamer, ensResolver } from "./ens.ts";
+import type { Candidate } from "./import.ts";
+import { examine, findAt, findSources, importAll, readSource as readImport, sourceIn, waitingForRpc } from "./import.ts";
 import { librarySlots, sameCode } from "./link.ts";
 import { logError, logWarn } from "./log.ts";
 import { storageLayout } from "./storage.ts";
@@ -40,7 +42,7 @@ import { forgeEnv, run } from "./project.ts";
 import { toJSON } from "./json.ts";
 import type { StoredDeployment } from "./store.ts";
 import type { Verifier, VerifyJob } from "./verify.ts";
-import { challengeHint, etherscanKeySource, runVerify, verifierAvailability, verifyArgs, verifyEnv, VERIFIERS } from "./verify.ts";
+import { cannotVerify, challengeHint, etherscanKeySource, runVerify, verifierAvailability, verifyArgs, verifyEnv, VERIFIERS } from "./verify.ts";
 
 const UI_DIR = join(import.meta.dir, "..", "ui");
 const PREPARED_TTL = 60 * 60_000;
@@ -138,12 +140,21 @@ function summarize(r: StoredDeployment) {
 		timestamp: r.timestamp,
 		transactionHash: r.transactionHash,
 		adopted: r.adopted,
+		imported: r.imported,
+		/** imported, and nobody knows what its constructor was given */
+		argsUnknown: r.argsEncoded === undefined || undefined,
 		verified: r.verified,
 		compiler: r.compiler?.version,
 		file: r.file,
 		readonly: r.readonly,
 		ephemeral: r.ephemeral,
 	};
+}
+
+/** A deployment that can be imported, for the page. */
+function candidateView(id: string, c: Candidate) {
+	const { label, address, artifact, file, block, txIndex, code, build, recorded, blocked, implementation } = c;
+	return { id, label, address, artifact, file, block, txIndex, code, build, recorded, blocked, implementation, library: /^0x730{40}3014/i.test(c.deployedBytecode ?? "") || undefined };
 }
 
 function contractInfo(c: Contract, deployments: number) {
@@ -434,6 +445,12 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		return job;
 	};
 
+	/** what the page's last look for deployments to import found */
+	let importable = new Map<string, Candidate>();
+	/** how far that look, or the import after it, is */
+	let importProgress: { done: number; total: number } | undefined;
+	const onImportProgress = (p: { done: number; total: number }) => void (importProgress = p);
+
 	const gc = () => {
 		const now = Date.now();
 		for (const [k, p] of prepared) if (now - p.createdAt > PREPARED_TTL) prepared.delete(k);
@@ -582,6 +599,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			if (/\bsolar\b/i.test(r.compiler?.version ?? "")) {
 				return fail(400, `${r.label} v${r.version} was built with Solar, which ${verifier} can't verify yet; deploy a solc build (e.g. [profile.quench] solc = "0.8.x" in foundry.toml)`);
 			}
+			const cannot = cannotVerify(r, ctx.contracts);
+			if (cannot) return fail(400, cannot);
 			return json(startVerify(r.label, r.version, verifier));
 		}
 		if (method === "POST" && path === "/api/dev/rpc") {
@@ -725,6 +744,40 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const { result, prepared: p } = body.upgrade ? await prepareUpgrade(ctx, body) : await prepare(ctx, body);
 			if (p) prepared.set(p.id, p);
 			return json(result);
+		}
+		if (method === "GET" && path === "/api/import") {
+			// folders with deployments for this chain; one that doesn't name its chain is offered too
+			const here = findSources(ctx.project.root).filter((s) => s.chainId === undefined || s.chainId === ctx.chain.chain.id);
+			return json(here.map(({ dir: _, ...s }) => s));
+		}
+		if (method === "GET" && path === "/api/import/progress") {
+			return json(importProgress ? { ...importProgress, waiting: waitingForRpc() } : null);
+		}
+		if (method === "POST" && path === "/api/import/find") {
+			importProgress = undefined;
+			const body = await readBody<{ folder?: string; address?: string; tx?: string }>(req);
+			try {
+				let found: Candidate[];
+				if (body?.address) found = await findAt(ctx, body.address.trim(), body.tx?.trim() || undefined);
+				else if (body?.folder) {
+					const source = sourceIn(ctx.project.root, body.folder.trim());
+					if (source.chainId !== undefined && source.chainId !== ctx.chain.chain.id) return fail(409, `${source.path} is for chain ${source.chainId}; quench is on ${ctx.chain.chain.name} (${ctx.chain.chain.id})`);
+					found = await examine(ctx, readImport(source, ctx.contracts), onImportProgress);
+				} else return fail(400, "give a folder or an address");
+				importable = new Map(found.map((c) => [crypto.randomUUID(), c]));
+				return json([...importable].map(([id, c]) => candidateView(id, c)));
+			} catch (err) {
+				if (err instanceof QuenchError) return fail(404, err.message);
+				throw err;
+			}
+		}
+		if (method === "POST" && path === "/api/import") {
+			importProgress = undefined;
+			const body = await readBody<{ rows?: { id: string; label: string }[] }>(req);
+			const rows = (body?.rows ?? []).map(({ id, label }) => ({ c: importable.get(id), label: String(label).trim() }));
+			if (!rows.length || rows.some((r) => !r.c)) return fail(404, "that list has expired; look again");
+			const results = await importAll(ctx, rows.map((r) => ({ ...r.c!, label: r.label })), onImportProgress);
+			return json(results.map((r) => ({ ...r, record: r.record && summarize(r.record) })));
 		}
 		if (method === "POST" && path === "/api/adopt") {
 			// record a CREATE2 deployment that's already on chain (prepare said onChain)

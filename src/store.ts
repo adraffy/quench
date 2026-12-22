@@ -37,11 +37,15 @@ export type DeploymentRecord = {
 	chainId: number;
 	block: number;
 	txIndex: number;
-	timestamp: string;
+	/** absent on an imported record whose block couldn't be found (its `block` is then 0) */
+	timestamp?: string;
 	deployer?: Address;
 	/** recorded from code already at its CREATE2 address (deployed earlier, or by someone else), not from a deployment quench sent */
 	adopted?: true;
-	method: "create2" | "create";
+	/** deployed by something else and imported (src/import.ts): from which tool's file, or by address */
+	imported?: { from: "hardhat-deploy" | "forge" | "address"; file?: string };
+	/** absent on an imported record that a contract created, or whose transaction couldn't be found */
+	method?: "create2" | "create";
 	salt?: Hex;
 	value?: string;
 	/** the libraries linked into the code, by fully qualified name ("src/Lib.sol:Lib") */
@@ -51,8 +55,10 @@ export type DeploymentRecord = {
 	/** a proxy's upgrades, oldest first (the record keeps its address and version; `abi` and `proxy` follow the latest) */
 	upgrades?: UpgradeRecord[];
 	codeHash: Hex;
-	argsEncoded: Hex;
-	compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };
+	/** absent on an imported record whose constructor arguments aren't known (`args` is then empty) */
+	argsEncoded?: Hex;
+	/** absent on an imported record whose file didn't say */
+	compiler?: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };
 	verified: Record<string, boolean>;
 };
 
