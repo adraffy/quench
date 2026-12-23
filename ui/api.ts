@@ -206,6 +206,20 @@ export type Deployment = {
 	ephemeral?: boolean;
 };
 
+/** Arguments as recorded, with their names and types when they're known */
+export type RecordedArgs = { params?: Param[]; args: unknown[]; encoded: Hex };
+
+/** GET /api/deployment?label=&version= */
+export type DeploymentDetails = {
+	/** absent on an import whose constructor arguments aren't known */
+	ctor?: RecordedArgs;
+	/** a proxy's call on deploying (no `signature`: a function that isn't known) */
+	initializer?: RecordedArgs & { signature?: string };
+	/** wei sent to the constructor */
+	value?: string;
+	salt?: Hex;
+};
+
 /** GET /api/import: a folder with deployments for this chain */
 export type ImportSource = { kind: "hardhat-deploy" | "forge"; path: string; chainId?: number; files: number };
 

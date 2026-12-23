@@ -51,5 +51,11 @@ describe.skipIf(skipBrowser)("a plan in the page, with a browser wallet", () => 
 		await page.click(/^Back to the plan/);
 		// done: the deploys would be reused, and only the calls made again
 		await page.see("Execute · 2 transactions", { in: "Summary" });
+
+		// a deployment's arguments are listed, without the picker's form to put them in
+		await page.click(/^Deployments/, { in: "header" });
+		await page.click("Token v1", { in: "table" });
+		await page.see(/symbol_ string BRW/, { in: "[role=dialog]" });
+		await page.gone("Use these arguments");
 	}, T);
 });

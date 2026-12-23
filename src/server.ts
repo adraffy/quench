@@ -24,6 +24,7 @@ import { installedDocsUrl } from "./upgrade.ts";
 import { bundledProxies, bundledProxyCopy, implementationOf, proxyContract } from "./proxy.ts";
 import { checkLayout, prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
+import { deploymentDetails } from "./details.ts";
 import { interfaceReader } from "./interfaces.ts";
 import type { SelectorEntry } from "./selectors.ts";
 import { selectorIndex } from "./selectors.ts";
@@ -530,6 +531,12 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 		if (method === "GET" && path === "/api/deployments") {
 			ctx.store.reload();
 			return json(ctx.store.all().map(summarize));
+		}
+		if (method === "GET" && path === "/api/deployment") {
+			const q = new URL(req.url).searchParams;
+			ctx.store.reload();
+			const r = ctx.store.get(q.get("label") ?? "", Number(q.get("version")));
+			return r ? json(deploymentDetails(r, ctx.contracts)) : fail(404, `no record of ${q.get("label")} v${q.get("version")}`);
 		}
 		if (method === "GET" && path === "/api/check") {
 			ctx.store.reload();

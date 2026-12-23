@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Address } from "viem";
 import type { Heartbeat } from "./hooks/useHeartbeat.ts";
+import type { Refill } from "./lib/reuse.ts";
 import type { Candidates, ContractInfo, Deployment, KeyCheck, KeyKind, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 
 export type AppCtx = {
@@ -31,6 +32,8 @@ export type AppCtx = {
 	/** save; resolves with how each new key checked out (one that doesn't work is an error) */
 	saveSettings(patch: { etherscanKey?: string | null; blockscoutKey?: string | null; showPrices?: boolean; explorer?: Settings["explorer"] }): Promise<Partial<Record<KeyKind, KeyCheck>>>;
 	openSettings(): void;
+	/** open a contract in Deploy, its form filled with this (the rest of the form stays) */
+	fillForm(contract: string, fill: Refill): void;
 	explorer(kind: "address" | "tx", v: Address | string): string | undefined;
 };
 
