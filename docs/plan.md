@@ -129,6 +129,7 @@ deployments/
   "adopted": true,       // optional: recorded from code already at its CREATE2 address
   "imported": { "from": "hardhat-deploy", "file": "deployments/mainnet/Root.json" },   // optional: deployed by something else ("forge", or "address")
   "libraries": { "src/libraries/Stats.sol:Stats": "0x…" },   // optional: the libraries linked in
+  "enums": { "Registry.Mode": ["Open", "Allowlist", "Closed"] },   // optional: the members of the enums in abi, from the source it was built from
   "codeHash": "0x…",     // keccak(creation bytecode with the CBOR metadata hash removed)
   "argsEncoded": "0x…",
   "compiler": { "version": "0.8.39+commit.…", "optimizer": { … }, … },
@@ -166,6 +167,7 @@ The `codeHash` ignores the metadata hash, so editing comments or moving/renaming
 3. **Constructor form generated from the ABI**, one typed field per param, with NatSpec (the contract's under its name, each `@param` under its field):
    - `address` — suggested deployments whose ABI implements the param's interface (`contract IFoo`), all deployments, your wallet, or any address.
    - `uintN` / `intN` — range-checked, with `1.5 ether` / `2 gwei` / `1e18` input.
+   - enum — a menu of its members, or a number when their names aren't known.
    - `bool` checkbox, `string` text, `bytes`/`bytesN` hex with length check (+ *Compute from…*: keccak, namehash, text, a number).
    - `T[]` / `T[N]` add/remove rows; `tuple` nested fieldset; `payable` → value field.
 4. **Label + version.** Label defaults to the contract name (editable); version defaults to the next unused one. The label's recorded versions are listed, with a history dialog.
@@ -229,7 +231,6 @@ Details in [script.md](script.md).
 
 Fixes and gaps:
 - **Import by address without the source**: take the ABI of code this build doesn't have from Sourcify or an explorer.
-- **Enum member names** in forms and plans (`Kind.Admin` rather than `1`); they need the AST (`forge build --ast`).
 
 Features:
 - **Transparent proxies** (OpenZeppelin v5's, with their ProxyAdmin): deploying and upgrading them, next to the UUPS and ownable proxies quench already handles.

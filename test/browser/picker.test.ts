@@ -7,8 +7,8 @@ import { findContracts } from "../../src/artifacts.ts";
 import { Page, skipBrowser } from "./page.ts";
 import { CHAIN_ID, injectWallet, read, startChain, startQuench } from "./setup.ts";
 
-const abi = parseAbi(["function totalSupply() view returns (uint256)", "function value() view returns (uint256)", "function step() view returns (uint256)", "function note() view returns (uint256)", "function owner() view returns (address)"]);
-const call = (functionName: "totalSupply" | "value" | "step" | "note" | "owner") => encodeFunctionData({ abi, functionName });
+const abi = parseAbi(["function totalSupply() view returns (uint256)", "function value() view returns (uint256)", "function step() view returns (uint256)", "function note() view returns (uint256)", "function owner() view returns (address)", "function mode() view returns (uint256)"]);
+const call = (functionName: "totalSupply" | "value" | "step" | "note" | "owner" | "mode") => encodeFunctionData({ abi, functionName });
 const T = 60_000;
 
 /** A contract with no upgrade code, and the next version of it. */
@@ -87,6 +87,16 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		await page.click(/^Deploy/, { in: "Libraries" });
 		await page.see(/Links Stats/, { in: "Preview" });
 		await send(/^Deploy Ledger v1/, "Ledger v1 deployed");
+	}, T);
+
+	test("an enum is picked by name", async () => {
+		await pick("Registry");
+		await page.fill("owner_", q.ctx.anvil!.accounts[0]!, { in: "Constructor" });
+		await page.fill("root_", `0x${"00".repeat(32)}`, { in: "Constructor" });
+		await page.click(/^Choose…$/, { in: "Constructor" });
+		await page.click(/^Closed/, { in: "[role=listbox]" });
+		const registry = await send(/^Deploy Registry v1/, "Registry v1 deployed");
+		expect(await read(rpcUrl(), registry, call("mode"))).toBe(2n);
 	}, T);
 
 	test("a reply that's cut off part-way is a failed request, not data", async () => {

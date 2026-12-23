@@ -11,6 +11,7 @@ import type { ContractInfo, Deployment, ProxyKind } from "../api.ts";
 import { api } from "../api.ts";
 import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
+import { withEnums } from "../../src/values.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, defaultValues } from "./AbiForm.tsx";
 import { Hex, Natspec, Ver } from "./common.tsx";
@@ -72,13 +73,15 @@ export function useWrites(contract: ContractInfo): { fns: AbiFunction[]; docs: R
 			(d) =>
 				live &&
 				setWrites({
-					fns: d.abi.filter((x): x is AbiFunction => x.type === "function" && x.stateMutability !== "view" && x.stateMutability !== "pure"),
+					fns: d.abi
+						.filter((x): x is AbiFunction => x.type === "function" && x.stateMutability !== "view" && x.stateMutability !== "pure")
+						.map((f) => ({ ...f, inputs: withEnums(f.inputs, contract.enums) })),
 					docs: d.docs.methods,
 				}),
 			() => {},
 		);
 		return () => void (live = false);
-	}, [contract.id]);
+	}, [contract.id, contract.enums]);
 	return writes;
 }
 

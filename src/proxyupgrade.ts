@@ -15,7 +15,7 @@ import { compareLayouts, currentLayout, layoutOf } from "./layout.ts";
 import { abiBehind, implementationOf, initData, initializerOf, proxyWarnings } from "./proxy.ts";
 import type { SolcLayout } from "./storage.ts";
 import type { StoredDeployment } from "./store.ts";
-import { coerceArgs, parseInteger, ValueError } from "./values.ts";
+import { coerceArgs, parseInteger, ValueError, withEnums } from "./values.ts";
 
 /** What an upgrade changes: the proxy's implementation, from one to the other, and the call made after. */
 export type UpgradeInfo = {
@@ -101,7 +101,7 @@ export async function prepareUpgrade(ctx: Context, input: PrepareInput): Promise
 	let data: Hex = u.data ?? "0x";
 	if (!u.data && fn) {
 		try {
-			data = initData(fn, coerceArgs(fn.inputs, await resolveNames(fn.inputs, u.args ?? [], ensResolver(ctx))));
+			data = initData(fn, coerceArgs(withEnums(fn.inputs, impl.enums), await resolveNames(fn.inputs, u.args ?? [], ensResolver(ctx))));
 		} catch (err) {
 			if (!(err instanceof ValueError)) throw err;
 			errors.push({ path: `init.${err.path}`, message: err.message });
@@ -211,6 +211,7 @@ export async function finalizeUpgrade(ctx: Context, p: Prepared, hash: Hex, { ti
 	const { layout: _, ...was } = r.proxy;
 	ctx.store.update(p.label, p.version, {
 		abi: abiBehind(r.proxy.kind, p.contract.abi),
+		enums: p.contract.enums,
 		proxy: {
 			...was,
 			implementation: u.to,

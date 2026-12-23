@@ -52,6 +52,7 @@ src/
   check.ts            quench check and the Deployments tab's Status: records vs code on chain (immutables masked) and vs the build
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
+  enums.ts            enum member names, read from the source files a contract was built from (the ABI has only the type's name)
   storage.ts          a contract's storage layout (the artifact's, else forge inspect)
   proxy.ts            ERC-1967 proxies, UUPS (the project's ERC1967Proxy or the bundled one) or ownable (the bundled OwnableProxy): the initializer call, the ABI at the proxy, verifying the bundled ones
   proxyupgrade.ts     upgrading a recorded proxy (upgradeToAndCall, the implementation's or an ownable proxy's own): prepareUpgrade, checkLayout, finalizeUpgrade (the record is updated in place)

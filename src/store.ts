@@ -6,6 +6,7 @@ import type { ProxyInfo } from "./proxy.ts";
 import type { UpgradeRecord } from "./proxyupgrade.ts";
 import { QuenchError } from "./errors.ts";
 import { toJSON } from "./json.ts";
+import type { Enums } from "./values.ts";
 
 export type DeploymentRecord = {
 	// hardhat-deploy compatible
@@ -50,6 +51,8 @@ export type DeploymentRecord = {
 	value?: string;
 	/** the libraries linked into the code, by fully qualified name ("src/Lib.sol:Lib") */
 	libraries?: Record<string, Address>;
+	/** member names of the enums in `abi`, as they were when it was deployed (absent when there are none, or they weren't known) */
+	enums?: Enums;
 	/** an ERC-1967 proxy: `abi` is its implementation's, and this says which (and the call it was deployed with) */
 	proxy?: ProxyInfo;
 	/** a proxy's upgrades, oldest first (the record keeps its address and version; `abi` and `proxy` follow the latest) */
@@ -216,7 +219,7 @@ export class Store {
 	 * Update fields of an existing record: its verification, or a proxy's upgrade. On a throwaway
 	 * chain (a fork), a read-only record from the real chain is updated as a copy in `dir`.
 	 */
-	update(label: string, version: number, patch: Partial<Pick<DeploymentRecord, "verified" | "abi" | "proxy" | "upgrades">>) {
+	update(label: string, version: number, patch: Partial<Pick<DeploymentRecord, "verified" | "abi" | "enums" | "proxy" | "upgrades">>) {
 		const r = this.get(label, version);
 		if (!r) throw new QuenchError(`no record for ${label} v${version}`);
 		if (r.readonly && !this.ephemeral) throw new QuenchError(`${label} v${version} is read-only here`);

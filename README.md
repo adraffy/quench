@@ -128,6 +128,7 @@ The list on the left shows every deployable contract, by folder (the default) or
 
 - **NatSpec** comments show where they help: the contract's `@title`, `@notice` and `@dev` under its name, the constructor's above its form, and each `@param` under its field (line breaks kept, `` `code` `` in monospace).
 - **Constructor arguments** get a field per parameter, checked as you type. Numbers take `123`, `1e18`, `1.5 ether`, `2 gwei` or `0x…`; a `bytes32` has *Compute from…* (keccak256, namehash, text, or a number). A payable constructor also gets a **Value** field.
+- An **enum** is a menu of its members, such as `Allowlist (1)`. The names come from your source files. If a file is missing or was edited since the build, the field takes the number instead.
 - Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
 - The *Record* section sets the label and version, and the salt or CREATE for the creation method (see [Deployments](#deployments)).
 

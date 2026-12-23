@@ -5,9 +5,11 @@
 import type { Abi, AbiEvent, AbiParameter, Address, Hex } from "viem";
 import { decodeEventLog, getAddress, toEventSelector, toEventSignature } from "viem";
 import type { Contract } from "../artifacts.ts";
+import type { EnumParam, Enums } from "../values.ts";
+import { withEnums } from "../values.ts";
 
-/** an ABI parameter's name and type; a tuple's fields too */
-export type EventParam = { name: string; type: string; components?: EventParam[] };
+/** an ABI parameter's name and type; a tuple's fields and an enum's member names too */
+export type EventParam = { name: string; type: string; components?: EventParam[]; members?: readonly string[] };
 
 /** An event a step's transaction emitted. */
 export type StepEvent = {
@@ -29,10 +31,10 @@ export type RawLog = { address: Address; data: Hex; topics: readonly Hex[] };
 /** Events kept per step; a loop that emits thousands only says how many more there were. */
 export const EVENTS_KEPT = 50;
 
-const paramsOf = (inputs: readonly AbiParameter[]): EventParam[] =>
-	inputs.map((p) => {
+export const paramsOf = (inputs: readonly AbiParameter[], enums?: Enums): EventParam[] =>
+	withEnums(inputs, enums).map((p: EnumParam) => {
 		const components = (p as { components?: readonly AbiParameter[] }).components;
-		return { name: p.name ?? "", type: p.type, ...(components ? { components: paramsOf(components) } : {}) };
+		return { name: p.name ?? "", type: p.type, ...(components ? { components: paramsOf(components) } : {}), ...(p.members ? { members: p.members } : {}) };
 	});
 
 const eventsOf = (abi: Abi) => abi.filter((x): x is AbiEvent => x.type === "event" && !x.anonymous);
@@ -41,26 +43,26 @@ const eventsOf = (abi: Abi) => abi.filter((x): x is AbiEvent => x.type === "even
 const plain = (v: unknown): unknown =>
 	typeof v === "bigint" ? v.toString() : Array.isArray(v) ? v.map(plain) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v;
 
-function decodeWith(event: AbiEvent, log: RawLog): Omit<StepEvent, "address" | "contract"> | undefined {
+function decodeWith(event: AbiEvent, log: RawLog, enums?: Enums): Omit<StepEvent, "address" | "contract"> | undefined {
 	try {
 		const d = decodeEventLog({ abi: [event], data: log.data, topics: log.topics as [Hex, ...Hex[]], strict: true });
 		const named = event.inputs.every((p) => p.name);
 		const args = named ? event.inputs.map((p) => (d.args as Record<string, unknown>)[p.name!]) : (d.args as unknown as unknown[]);
-		return { name: event.name, signature: toEventSignature(event), args: plain(args) as unknown[], params: paramsOf(event.inputs) };
+		return { name: event.name, signature: toEventSignature(event), args: plain(args) as unknown[], params: paramsOf(event.inputs, enums) };
 	} catch {
 		return undefined;
 	}
 }
 
 export class EventDecoder {
-	private known = new Map<string, { abi: Abi; name: string }>();
+	private known = new Map<string, { abi: Abi; name: string; enums?: Enums }>();
 	private bySelector?: Map<Hex, AbiEvent[]>;
 
 	constructor(private readonly contracts: readonly Contract[]) {}
 
 	/** The contract at `address` (later calls win: a plan's own handle over a record). */
-	know(address: Address, abi: Abi, name: string) {
-		this.known.set(address.toLowerCase(), { abi, name });
+	know(address: Address, abi: Abi, name: string, enums?: Enums) {
+		this.known.set(address.toLowerCase(), { abi, name, enums });
 	}
 
 	/** Each log, decoded where an ABI fits; at most EVENTS_KEPT, and how many more there were. */
@@ -77,7 +79,8 @@ export class EventDecoder {
 		if (!topic) return base;
 		const own = known ? eventsOf(known.abi).filter((e) => toEventSelector(e) === topic) : [];
 		for (const e of [...own, ...(this.index().get(topic) ?? [])]) {
-			const d = decodeWith(e, log);
+			// another contract's event with this signature may have another enum there
+			const d = decodeWith(e, log, own.includes(e) ? known?.enums : undefined);
 			if (d) return { ...base, ...d };
 		}
 		return { ...base, topic };

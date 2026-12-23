@@ -13,6 +13,7 @@ import { byteLength, CODE_LIMIT, INITCODE_LIMIT, NEAR_LIMIT } from "../../src/co
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
+import { withEnums } from "../../src/values.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
 import { ContractIcon, CopyButton, Hex, Hint, Natspec, Revealable, Row, ShowFile, Ver } from "./common.tsx";
@@ -57,7 +58,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const app = useApp();
 	const { session, price } = app;
 	const w = useWallet();
-	const params = (contract.ctor?.inputs ?? []) as readonly Param[];
+	const params = useMemo(() => withEnums(contract.ctor?.inputs ?? [], contract.enums) as readonly Param[], [contract]);
 	const payable = contract.ctor?.stateMutability === "payable";
 	const draftKey = `draft:${session.chain.id}:${contract.id}`;
 

@@ -156,8 +156,11 @@ export class Page {
 	/** Clicks a button, link, label or menu item by its text. */
 	async click(want: Want, within: Within = {}) {
 		await this.press("clickable", want, within);
-		// a menu that's still opening can miss the click: its option is highlighted, but not chosen
-		for (let left = 3; left && (await this.optionStays()); left--) await this.view.click("[data-test-target]", { timeout: 2000 }).catch(() => {});
+		// WebKit sometimes sends a click's mouseup without its pointerup, which is what a menu's option
+		// waits for: it's highlighted, but not chosen. Clicking again can go the same way, so send that.
+		if (await this.optionStays()) {
+			await this.evaluate(`void document.querySelector("[data-test-target]").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "mouse" }))`);
+		}
 	}
 
 	/** Was the last click on a menu's option, and is the menu still open a moment later? (Choosing one closes it.) */

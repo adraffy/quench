@@ -12,6 +12,7 @@ import { fmtFee, fmtNative, fmtUnits, fmtUsd, saveFile, shortAddr } from "../lib
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { batchSupport, callsStatus, isUserRejection, sendCalls, sendTransaction, switchChain, useWallet } from "../wallet.ts";
+import { memberOf } from "../../src/values.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { oversizedBatch } from "../../src/script/batch.ts";
 import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
@@ -155,6 +156,8 @@ function ArgValue({ value, param, known, onPick }: { value: unknown; param?: Arg
 		);
 	}
 	if (Array.isArray(value) || (value && typeof value === "object")) return <span className="text-value">{shortValue(value, known)}</span>;
+	const member = memberOf(value, param?.members);
+	if (member !== undefined) return <span className="text-value">{member} <span className="text-muted-foreground">({String(value)})</span></span>;
 	return <span className="text-value">{middle(fmtValue(value))}</span>;
 }
 

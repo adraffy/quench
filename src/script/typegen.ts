@@ -7,6 +7,8 @@ import { join } from "node:path";
 import type { AbiFunction, AbiParameter } from "viem";
 import { toFunctionSignature } from "viem";
 import type { Contract } from "../artifacts.ts";
+import type { EnumParam, Enums } from "../values.ts";
+import { withEnums } from "../values.ts";
 
 const RESERVED = new Set(
 	"break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await".split(" "),
@@ -20,7 +22,7 @@ const ident = (name: string | undefined, i: number) => {
 
 const str = (s: string) => JSON.stringify(s);
 
-type P = AbiParameter & { components?: readonly AbiParameter[] };
+type P = EnumParam & { components?: readonly AbiParameter[] };
 
 /** TS type accepted for an ABI input. */
 function inType(p: P): string {
@@ -31,7 +33,7 @@ function inType(p: P): string {
 	if (p.type === "bool") return "boolean";
 	if (p.type === "string") return "string";
 	if (/^bytes\d*$/.test(p.type)) return "Hex";
-	if (/^u?int\d*$/.test(p.type)) return "IntLike";
+	if (/^u?int\d*$/.test(p.type)) return p.members ? `${p.members.map(str).join(" | ")} | IntLike` : "IntLike";
 	return "unknown";
 }
 
@@ -44,7 +46,9 @@ function outType(p: P): string {
 	if (p.type === "bool") return "boolean";
 	if (p.type === "string") return "string";
 	if (/^bytes\d*$/.test(p.type)) return "Hex";
-	if (/^u?int\d*$/.test(p.type)) return "bigint";
+	// as viem decodes them: a number up to 48 bits (enums too), else a bigint
+	const int = p.type.match(/^u?int(\d*)$/);
+	if (int) return Number(int[1] || 256) <= 48 ? "number" : "bigint";
 	return "unknown";
 }
 
@@ -56,7 +60,7 @@ function tupleType(p: P, f: (p: P) => string) {
 	return `readonly [${cs.map((c) => f(c)).join(", ")}]`;
 }
 
-const params = (ps: readonly AbiParameter[]) => ps.map((p, i) => `${ident(p.name, i)}: ${inType(p as P)}`).join(", ");
+const params = (ps: readonly AbiParameter[], enums?: Enums) => withEnums(ps, enums).map((p, i) => `${ident(p.name, i)}: ${inType(p as P)}`).join(", ");
 
 function returns(f: AbiFunction) {
 	if (f.stateMutability !== "view" && f.stateMutability !== "pure") return "Promise<Receipt>";
@@ -70,13 +74,13 @@ function returns(f: AbiFunction) {
 function methods(c: Contract) {
 	const fns = c.abi.filter((x): x is AbiFunction => x.type === "function");
 	const lines: string[] = [];
-	for (const f of fns) lines.push(`\t${str(f.name)}(${params(f.inputs)}): ${returns(f)};`);
+	for (const f of fns) lines.push(`\t${str(f.name)}(${params(f.inputs, c.enums)}): ${returns(f)};`);
 	const names = new Set<string>();
 	for (const f of fns) {
 		const sig = toFunctionSignature(f);
 		if (names.has(sig)) continue;
 		names.add(sig);
-		lines.push(`\t${str(sig)}(${params(f.inputs)}): ${returns(f)};`);
+		lines.push(`\t${str(sig)}(${params(f.inputs, c.enums)}): ${returns(f)};`);
 	}
 	return lines.join("\n");
 }
@@ -203,7 +207,7 @@ export function generateTypes(all: Contract[], labels: Record<string, string> = 
 	L.push("export interface Deployable {");
 	for (const [k, c] of entries) {
 		if (!c.deployable) continue;
-		L.push(`\t${str(k)}: [${params(c.ctor?.inputs ?? [])}];`);
+		L.push(`\t${str(k)}: [${params(c.ctor?.inputs ?? [], c.enums)}];`);
 	}
 	L.push("}");
 	L.push("");

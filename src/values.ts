@@ -72,6 +72,41 @@ function arraySuffix(type: string): { inner: string; length?: number } | undefin
 	return { inner: m[1]!, length: m[2] ? Number(m[2]) : undefined };
 }
 
+/** An enum's member names, by the type's name in the ABI ("Registry.Mode"). Read from the source (src/enums.ts). */
+export type Enums = Record<string, string[]>;
+
+/** An ABI parameter that may know its enum's member names (see withEnums). */
+export type EnumParam = AbiParameter & { members?: readonly string[] };
+
+const enumName = (p: AbiParameter) => p.internalType?.match(/^enum ([^[]+)/)?.[1];
+
+/** `params` with each enum's member names on it (`members`), in tuples too: a value can then be given by name. */
+export function withEnums(params: readonly AbiParameter[], enums: Enums | undefined): readonly EnumParam[] {
+	if (!enums) return params;
+	return params.map((p) => {
+		const name = enumName(p);
+		const members = name !== undefined && Object.hasOwn(enums, name) ? enums[name] : undefined;
+		const { components } = p as { components?: readonly AbiParameter[] };
+		return { ...p, ...(members ? { members } : {}), ...(components ? { components: withEnums(components, enums) } : {}) } as EnumParam;
+	});
+}
+
+/** An enum value's member name, when it's known: 1 → "Allowlist". */
+export function memberOf(value: unknown, members: readonly string[] | undefined): string | undefined {
+	return members && /^\d+$/.test(String(value)) ? members[Number(value)] : undefined;
+}
+
+/** An enum's value from a member's name; undefined when it isn't a name (a number, say). */
+function parseMember(param: EnumParam, value: unknown): bigint | undefined {
+	const name = enumName(param);
+	if (name === undefined || typeof value !== "string" || !/^[A-Za-z_$][\w$]*$/.test(value.trim())) return undefined;
+	const { members } = param;
+	if (!members) throw new Error(`the names in ${name} aren't known here (its source isn't the deployed code's, or changed since the build): give the member's number`);
+	const i = members.indexOf(value.trim());
+	if (i < 0) throw new Error(`"${value.trim()}" isn't in ${name}: ${members.join(", ")}`);
+	return BigInt(i);
+}
+
 /** Convert a JSON-ish value into what viem expects for `param`, validating along the way. */
 export function coerceValue(param: AbiParameter, value: unknown, path = param.name ?? ""): unknown {
 	const { type } = param;
@@ -143,11 +178,13 @@ export function coerceValue(param: AbiParameter, value: unknown, path = param.na
 	if (range) {
 		let v: bigint;
 		try {
-			v = parseInteger(value as string);
+			v = parseMember(param, value) ?? parseInteger(value as string);
 		} catch (err) {
 			return fail((err as Error).message);
 		}
 		if (v < range[0] || v > range[1]) return fail(`out of range for ${type}`);
+		const { members } = param as EnumParam;
+		if (members && v >= BigInt(members.length)) return fail(`${enumName(param)} has no member ${v}: ${members.map((m, i) => `${i} ${m}`).join(", ")}`);
 		return v;
 	}
 

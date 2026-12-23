@@ -107,7 +107,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | Route | Purpose |
 |---|---|
 | `GET /api/session` | chain (id, name, native currency, explorer, testnet, public RPC), RPC (redacted), CREATE2 availability and factory, verifiers, anvil info, `script` (the plan, in plan mode), `project` (its folder name), `reveal` (the file manager, for a local browser; else null), `chooseFolder` (whether it can open the system's folder dialog too) |
-| `GET /api/contracts` | `Contract[]` (minus internals) + deployment count, code size and `natspec` per contract (`natspecOf` in `src/sources.ts`: `title`, `notice`, `details`, and the constructor's as `ctor` with `params`), and `nameable` (`src/nameable.ts`: what would let someone give it an ENS name, `[]` for nothing, absent for a library or when the ABI can't tell) |
+| `GET /api/contracts` | `Contract[]` (minus internals) + deployment count, code size and `natspec` per contract (`natspecOf` in `src/sources.ts`: `title`, `notice`, `details`, and the constructor's as `ctor` with `params`), and `nameable` (`src/nameable.ts`: what would let someone give it an ENS name, `[]` for nothing, absent for a library or when the ABI can't tell), and `enums` (the members of each enum in its ABI, by name) |
 | `GET /api/deployments` | all records on this chain |
 | `GET /api/check` | each record against the chain, and each label's latest against the build (`src/check.ts`; the Status column) |
 | `GET /api/candidates?type=IA` | deployments whose ABI implements `IA` (see below) |
@@ -198,7 +198,7 @@ Generated recursively from the ABI param tree. Client-side validation with viem 
 | `string` | text | one line |
 | `bytes` | textarea | hex, even length |
 | `bytesN` | hex | exact length; `bytes32` has "Compute from…": keccak256, namehash, right-padded utf-8 text, or a number as a left-padded word (123 → `0x…7b`) |
-| enum (`internalType: "enum B.Kind"`, ABI type `uint8`) | number | Shows the enum name. Member names need the AST; see [plan.md](plan.md#whats-next). |
+| enum (`internalType: "enum B.Kind"`, ABI type `uint8`) | menu | The members, with their numbers. The ABI has only the enum's name, so `src/enums.ts` reads the members from the source files listed in the contract's metadata, skipping any edited since the build (its keccak256 differs). Without names it's a number field. |
 | `tuple` | fieldset | `internalType` struct name as the legend |
 | `T[]` | list | add / remove rows |
 | `T[N]` | fixed list | exactly N rows |

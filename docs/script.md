@@ -81,10 +81,11 @@ The plan lives in the user's project, which doesn't depend on quench (it's insta
 From each artifact's ABI:
 
 - `deploy<"Token">(name, args: [name: string, symbol: string, decimals: Uint, supply: Uint, holder: Address], opts?)` → `Handle<"Token">`
-- handle methods per function; `view`/`pure` return decoded outputs (`bigint` for ints, objects for named tuples); others return a `Receipt`. Overloads by signature: `handle["setAddr(bytes32,uint256,bytes)"]`.
+- handle methods per function; `view`/`pure` return decoded outputs (objects for named tuples); others return a `Receipt`. Overloads by signature: `handle["setAddr(bytes32,uint256,bytes)"]`.
 - `use<"USDC">()` typed from recorded labels (all chains in `deployments/`), mapping each label to its artifact.
 - `use(key, label, { version, contract })` types a label that isn't recorded yet.
-- Solidity → TS: `uintN`/`intN` → `IntLike` in (a `bigint`, a number, or a numeric string such as `"1e18"` or `"1.5 ether"`; `bigint` out), `address` → `AddressLike` in (an address, an ENS name, or a handle; `` `0x${string}` `` out), `bytes*` → hex string, `bool`, `string`, arrays, tuples → named objects.
+- Solidity → TS: `uintN`/`intN` → `IntLike` in (a `bigint`, a number, or a numeric string such as `"1e18"` or `"1.5 ether"`); out, as in viem, a `number` up to 48 bits (`decimals()`, an enum) and a `bigint` above, `address` → `AddressLike` in (an address, an ENS name, or a handle; `` `0x${string}` `` out), `bytes*` → hex string, `bool`, `string`, arrays, tuples → named objects.
+- An enum also takes a member's name: `"Allowlist"` for `Registry.Mode.Allowlist`, or its number, `1`. The editor suggests the names, and a wrong one is an error that lists them. They come from the source the contract was built from; a contract taken with `use()` keeps the names it was deployed with. If the source was edited since the build, or isn't there, only numbers work. Functions return the number.
 
 ## Engine
 

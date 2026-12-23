@@ -606,6 +606,8 @@ async function recordOf(ctx: Context, f: Candidate, version: number): Promise<De
 	const owner = kind === "ownable" && args?.length === 3 ? (args[1] as Address) : undefined;
 	const impl = f.implementation && ctx.store.all().find((r) => r.address.toLowerCase() === f.implementation!.toLowerCase());
 	const creation = bytecode ?? "0x";
+	// the names in this build's source, only when it's the same code
+	const enums = f.implementation ? impl?.enums : inBuild(ctx.contracts, f)?.enums;
 	return {
 		address: f.address,
 		abi: kind ? abiBehind(kind, f.abi!) : f.abi!,
@@ -629,6 +631,7 @@ async function recordOf(ctx: Context, f: Candidate, version: number): Promise<De
 		...(made.salt ? { salt: made.salt } : {}),
 		...(made.value ? { value: made.value.toString() } : {}),
 		...(f.libraries ? { libraries: f.libraries } : {}),
+		...(enums ? { enums } : {}),
 		...(kind
 			? { proxy: { kind, ...(owner ? { owner } : {}), implementation: f.implementation!, ...(impl ? { implementationLabel: impl.label, implementationVersion: impl.version } : {}), ...(f.layout ? { layout: f.layout } : {}) } }
 			: {}),

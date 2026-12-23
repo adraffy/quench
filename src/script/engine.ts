@@ -23,7 +23,7 @@ import { spawnAnvil } from "../anvil.ts";
 import { resolveChain } from "../chain.ts";
 import { codeHash } from "../codehash.ts";
 import type { Libraries } from "../link.ts";
-import { libraryName, linkContract } from "../link.ts";
+import { libraryName, linkContract, sameCode } from "../link.ts";
 import type { ProxyInfo } from "../proxy.ts";
 import { abiBehind, implementationOf, initData, initializerOf, proxyArgs, proxyContract, proxyWarnings } from "../proxy.ts";
 import type { UpgradeInfo } from "../proxyupgrade.ts";
@@ -36,15 +36,16 @@ import type { StoredDeployment } from "../store.ts";
 import { Store } from "../store.ts";
 import type { Resolver } from "../ens.ts";
 import { ensResolver, resolveNames, resolveValue } from "../ens.ts";
-import { coerceArgs, coerceValue, looksLikeName, parseInteger, ValueError } from "../values.ts";
+import type { Enums } from "../values.ts";
+import { coerceArgs, coerceValue, looksLikeName, memberOf, parseInteger, ValueError, withEnums } from "../values.ts";
 import type { JournalStep, SentStep } from "./journal.ts";
 import { Journal, sameTx, sentStep } from "./journal.ts";
 import { l1Fee, lineaGasPrice } from "../l1fee.ts";
 import type { SafeInfo } from "../safe.ts";
 import { findExecution, safeInfo } from "../safe.ts";
 import { oversizedBatch, TX_GAS_CAP } from "./batch.ts";
-import type { StepEvent } from "./events.ts";
-import { EventDecoder } from "./events.ts";
+import type { EventParam, StepEvent } from "./events.ts";
+import { EventDecoder, paramsOf } from "./events.ts";
 import { loadScript } from "./load.ts";
 import type { AnyHandle, Builtins, DeployOpts, Receipt, TxOpts, UnitDef, UnitKind, UpgradeOpts } from "./types.ts";
 
@@ -84,14 +85,8 @@ export type Step = {
 };
 
 /** A transaction about to be sent: a step without its outcome. */
-/** an ABI parameter's name and type; a tuple's fields too, to label struct values */
-export type Param = { name: string; type: string; components?: Param[] };
-
-const paramsOf = (inputs: readonly AbiParameter[]): Param[] =>
-	inputs.map((p) => {
-		const components = (p as { components?: readonly AbiParameter[] }).components;
-		return { name: p.name ?? "", type: p.type, ...(components ? { components: paramsOf(components) } : {}) };
-	});
+/** an ABI parameter's name and type; a tuple's fields and an enum's member names too, to label values */
+export type Param = EventParam;
 
 export type StepDraft = Omit<Step, "gas" | "hash" | "replayed" | "batched" | "l1Fee" | "safe" | "events" | "moreEvents">;
 
@@ -592,7 +587,7 @@ type Backend = {
 	onChange?(): void;
 };
 
-type HandleInfo = { address: Address; abi: Abi; name: string; label?: string; version?: number };
+type HandleInfo = { address: Address; abi: Abi; enums?: Enums; name: string; label?: string; version?: number };
 
 class Runner {
 	private values = new Map<string, unknown>();
@@ -626,7 +621,7 @@ class Runner {
 	private get events() {
 		if (!this.decoder) {
 			this.decoder = new EventDecoder(this.sim.contracts);
-			for (const r of this.sim.store.all()) this.decoder.know(r.address, r.abi, r.label);
+			for (const r of this.sim.store.all()) this.decoder.know(r.address, r.abi, r.label, r.enums);
 		}
 		return this.decoder;
 	}
@@ -730,7 +725,7 @@ class Runner {
 				}
 				const name = r.artifact.split(":").at(-1)!;
 				Object.assign(up, { contract: name, label: r.label, version: r.version, address: r.address, value: r.address });
-				return this.handle({ address: r.address, abi: r.abi, name, label: r.label, version: r.version });
+				return this.handle({ address: r.address, abi: r.abi, enums: r.enums ?? this.enumsOf(r), name, label: r.label, version: r.version });
 			}
 			case "at": {
 				const c = this.contract(def.contract!, { deployable: false });
@@ -743,7 +738,7 @@ class Runner {
 				if (typeof addr !== "string" || !isAddress(addr, { strict: false })) throw new ScriptError(`at("${def.contract}"): not an address: ${String(addr)}`);
 				const a = getAddress(addr);
 				Object.assign(up, { contract: c.name, address: a, value: a });
-				return this.handle({ address: a, abi: c.abi, name: c.name });
+				return this.handle({ address: a, abi: c.abi, enums: c.enums, name: c.name });
 			}
 			case "call":
 			case "compute": {
@@ -773,9 +768,14 @@ class Runner {
 		throw new ScriptError(`"${ref}" is ambiguous: ${matches.map((c) => c.id).join(", ")}; use the full name`);
 	}
 
-	private async coerce(params: readonly AbiParameter[], args: unknown[], what: string) {
+	/** Enum names for a record without its own (written by an older quench, say): the build's, if it's the same code. */
+	private enumsOf(r: StoredDeployment): Enums | undefined {
+		return this.sim.contracts.find((c) => c.fqn === r.artifact && sameCode(r, c))?.enums;
+	}
+
+	private async coerce(params: readonly AbiParameter[], args: unknown[], what: string, enums?: Enums) {
 		try {
-			return coerceArgs(params, await resolveNames(params, unwrap(args), this.b.ens));
+			return coerceArgs(withEnums(params, enums), await resolveNames(params, unwrap(args), this.b.ens));
 		} catch (err) {
 			if (err instanceof ValueError) throw new ScriptError(`${what}: ${err.message}`);
 			throw err;
@@ -799,7 +799,7 @@ class Runner {
 	 * Send a unit's next transaction, or reuse it if an earlier run of this plan already sent it.
 	 * Records it in the journal (live), waits for the receipt, and adds the step to the unit.
 	 */
-	private async sendStep(up: UnitPlan, draft: StepDraft, opts: { gas?: bigint; abi?: Abi; deploy?: Pick<JournalStep, "address" | "label" | "version" | "method" | "salt"> } = {}) {
+	private async sendStep(up: UnitPlan, draft: StepDraft, opts: { gas?: bigint; abi?: Abi; enums?: Enums; deploy?: Pick<JournalStep, "address" | "label" | "version" | "method" | "salt"> } = {}) {
 		const index = up.steps.length;
 		const prior = sentStep(this.journal.get(up.key, index));
 		let hash: Hex;
@@ -839,7 +839,7 @@ class Runner {
 			({ gasUsed, block, logs } = await this.receipt(up, index, hash));
 		}
 		// a constructor's events come from the address being deployed
-		if (draft.kind === "deploy" && opts.abi) this.events.know(draft.address, opts.abi, draft.label ?? draft.contract ?? "");
+		if (draft.kind === "deploy" && opts.abi) this.events.know(draft.address, opts.abi, draft.label ?? draft.contract ?? "", opts.enums);
 		const decoded = logs?.length ? this.events.decode(logs) : undefined;
 		up.steps.push({
 			...draft,
@@ -908,7 +908,7 @@ class Runner {
 			throw new ScriptError(`${label}: ${(err as Error).message}`);
 		}
 		if (!fn && p.args?.length) throw new ScriptError(`${label}: ${impl.name} has no initialize(); name the function to call: { proxy: { initializer: "…", args } }`);
-		const initArgs = fn ? await this.coerce(fn.inputs, [...(p.args ?? [])], `${label}.${fn.name}`) : [];
+		const initArgs = fn ? await this.coerce(fn.inputs, [...(p.args ?? [])], `${label}.${fn.name}`, impl.enums) : [];
 		const info: ProxyInfo = {
 			kind,
 			...(owner ? { owner } : {}),
@@ -960,11 +960,11 @@ class Runner {
 			throw new ScriptError(`${r.label}: ${(err as Error).message}`);
 		}
 		if (!fn && opts.args?.length) throw new ScriptError(`${r.label}: args without a function to call; name it: { call: "…", args }`);
-		const callArgs = fn ? await this.coerce(fn.inputs, [...(opts.args ?? [])], `${r.label}.${fn.name}`) : [];
+		const callArgs = fn ? await this.coerce(fn.inputs, [...(opts.args ?? [])], `${r.label}.${fn.name}`, impl.enums) : [];
 		const data = initData(fn, callArgs);
-		Object.assign(up, { contract: impl.name, label: r.label, version: r.version, address: proxy, value: proxy, args: jsonSafe(callArgs), params: paramsOf(fn?.inputs ?? []) });
+		Object.assign(up, { contract: impl.name, label: r.label, version: r.version, address: proxy, value: proxy, args: jsonSafe(callArgs), params: paramsOf(fn?.inputs ?? [], impl.enums) });
 		const abi = abiBehind(r.proxy.kind, impl.abi);
-		const handle = () => this.handle({ address: proxy, abi, name: impl.name, label: r.label, version: r.version });
+		const handle = () => this.handle({ address: proxy, abi, enums: impl.enums, name: impl.name, label: r.label, version: r.version });
 
 		const current = await implementationOf(this.client, proxy);
 		const info: UpgradeInfo = {
@@ -1073,14 +1073,14 @@ class Runner {
 		const set = pageVersion ? this.b.versions?.[up.key] : undefined;
 		let version = set ?? opts.version ?? 1;
 		const nextVersion = Math.max(0, ...store.versions(label).map((r) => r.version)) + 1;
-		const params = paramsOf((behind ? behind.fn?.inputs : c.ctor?.inputs) ?? []);
+		const params = paramsOf((behind ? behind.fn?.inputs : c.ctor?.inputs) ?? [], shown.enums);
 		Object.assign(up, { label, version, nextVersion, params, ...(set !== undefined ? { versionSet: true } : {}) });
 		if (!Number.isSafeInteger(version) || version < 1) throw new ScriptError(`${label}: version must be a positive integer`);
 
 		// libraries: the plan's choice, else where they are (deployed at salt 0, by an earlier unit say,
 		// or recorded with this code); the linked code is what's compared, sent and recorded
 		const { libraries, linked: lc } = behind ? { libraries: {}, linked: c } : await this.libraries(c, label, opts, up);
-		const values = behind ? proxyArgs(behind.info, behind.data) : await this.coerce(c.ctor?.inputs ?? [], args, `deploy("${name}")`);
+		const values = behind ? proxyArgs(behind.info, behind.data) : await this.coerce(c.ctor?.inputs ?? [], args, `deploy("${name}")`, c.enums);
 		const initcode = encodeDeployData({ abi: lc.abi, bytecode: lc.bytecode, args: values } as never);
 		const argsEncoded = `0x${initcode.slice(lc.bytecode.length)}` as Hex;
 		const hash = codeHash(lc.bytecode, lc.deployedBytecode);
@@ -1101,9 +1101,9 @@ class Runner {
 		const value = opts.value !== undefined ? parseInteger(opts.value as string) : 0n;
 		const method: Method = opts.method ?? "create2";
 		const base = { kind: "deploy" as const, contract: shown.name, label, version, method, args: shownArgs, value: value ? value.toString() : undefined };
-		const handle = (address: Address) => this.handle({ address, abi: behind?.abi ?? shown.abi, name: shown.name, label, version });
+		const handle = (address: Address) => this.handle({ address, abi: behind?.abi ?? shown.abi, enums: shown.enums, name: shown.name, label, version });
 		// the record of a proxy says which implementation it has, and carries what answers at its address
-		const proxied = behind ? { proxy: behind.info, abi: behind.abi } : {};
+		const proxied = behind ? { proxy: behind.info, abi: behind.abi, enums: shown.enums } : {};
 		// sent by an earlier, unfinished run of this plan (or executed by the Safe)?
 		const prior = sentStep(this.journal.get(up.key, up.steps.length));
 
@@ -1195,6 +1195,7 @@ class Runner {
 		const tx = { to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value.toString() };
 		const r = await this.sendStep(up, { ...base, address: prepared.predicted, tx }, {
 			abi: behind ? [...c.abi, ...shown.abi] : c.abi,
+			enums: shown.enums,
 			deploy: { address: prepared.predicted, label, version, method: prepared.method, salt: prepared.salt },
 		});
 		const record = await finalize(this.sim, prepared, r.hash);
@@ -1240,7 +1241,7 @@ class Runner {
 	}
 
 	private handle(info: HandleInfo, txOpts: TxOpts = {}): AnyHandle {
-		this.events.know(info.address, info.abi, info.label ?? info.name);
+		this.events.know(info.address, info.abi, info.label ?? info.name, info.enums);
 		const base: Record<string, unknown> = {
 			address: info.address,
 			abi: info.abi,
@@ -1286,7 +1287,7 @@ class Runner {
 		const f = this.resolveFn(info, ref, args.length);
 		const sig = toFunctionSignature(f);
 		const who = info.label ?? info.name;
-		const values = await this.coerce(f.inputs, args, `${who}.${sig}`);
+		const values = await this.coerce(f.inputs, args, `${who}.${sig}`, info.enums);
 		const data = encodeFunctionData({ abi: [f], functionName: f.name, args: values } as never);
 		if (f.stateMutability === "view" || f.stateMutability === "pure") {
 			let res;
@@ -1310,7 +1311,7 @@ class Runner {
 			address: info.address,
 			fn: sig,
 			args: jsonSafe(values) as unknown[],
-			params: paramsOf(f.inputs),
+			params: paramsOf(f.inputs, info.enums),
 			value: value ? value.toString() : undefined,
 			tx: { to: info.address, data, value: value.toString() },
 		};
@@ -1342,9 +1343,9 @@ class Runner {
 			try {
 				const was = decodeAbiParameters(inputs, existing.argsEncoded);
 				const now = decodeAbiParameters(inputs, argsEncoded);
-				inputs.forEach((p, i) => {
-					const a = JSON.stringify(jsonSafe(was[i]));
-					const b = JSON.stringify(jsonSafe(now[i]));
+				withEnums(inputs, c.enums).forEach((p, i) => {
+					const a = memberOf(was[i], p.members) ?? JSON.stringify(jsonSafe(was[i]));
+					const b = memberOf(now[i], p.members) ?? JSON.stringify(jsonSafe(now[i]));
 					if (a !== b) lines.push(`args[${i}]${p.name ? ` ${p.name}` : ""}  ${a} → ${b}`);
 				});
 			} catch {

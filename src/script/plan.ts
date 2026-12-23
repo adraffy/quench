@@ -2,6 +2,7 @@
 
 import { fmtNative } from "../../ui/lib/format.ts";
 import { c } from "../color.ts";
+import { memberOf } from "../values.ts";
 import type { Plan, Step, UnitPlan } from "./engine.ts";
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -34,12 +35,13 @@ function planNames(plan: Plan) {
 /** "⚡ Token.Transfer(from=0x0000…0000, to=Vault v1, value=100)", one line per event. */
 function eventLines(s: Step, names: Map<string, string>): string[] {
 	const events = s.events ?? [];
-	const value = (v: unknown, type = "") =>
-		typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) ? (names.get(v.toLowerCase()) ?? short(v)) : /^u?int\d*$/.test(type) ? String(v) : fmtValue(v, 34);
+	const value = (v: unknown, type = "", members?: readonly string[]) =>
+		memberOf(v, members) ??
+		(typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) ? (names.get(v.toLowerCase()) ?? short(v)) : /^u?int\d*$/.test(type) ? String(v) : fmtValue(v, 34));
 	const lines = events.slice(0, EVENTS_SHOWN).map((e) => {
 		const who = e.contract ?? short(e.address);
 		if (!e.name) return c.gray(`⚡ ${who}: ${e.topic ? `event ${e.topic.slice(0, 10)}… (no ABI for it)` : "anonymous event"}`);
-		const args = (e.args ?? []).map((a, i) => `${e.params?.[i]?.name || i}=${value(a, e.params?.[i]?.type)}`).join(", ");
+		const args = (e.args ?? []).map((a, i) => `${e.params?.[i]?.name || i}=${value(a, e.params?.[i]?.type, e.params?.[i]?.members)}`).join(", ");
 		return `${c.cyan("⚡")} ${who}.${e.name}${c.gray(`(${args})`)}`;
 	});
 	const more = events.length - Math.min(events.length, EVENTS_SHOWN) + (s.moreEvents ?? 0);

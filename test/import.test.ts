@@ -153,7 +153,7 @@ describe("on a chain", () => {
 		const same = await simulate(ctx, file, { from });
 		expect(same.units[0]).toMatchObject({ status: "reused", address: registry.address });
 		plan(1);
-		expect((await simulate(ctx, file, { from })).error?.message).toContain("args[2] mode_  0 → 1");
+		expect((await simulate(ctx, file, { from })).error?.message).toContain("args[2] mode_  Open → Allowlist");
 	}, 30_000);
 
 	test("rocketh's files: encoded arguments, hex blocks, and a proxy in three files", async () => {
