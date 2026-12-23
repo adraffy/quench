@@ -18,33 +18,15 @@ Transparent proxies (UUPS and ownable proxies deploy and upgrade; see What's nex
 
 ## CLI
 
-```sh
-quench                               # picker mode, mainnet
-quench --chain sepolia               # chain by name or id (default: mainnet)
-quench --rpc http://localhost:8545   # chain id read from the RPC
-quench --anvil [--chain base]        # throwaway anvil, fresh or a fork
-quench deploy/ens.ts                 # plan mode: simulate → review in browser → execute
-quench deploy/ens.ts --dry --from 0xabc…          # print the plan; no server, no wallet
-quench deploy/ens.ts --dry --json --set owner=0x…
-quench new deploy/ens.ts             # start a plan (+ editor types)
-quench types                         # editor types (+ tsconfig.json if there's none)
-quench rpc <url> | quench rpc | quench rpc rm <chain>     # default RPCs
-quench etherscan <key> | quench etherscan | quench etherscan rm          # also: quench blockscout …
-quench export [json|md|ts] [--all] [--abi] [--chain x] [--out file]   # addresses for frontends and docs
-quench check [--chain x | --rpc url] [--strict] [--json]               # records vs the chain and the build
-quench import [<folder|address>] [--dry] [--tx 0x…] [--as Label]      # record contracts deployed some other way
-quench upgrade | quench version
-```
+[cli.md](cli.md) has every command and option. The reasoning behind some of them:
 
-- Other flags: `--root <dir>` (project folder), `--profile <name>` (Foundry profile; `[profile.quench]` is used when it exists), `--port <n>`, `--host`/`--lan`, `--open`/`--no-open`, `--no-build`, `-v`/`--verbose` (see the README).
-- `--chain <name|id>` (default mainnet) and/or `--rpc <url>`. Names are a short list (`NAMED_CHAINS` in `src/chain.ts`: mainnet, base, arbitrum, optimism, linea, polygon, celo and their testnets); any other chain viem knows works by id. With only `--rpc`, the chain comes from `eth_chainId`; with both, they must agree.
-- **RPC resolution:** `--rpc` → `foundry.toml` `[rpc_endpoints]` entry for that chain → the one saved with `quench rpc` (`QUENCH_RPC_<id>`) → the chain's public RPC (viem's chain list). A `foundry.toml` entry that needs an unset `${VAR}` falls through to the saved one.
+- **RPC resolution:** `--rpc` → `foundry.toml` `[rpc_endpoints]` entry for that chain → the one saved with `quench rpc` (`QUENCH_RPC_<id>`) → the chain's public RPC (viem's chain list). A `foundry.toml` entry that needs an unset `${VAR}` falls through to the saved one. With only `--rpc`, the chain comes from `eth_chainId`; with `--chain` too, they must agree.
+- **Named chains** are a short list (`NAMED_CHAINS` in `src/chain.ts`); any other chain viem knows works by id.
 - `--anvil` starts a throwaway anvil: fresh, or a fork of `--chain`/`--rpc` when given. An `--rpc` that points at an anvil is detected via `anvil_nodeInfo` and treated the same way. On anvil: the page gets a built-in wallet backed by anvil's unlocked test accounts (no browser wallet needed), records go to a temp folder that's deleted on exit (on a fork, the real chain's records are shown read-only), and verification is off.
 - `--from <address>` is just an address (or an ENS name, resolved on Ethereum, or Sepolia for Sepolia), never a key: the sender impersonated on the simulation fork (`anvil_impersonateAccount`), so access-controlled calls simulate correctly. Without it: `QUENCH_FROM_<chainId>` (from the environment or a `.env`; e.g. the chain's Safe), else the last deployer on record, else a funded placeholder (the plan says which). In the browser, the plan is re-simulated as the connected wallet. A sender without ether for gas is still simulated (its transactions at no fee, as for a Safe), and the plan says how much it has and about how much it needs; sending value it doesn't have is an error.
 - **Remote machines:** quench prints the URL and runs until Ctrl-C. It opens a browser only when running locally (not over SSH; `--open`/`--no-open` override). Over SSH it prints an `ssh -N -L <port>:127.0.0.1:<port> <host>` hint, so the page is still served from localhost (a secure context, and the Host check stays on). `--lan` (or `--host 0.0.0.0`) listens on all interfaces instead; then only the URL token protects the API.
 - **Builds:** `forge build` runs at startup. quench doesn't watch sources, but it notices when something else rebuilds `out/` and the page offers to rebuild with quench's profile.
 - **Chain:** the UI shows the target chain prominently and asks the wallet to switch to it before anything can be signed.
-- Installed globally from GitHub while it's under development (`bun add -g github:adraffy/quench`), or from npm for numbered releases (`bun add -g @adraffy/quench`). It needs Bun either way. TypeScript runs directly on Bun; the UI is bundled at startup.
 
 ## Architecture
 
@@ -52,7 +34,7 @@ quench upgrade | quench version
 forge build ──► out/*.json ──► artifact index (abi, bytecode, metadata, source path)
                                     │
   plan.ts ──► engine (Bun) ◄────────┤◄── deployment store (deployments/<chainId>/…)
-                │  units: prompt / deploy / use / at / call / compute
+                │  units: prompt / deploy / upgrade / use / at / call / compute
                 ▼
         HTTP server (Bun.serve) ◄── polled ──►  browser UI (wallet = signer)
                 │
@@ -105,7 +87,7 @@ deployments/
     .runs/             ← plan run journals (resume), then their history
 ```
 
-- Files are never rewritten (except to add verification status), so history is kept and git merges don't conflict. Dot-folders aren't labels.
+- A record is only ever changed in two ways: its verification status, and a proxy's upgrades (which keep a list of what they changed). So history is kept and git merges don't conflict. Dot-folders aren't labels.
 - **Label** defaults to the contract name. Set it explicitly (`as: "USDC"`) when the same contract is deployed for different purposes, or to keep a stable label across a contract rename.
 - **Run journals** record every transaction a plan run sends, so an interrupted run's transactions aren't sent again (see [script.md](script.md#journal-resume)).
 
@@ -117,7 +99,7 @@ deployments/
   "address": "0x…", "abi": [...], "args": [...], "transactionHash": "0x…", "receipt": {...},
   "bytecode": "0x…", "deployedBytecode": "0x…", "metadata": "…",
   // quench
-  "quench": "0.0.1",     // the quench version that wrote it
+  "quench": "0.1.0",     // the quench version that wrote it
   "label": "PublicResolver", "version": 2,
   "artifact": "src/PublicResolver.sol:PublicResolver",
   "chainId": 1, "block": 21000000, "txIndex": 42, "timestamp": "2026-11-28T11:02:51Z",

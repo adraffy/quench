@@ -17,50 +17,7 @@ The artifact details below were checked against forge 1.10.1 output.
 
 ## Code layout
 
-See [AGENTS.md](../AGENTS.md#layout) for the full map. The picker uses:
-
-```
-src/
-  cli.ts          args, startup, banner
-  app.ts          createContext: project, artifacts, chain, store, anvil detection
-  project.ts      foundry.toml, `forge config --json`, `forge build`, profiles, .env files
-  artifacts.ts    out/ → Contract[]
-  chain.ts        --chain/--rpc resolution, viem PublicClient
-  store.ts        deployments/<chainId>/<label>/v<N>.json
-  codehash.ts     strip CBOR metadata, hash creation code
-  link.ts         libraries: placeholders, linking, salt-0 addresses, the form's library choices
-  deploy.ts       prepare (libraries, CREATE2/CREATE, salt, prediction, simulation, gas) and finalize
-  owner.ts        CREATE2 ownership check (would the factory be owner()/admin?)
-  nameable.ts     can someone give the contract an ENS name (from the ABI)
-  l1fee.ts        rollup L1 data fee (OP stack, Arbitrum, Linea)
-  pending.ts      sent-but-unrecorded deploys, saved to disk
-  verify.ts       `forge verify-contract`
-  blockscout.ts   a chain's Blockscout explorer
-  check.ts        records vs code on chain and vs the build, and proxies vs their recorded implementation (Status, `quench check`)
-  import.ts       records from hardhat-deploy or forge files, or by address (Import dialog, `quench import`)
-  importplan.ts   the version each import gets (shared with the page)
-  export.ts       records as JSON, Markdown or TypeScript (Export menu, `quench export`)
-  selectors.ts    the build's interfaces, functions, events and errors by hash (Selectors tab, `quench find`)
-  interfaces.ts   an interface's own functions, from its source (for its ERC-165 id)
-  signatures.ts   a selector or topic looked up online
-  sources.ts      a contract's source files and NatSpec, from its metadata
-  storage.ts      a contract's storage layout
-  reveal.ts       "Show file" for a browser on this machine
-  choosefolder.ts the system's folder dialog, for a browser on this machine
-  ens.ts          ENS names in address fields
-  outwatch.ts     notices out/ rebuilt under quench
-  price.ts        gas token → USD
-  server.ts       Bun.serve: UI, /api/*, auth
-ui/               React + Tailwind + shadcn/ui, bundled by Bun at startup
-  App.tsx         contract list, tabs, polling, heartbeat
-  wallet.ts       EIP-6963 discovery, built-in anvil wallet, chain switch, EIP-5792
-  components/     DeployView (form, record, preview), AbiForm (fields per ABI type), Libraries (library slots),
-                  ContractDialog (source, ABI, storage), Deployments, Selectors, Verify, LabelHistory, Header, AboutDialog,
-                  SettingsDialog, OutBanner
-test/
-  example/        small forge project (interfaces, structs, arrays, enum, payable, two contracts in one file, two contracts with the same name,
-                  an internal and an external library, a helper in test/)
-```
+See [AGENTS.md](../AGENTS.md#layout).
 
 ## Startup sequence
 
@@ -88,11 +45,14 @@ type Contract = {
   deployable: boolean;   // bytecode.object !== "0x" (abstract contracts & interfaces are "0x"); false for a library of internal functions only (no functions in its ABI)
   library?: true;        // code starts with call protection (PUSH20 0 ADDRESS EQ, legacy pipeline), the source declares `library Name` (via-IR has no call protection), or another contract links it
   links?: string[];      // fully qualified names from bytecode + deployedBytecode linkReferences
+  bundled?: true;        // one of quench's own proxies (vendor/erc1967): not listed
   abi: Abi;
   ctor?: AbiConstructor;
+  enums?: Enums;         // member names of the enums in its ABI, where the source has them
   bytecode: Hex;
   deployedBytecode: Hex;
   selectors: Hex[];      // from methodIdentifiers — used for interface matching
+  methods?: Record<string, Hex>;  // a library's functions by the signature solc hashes, which names its structs and enums
   compiler: { version: string; optimizer: { enabled: boolean; runs: number }; evmVersion?: string; viaIR: boolean };
   rawMetadata: string;   // sources (with keccak256) and NatSpec
   artifactFile: string;
@@ -284,6 +244,6 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 
 ## Decisions made
 
-- Package name: `@adraffy/quench` (`quench` is taken on npm); installed from GitHub until it's published; the binary is `quench`.
+- Package name: `@adraffy/quench` (`quench` is taken on npm); the binary is `quench`. GitHub is the suggested install while it changes quickly; numbered releases go to npm.
 - UI: React + Tailwind + shadcn/ui, bundled by Bun at startup.
 - Default port 4321, or the next free one.

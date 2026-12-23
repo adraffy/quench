@@ -19,17 +19,40 @@ quench deploy/ens.ts              # simulate, open the browser: review the plan,
 
 ## Writing a plan
 
-| Unit | |
+| Unit | What it does |
 |---|---|
 | `.prompt(key, type, { label, default, description })` | A value from the form in the browser, or `--set key=…`. `type` is an ABI type (`uint256`, `address`, `string`, …). |
-| `.deploy(key, contract, args, opts)` | Deploys the label (`opts.as`, default: the contract name) at `opts.version` (default 1), or reuses it if that version is already recorded with the same code and arguments. If it differs, the plan stops and says what changed. `opts.salt` and `opts.method` (`"create2"` or `"create"`) override the defaults; `opts.value` sends ether to a payable constructor, `opts.gas` sets the gas limit. `args` returning `null` skips the unit. `opts.proxy` (`true`, or `{ owner, initializer, args, implementation: { as, version } }`) deploys it behind an ERC-1967 proxy: the contract, with `args`, is the implementation (`<label>Impl`, deployed or reused first; its version is the one recorded with this code and arguments, else the next, unless `implementation.version` says), then the proxy calls `initializer` (default `initialize`) with `opts.proxy.args`; the unit's value is the proxy, with the implementation's functions, and it shows both steps. With `owner` (an address, a handle or an ENS name), it's an ownable proxy: its owner upgrades it, and the contract needs no upgrade code; without, it's UUPS. A library deploys at salt 0, as in the picker. A contract that links libraries is linked to `opts.libraries` (`{ Stats: address or handle }`, by name or fully qualified name), else to each library where it is: at its salt-0 address (deployed by an earlier unit, say) or recorded with this code; that unit becomes a dependency, and the unit shows what it links. A library that's nowhere stops the plan with the line to add. |
-| `.upgrade(key, label, contract, opts)` | Upgrades the proxy (UUPS or ownable) recorded as `label` (its latest version, or `opts.version`) to `contract`. The new implementation is deployed or reused first, as `<label>Impl` (`opts.implementation: { as, version, args }`; by default the version recorded with this code, else the next), then the proxy's `upgradeToAndCall` is sent, calling `opts.call` (a function on the new implementation, by name or signature) with `opts.args`, or nothing. First, the new implementation's storage layout is checked against the proxy's (see the README). A mismatch stops the plan, unless `opts.unsafeSkipStorageCheck` makes it a warning. Nothing is sent when the proxy already points there (the unit shows "already upgraded"). The proxy keeps its address, label and version; its record takes the new ABI and the upgrade. The unit's value is the proxy, with the new implementation's functions. The proxy can come from an earlier unit of the same plan (a `deploy` with `proxy`), which becomes a dependency. |
+| `.deploy(key, contract, args, opts)` | Deploys a contract, or reuses the recorded one ([below](#deploy)). |
+| `.upgrade(key, label, contract, opts)` | Upgrades a recorded proxy ([below](#upgrade)). |
 | `.use(key, label, { version })` | A recorded deployment (default: the latest version), as-is. For a label that isn't recorded yet, `{ contract: "Token" }` gives the editor its type. |
 | `.at(key, contract, address)` | Any contract, by its ABI and address. |
 | `.call(key, fn)` | Transactions: each state-changing method call in `fn` is one. |
 | `.compute(key, fn)` | A value: reads, fetches, math. No transactions. |
 
 Each unit's function gets the earlier units' values by key, plus `wallet` (the sender's address), `chain` (`{ id, name }`), `env` (environment variables) and `log` (shown under the unit). Using `wallet` or `chain` makes them dependencies; reading `env` or calling `log` doesn't.
+
+#### `.deploy`
+
+Deploys the label `opts.as` (default: the contract's name) at `opts.version` (default 1), or reuses it when that version is already recorded with the same code and arguments. If it differs, the plan stops and says what changed. `args` returning `null` skips the unit.
+
+- **`salt`**, **`method`** (`"create2"` or `"create"`) override the defaults. **`value`** sends ether to a payable constructor. **`gas`** sets the gas limit.
+- **`libraries`** (`{ Stats: address or handle }`, by name or fully qualified name) says where the libraries it links are. Any other is linked where it is: at its salt-0 address (deployed by an earlier unit, say) or recorded with this code. That unit becomes a dependency. A library that's nowhere stops the plan with the line to add. A library itself deploys at salt 0, as in the picker.
+- **`proxy`** (`true`, or `{ owner, initializer, args, implementation: { as, version } }`) deploys it behind an ERC-1967 proxy, in two steps:
+  - The contract, with the unit's `args`, is the implementation. It's deployed or reused first as `<label>Impl`, at the version recorded with this code and arguments, else the next (or `implementation.version`).
+  - The proxy then calls `initializer` (default `initialize`) with `proxy.args`.
+  - With `owner` (an address, a handle or an ENS name) it's an ownable proxy, and the contract needs no upgrade code. Without, it's UUPS.
+  - The unit's value is the proxy, with the implementation's functions.
+
+#### `.upgrade`
+
+Upgrades the proxy (UUPS or ownable) recorded as `label`, at its latest version or `opts.version`, to `contract`. The proxy can come from an earlier unit of the same plan, which becomes a dependency.
+
+- The new implementation is deployed or reused first, as `<label>Impl` (**`implementation`**: `{ as, version, args }`; by default the version recorded with this code, else the next).
+- Then the proxy's `upgradeToAndCall` is sent, calling **`call`** (a function on the new implementation, by name or signature) with **`args`**, or nothing. Nothing is sent when the proxy already points there (the unit shows "already upgraded").
+- Before any of that, the new implementation's storage layout is checked against the proxy's ([the rules](../README.md#behind-a-proxy)). A mismatch stops the plan, unless **`unsafeSkipStorageCheck`** makes it a warning.
+- The proxy keeps its address, label and version; its record takes the new ABI and the upgrade. The unit's value is the proxy, with the new implementation's functions.
+
+#### Keys, values and handles
 
 A unit's key is a name (letters, digits, `_` and `$`), unique in the plan, and not one of `wallet`, `chain`, `env` or `log`.
 

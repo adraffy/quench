@@ -73,7 +73,7 @@ usage:
   quench version                show which quench this is (also: --version)
 
 options:
-  --chain <name|id>   target chain (default: mainnet). By name: mainnet (ethereum), base,
+  -c, --chain <name|id>  target chain (default: mainnet). By name: mainnet (ethereum), base,
                       arbitrum (arb), optimism, linea, polygon, celo; sepolia,
                       base-sepolia, arbitrum-sepolia, optimism-sepolia, linea-sepolia,
                       polygon-amoy, celo-sepolia. Any other chain by id.
@@ -340,7 +340,7 @@ async function main() {
 		parsed = parseArgs({
 		allowPositionals: true,
 		options: {
-			chain: { type: "string" },
+			chain: { type: "string", short: "c" },
 			rpc: { type: "string" },
 			root: { type: "string" },
 			profile: { type: "string" },
