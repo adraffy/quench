@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseAbi } from "viem";
 import { nameableVia } from "../src/nameable.ts";
+import { orList } from "../ui/lib/format.ts";
 
 describe("nameableVia", () => {
 	test("each way, and all of them in the registrars' order", () => {
@@ -20,6 +21,12 @@ describe("nameableVia", () => {
 		expect(nameableVia(parseAbi(["function owner() view returns (bytes32)"]))).toEqual([]);
 		// OpenZeppelin's AccessManager
 		expect(nameableVia(parseAbi(["function hasRole(uint64 roleId, address account) view returns (bool isMember, uint32 executionDelay)"]))).toEqual([]);
+	});
+
+	test("listed as in a sentence", () => {
+		expect(orList(["Ownable"])).toBe("Ownable");
+		expect(orList(["Ownable", "IContractNamer"])).toBe("Ownable or IContractNamer");
+		expect(orList(["Ownable", "IContractNamer", "AccessControl"])).toBe("Ownable, IContractNamer, or AccessControl");
 	});
 
 	test("nothing: not nameable, unless a fallback may answer", () => {

@@ -565,21 +565,24 @@ export function PlanView() {
 				<div className="grid min-w-0 gap-4">
 					{prompts.length > 0 && (
 						<Section title={<>Inputs <Count n={prompts.length} /></>} icon={<FormInput />}>
-							<div className={cn("grid gap-5", (live || running) && "pointer-events-none opacity-60")}>
+							<div className={cn("grid gap-4", (live || running) && "pointer-events-none opacity-60")}>
 								{prompts.map((p, i) => (
-									<div key={p.key} className="grid gap-1.5">
-										{p.label !== p.key && <div className="text-sm font-medium">{p.label}</div>}
-										<AbiForm
-											params={[params[i]!]}
-											values={[values[p.key]]}
-											onChange={([v]) => {
-												edited.current = true;
-												setValues((x) => ({ ...x, [p.key]: v }));
-											}}
-											ctx={formCtx}
-										/>
-										{p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
-									</div>
+									<Fragment key={p.key}>
+										{i > 0 && <SectionDivider />}
+										<div className="grid gap-1.5">
+											{p.label !== p.key && <div className="text-sm font-medium">{p.label}</div>}
+											<AbiForm
+												params={[params[i]!]}
+												values={[values[p.key]]}
+												onChange={([v]) => {
+													edited.current = true;
+													setValues((x) => ({ ...x, [p.key]: v }));
+												}}
+												ctx={formCtx}
+											/>
+											{p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
+										</div>
+									</Fragment>
 								))}
 							</div>
 						</Section>

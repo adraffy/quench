@@ -7,7 +7,8 @@ import { toFunctionSignature } from "viem";
 import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResult, UpgradeInfo, Verifier } from "../api.ts";
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
-import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
+import { useStayPut } from "../hooks/useStayPut.ts";
+import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, orList, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
 import { byteLength, CODE_LIMIT, INITCODE_LIMIT, NEAR_LIMIT } from "../../src/codesize.ts";
 import { storage } from "../lib/storage.ts";
@@ -35,7 +36,7 @@ import { VerifyChoices, VerifyStatus } from "./Verify.tsx";
 // Used to preview before a wallet is connected (CREATE2 only: the sender doesn't affect the address).
 const PREVIEW_SENDER: Address = "0x0000000000000000000000000000000000000001";
 
-const NAMING_DOCS = "https://docs.ens.domains/ensv2/reverse-resolution";
+const NAMING_DOCS = "https://docs.ens.domains/ensv2/reverse-resolution/#contract-account-adapters";
 
 type Draft = { args: unknown[]; label: string; version: string; value: string; salt: string; method: "create2" | "create"; libs?: Record<string, LibraryPick>; proxy?: ProxyDraft };
 
@@ -118,6 +119,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const baseLabel = draft.label.trim() || kin?.label || contract.name;
 	const impl = useImplementation(contract, baseLabel, proxyOn);
 	const writes = useWrites(contract);
+	const stayPut = useStayPut();
 	// the label is already a proxy: upgrade it (unless a new proxy was chosen), calling nothing by default
 	const target = proxyOn && impl?.existing && draft.proxy?.mode !== "new" ? impl.existing : undefined;
 	// the label picks the proxy (known before /api/implementation answers)
@@ -322,13 +324,14 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				/>
 
 				<Section title="Constructor" icon={<Hammer />}>
-					<div className="grid gap-5">
+					<div className="grid gap-4">
 						<Docs doc={contract.natspec?.ctor} />
 						{params.length ? (
 							<AbiForm params={params} values={draft.args} onChange={(args) => setDraft({ args })} ctx={formCtx} docs={contract.natspec?.ctor?.params} />
 						) : (
 							<p className="text-sm text-muted-foreground">No constructor arguments.</p>
 						)}
+						{payable && <SectionDivider />}
 						{payable && (
 							<div className="grid gap-1.5">
 								<Label htmlFor="deploy-value">Value ({session.chain.nativeCurrency.symbol})</Label>
@@ -363,7 +366,8 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				))}
 
 				<Section title="Record" icon={<Tag />}>
-					<div className="grid gap-4">
+					{/* going behind a proxy adds a section above this one */}
+					<div className="grid gap-4" onClickCapture={stayPut}>
 						<div className="grid grid-cols-[1fr_6rem] gap-3">
 							<div className="grid gap-1.5">
 								<Label htmlFor="record-label">Label</Label>
@@ -694,7 +698,7 @@ function Nameable({ via, proxy = false }: { via: string[]; /** behind an ownable
 		<div className="flex items-center gap-1.5 text-xs">
 			<Icon className={cn("size-3.5 shrink-0", ok ? "text-success" : "text-warning")} />
 			{ok ? (
-				<span className="text-success" title="how ENS checks who can set its primary name (ENSv2 reverse resolution)">Nameable via {via.map((v) => (proxy && v === "Ownable" ? "Ownable (the proxy's owner)" : v)).join(", ")}</span>
+				<span className="text-success" title="how ENS checks who can set its primary name (ENSv2 reverse resolution)">Nameable via {orList(via.map((v) => (proxy && v === "Ownable" ? "Ownable (the proxy's owner)" : v)))}</span>
 			) : (
 				<a href={NAMING_DOCS} target="_blank" rel="noreferrer" title="it has no owner(), isContractNamer() or hasRole(), so ENS would let no one but the contract itself set its primary name" className="text-warning underline underline-offset-2 hover:text-foreground">
 					Contract is not nameable

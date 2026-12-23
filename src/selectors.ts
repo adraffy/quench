@@ -147,5 +147,28 @@ export function searchSelectors(entries: readonly SelectorEntry[], query: string
 	return [...exact, ...matches.filter((e) => !exact.includes(e))];
 }
 
+const TABLES: Record<SelectorKind, { title: string; head: [string, string, string] }> = {
+	interface: { title: "Interfaces", head: ["Interface", "ERC-165 id", "File"] },
+	function: { title: "Functions", head: ["Function", "Selector", "Contracts"] },
+	event: { title: "Events", head: ["Event", "Topic", "Contracts"] },
+	error: { title: "Errors", head: ["Error", "Selector", "Contracts"] },
+};
+
+/** Entries as Markdown: a table for each kind there is, titled when there are several. */
+export function selectorsMarkdown(entries: readonly SelectorEntry[]): string {
+	const kinds = KINDS.filter((k) => entries.some((e) => e.kind === k));
+	const code = (s: string) => `\`${s}\``;
+	return kinds
+		.map((kind) => {
+			const { title, head } = TABLES[kind];
+			const rows = entries
+				.filter((e) => e.kind === kind)
+				.map((e) => [code(e.signature), e.hex ? code(e.hex) : "none", kind === "interface" ? e.path! : [...new Set(e.contracts.map(contractName))].join(", ")]);
+			const table = [head, ["---", "---", "---"], ...rows].map((r) => `| ${r.join(" | ")} |`).join("\n");
+			return `${kinds.length > 1 ? `## ${title}\n\n` : ""}${table}\n`;
+		})
+		.join("\n");
+}
+
 /** Whether `query` is the entry's name, in any case. */
 export const isNamed = (e: SelectorEntry, query: string) => e.name.toLowerCase() === query.trim().toLowerCase();

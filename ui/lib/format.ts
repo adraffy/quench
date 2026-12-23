@@ -71,3 +71,8 @@ export const isSolarVersion = (version: string | undefined) => !!version && /\bs
 
 export const SOLAR_VERIFY_HINT =
 	"Built with Solar, which Etherscan and Sourcify can't verify yet. To deploy a verifiable solc build, add a profile to foundry.toml (quench uses it automatically): [profile.quench] solc = \"0.8.x\"";
+
+const OR = new Intl.ListFormat("en", { type: "disjunction" });
+
+/** "X", "X or Y", "X, Y, or Z" */
+export const orList = (items: string[]) => OR.format(items);

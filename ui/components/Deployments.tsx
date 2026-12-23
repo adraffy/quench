@@ -1,4 +1,4 @@
-import { AlertTriangle, Braces, CheckCircle2, ChevronDown, Download, FileCode2, FileText, Import, Layers, Loader2, XCircle } from "lucide-react";
+import { AlertTriangle, Braces, CheckCircle2, FileCode2, FileText, Import, Layers, Loader2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CheckResult } from "../api.ts";
 import { api, apiBlob } from "../api.ts";
@@ -6,11 +6,11 @@ import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
 import { ContractIcon, Hex, Ver } from "./common.tsx";
+import { ExportMenu } from "./ExportMenu.tsx";
 import { ImportDialog } from "./ImportDialog.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Card } from "./ui/card.tsx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu.tsx";
 import { VerifyStatus } from "./Verify.tsx";
 
 export function Deployments() {
@@ -28,7 +28,7 @@ export function Deployments() {
 				<h1 className="flex items-center gap-2 text-xl font-semibold"><Layers className="size-5" /> Deployments on {session.chain.name}</h1>
 				<div className="ml-auto flex gap-2">
 					<Button variant="outline" size="sm" onClick={() => setImporting(true)}><Import /> Import</Button>
-					{rows.length > 0 && <ExportMenu />}
+					{rows.length > 0 && <ExportRecords />}
 				</div>
 				<ImportDialog open={importing} onOpenChange={setImporting} />
 			</div>
@@ -148,37 +148,13 @@ const EXPORTS = [
 ] as const;
 
 /** This chain's addresses (each label's latest version) as a file; `quench export` does every chain. */
-function ExportMenu() {
+function ExportRecords() {
 	const { session } = useApp();
-	const save = async (e: (typeof EXPORTS)[number]) => {
-		try {
-			saveFile(await apiBlob(`/api/export?format=${e.format}${e.query}`), `deployments.${session.chain.id}.${e.ext}`);
-		} catch (err) {
-			alert((err as Error).message);
-		}
-	};
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button variant="outline" size="sm"><Download /> Export <ChevronDown className="opacity-60" /></Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-72">
-				<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Latest version of each label on {session.chain.name}</DropdownMenuLabel>
-				<DropdownMenuSeparator />
-				{EXPORTS.map((e) => (
-					<DropdownMenuItem key={e.label} onClick={() => void save(e)} className="items-start">
-						<span className="mt-0.5 text-muted-foreground [&_svg]:size-4">{e.icon}</span>
-						<span className="grid">
-							<span>{e.label}</span>
-							<span className="text-xs text-muted-foreground">{e.note}</span>
-						</span>
-					</DropdownMenuItem>
-				))}
-				<DropdownMenuSeparator />
-				<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-					Every chain: <code className="font-mono">quench export json|md|ts</code>
-				</DropdownMenuLabel>
-			</DropdownMenuContent>
-		</DropdownMenu>
+		<ExportMenu
+			title={`Latest version of each label on ${session.chain.name}`}
+			items={EXPORTS.map((e) => ({ ...e, save: async () => saveFile(await apiBlob(`/api/export?format=${e.format}${e.query}`), `deployments.${session.chain.id}.${e.ext}`) }))}
+			footer={<>Every chain: <code className="font-mono">quench export json|md|ts</code></>}
+		/>
 	);
 }

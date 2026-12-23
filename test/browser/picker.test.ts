@@ -101,6 +101,32 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		expect(await read(rpcUrl(), registry, call("mode"))).toBe(2n);
 	}, T);
 
+	test("what makes a contract nameable is listed", async () => {
+		await pick("Guestbook");
+		await page.see("Nameable via Ownable or IContractNamer");
+	}, T);
+
+	test("ticking the proxy box adds a section above it, and the box stays where it is", async () => {
+		await pick("Token");
+		await page.see("Behind an ERC-1967 proxy", { in: "Record" });
+		const tops = await page.evaluate<number[]>(`(async () => {
+			const box = [...document.querySelectorAll("label")].find((l) => l.innerText.startsWith("Behind an ERC-1967")).querySelector("[role=checkbox]");
+			const top = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(Math.round(box.getBoundingClientRect().top)))));
+			const has = () => [...document.querySelectorAll("legend")].some((l) => l.innerText.includes("Initializer"));
+			box.scrollIntoView({ block: "center", behavior: "instant" });
+			const before = await top();
+			box.click();
+			const ticked = await top();
+			if (!has()) throw new Error("no Initializer section");
+			box.click();
+			const after = await top();
+			if (has()) throw new Error("the Initializer section stayed");
+			return [ticked - before, after - before];
+		})()`);
+		// WebKit scrolls by whole pixels
+		expect(tops.every((moved) => Math.abs(moved) <= 1)).toBe(true);
+	}, T);
+
 	test("selectors: found by hash and by name, else hashed or looked up online", async () => {
 		await page.click("Selectors", { in: "header" });
 		await page.fill("Search selectors", "0xa9059cbb");
@@ -114,6 +140,13 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		expect(encodeFunctionData({ abi: JSON.parse(copied), functionName: "balanceOf", args: [`0x${"11".repeat(20)}`] })).toStartWith("0x70a08231");
 		await page.fill("Search selectors", "resolve(bytes name, bytes data)");
 		await page.see(/resolve\(bytes,bytes\) as a function or error 0x9061b923 as an event 0x9061b923[0-9a-f]{56}/, { in: "main" });
+		await page.fill("Search selectors", "IERC20");
+		await page.evaluate("void (URL.createObjectURL = (b) => { window.__saved = b.text(); return 'blob:none'; }, HTMLAnchorElement.prototype.click = function () { window.__savedAs = this.download; })");
+		await page.click("Export", { in: "main" });
+		await page.see("The row that matches");
+		await page.click(/^Markdown table/);
+		expect(await page.until("the file", () => page.evaluate<string>("window.__savedAs"))).toBe("selectors.md");
+		expect(await page.evaluate<string>("window.__saved")).toBe("| Interface | ERC-165 id | File |\n| --- | --- | --- |\n| `IERC20` | `0x36372b07` | src/interfaces/IERC20.sol |\n");
 		const signatures = startSignatureApi();
 		try {
 			await page.fill("Search selectors", "0x9061b923");
