@@ -38,6 +38,11 @@
 	--library: oklch(0.5 0.08 60);
 	/* NatSpec comments: a muted, less saturated brown than libraries */
 	--comment: oklch(0.52 0.035 70);
+	/* what a selector belongs to */
+	--kind-interface: oklch(0.52 0.17 295);
+	--kind-function: oklch(0.5 0.13 250);
+	--kind-event: oklch(0.5 0.11 168);
+	--kind-error: oklch(0.55 0.2 27);
 }
 
 .dark {
@@ -70,6 +75,10 @@
 	--contract: oklch(0.78 0.09 250);
 	--library: oklch(0.76 0.08 65);
 	--comment: oklch(0.72 0.035 75);
+	--kind-interface: oklch(0.78 0.13 295);
+	--kind-function: oklch(0.78 0.11 250);
+	--kind-event: oklch(0.82 0.12 168);
+	--kind-error: oklch(0.74 0.15 22);
 }
 
 @theme inline {
@@ -106,6 +115,10 @@
 	--color-contract: var(--contract);
 	--color-library: var(--library);
 	--color-comment: var(--comment);
+	--color-kind-interface: var(--kind-interface);
+	--color-kind-function: var(--kind-function);
+	--color-kind-event: var(--kind-event);
+	--color-kind-error: var(--kind-error);
 	--font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 

@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candidates, ContractInfo, Deployment, KeyCheck, KeyKind, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 import { api, hasToken } from "./api.ts";
 import { DeployView } from "./components/DeployView.tsx";
+import { forgetDetails } from "./components/ContractDialog.tsx";
 import { Deployments } from "./components/Deployments.tsx";
+import { Selectors } from "./components/Selectors.tsx";
 import { PlanView } from "./components/PlanView.tsx";
 import { QuenchIcon } from "./components/QuenchIcon.tsx";
 import type { Tab } from "./components/Header.tsx";
@@ -115,7 +117,10 @@ export function App() {
 	const outRev = useRef<number>(undefined);
 	useEffect(() => {
 		if (out === undefined) return;
-		if (outRev.current !== undefined && outRev.current !== out.rev) void refreshDeployments();
+		if (outRev.current !== undefined && outRev.current !== out.rev) {
+			forgetDetails();
+			void refreshDeployments();
+		}
 		outRev.current = out.rev;
 	}, [out?.rev]);
 
@@ -247,6 +252,8 @@ export function App() {
 						)}
 					</main>
 				</div>
+			) : tab === "selectors" ? (
+				<Selectors />
 			) : (
 				<Deployments />
 			)}

@@ -18,7 +18,7 @@ export const CHAIN_ID = 94_242;
 function offline() {
 	const dir = mkdtempSync(join(tmpdir(), "quench-config-"));
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ showPrices: false }));
-	const env: Record<string, string> = { QUENCH_CONFIG_DIR: dir, QUENCH_RPC_1: "http://127.0.0.1:1", [`QUENCH_BLOCKSCOUT_${CHAIN_ID}`]: "http://127.0.0.1:1", QUENCH_BLOCKSCOUT_31337: "http://127.0.0.1:1" };
+	const env: Record<string, string> = { QUENCH_CONFIG_DIR: dir, QUENCH_RPC_1: "http://127.0.0.1:1", QUENCH_SIGNATURES_API: "http://127.0.0.1:1", [`QUENCH_BLOCKSCOUT_${CHAIN_ID}`]: "http://127.0.0.1:1", QUENCH_BLOCKSCOUT_31337: "http://127.0.0.1:1" };
 	const was = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
 	Object.assign(process.env, env);
 	return () => {

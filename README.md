@@ -17,6 +17,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - Deployment plans: named steps that feed into each other, simulated on a fork first, resumable if interrupted.
 - Download the transaction data, init code, constructor args, forge artifact or standard JSON input for any deployment.
 - Every deployment is recorded under a label and version in `deployments/<chainId>/<label>/v<N>.json`, can be exported as JSON, TypeScript or Markdown for frontends and docs, and checked against the chain (`quench check`).
+- Selectors, ERC-165 interface ids, event topics and errors in your build can be searched, in the page and with `quench find`. `quench sizes` and `quench pragmas` report code sizes and Solidity versions.
 - Contracts deployed some other way can be imported: from hardhat-deploy or forge broadcast files, or by address (`quench import`).
 - Checks before you sign: costs including rollup L1 fees, and a warning when CREATE2 would make the factory a contract's owner.
 - Optional verification on Sourcify, Etherscan or Blockscout via `forge verify-contract`.
@@ -348,6 +349,29 @@ quench check --json           # for scripts
 For a proxy, it also reads the implementation it points at: `✗ … points at 0x…, not the recorded implementation` means it was upgraded outside quench.
 
 It exits with 1 when an address has no code, has different code (immutables aside), can't be read, or is a proxy pointing elsewhere, so it can run in CI. The *Deployments* tab shows the same as a **Status** column.
+
+## Selectors, sizes and pragmas
+
+These commands read your build. They need no wallet or RPC, and nothing is sent anywhere unless you pass `--online`. All of them take `--json`.
+
+```sh
+quench interfaces                      # every interface, with its ERC-165 id
+quench find 0x9061b923                 # a selector, interface id or event topic
+quench find 0xa9059cbb0000…            # calldata or revert data: by its selector
+quench find resolver ierc20            # names, in any case; several searches at once
+quench find "transfer(address,uint)"   # a signature: hashed even when it isn't in the build
+quench find 0x08c379a0 --online        # not in the build? ask a public signature database
+quench sizes                           # code size and room left under the limit, biggest first
+quench sizes --strict                  # fail when a contract is over (for CI)
+quench pragmas                         # the version each file asks for, and the solc it was compiled with
+```
+
+- An **interface id** is what `type(I).interfaceId` gives in Solidity: only the functions the interface declares itself, not the ones it inherits. The build doesn't say which those are, so quench reads the interface's source. If that was edited since the build, no id is shown.
+- `quench find` exits with 1 when something isn't found. Outside a Foundry project it can still hash a signature or search online.
+- **`--online`** asks [Sourcify's signature database](https://docs.sourcify.dev/docs/repository/signature-database/) (which includes 4byte.directory's), or 4byte.directory if that's down. It only sends the selector or topic, and only when your build doesn't have it. Signatures made up to collide are left out.
+- `quench sizes` and `quench pragmas` cover your own files; `--all` adds libraries (and, for sizes, tests).
+
+In the page, the **Selectors** tab lists the same interfaces, functions, events and errors, with the contracts that have each one (click one for its ABI). Click an interface for its functions, or **Copy ABI** for its ABI as JSON. When nothing in the build matches a selector or topic, **Search online** looks it up.
 
 ## Verification
 

@@ -41,6 +41,8 @@ export type Contract = {
 	bytecode: Hex;
 	deployedBytecode: Hex;
 	selectors: Hex[];
+	/** a library's functions, by the signature solc hashes: it names structs and enums, which the ABI can't tell */
+	methods?: Record<string, Hex>;
 	compiler: CompilerInfo;
 	rawMetadata: string;
 	artifactFile: string;
@@ -161,6 +163,7 @@ export function contractFromArtifact(
 		selectors: a.methodIdentifiers
 			? Object.values(a.methodIdentifiers).map((s) => `0x${s}` as Hex)
 			: selectorsOf(a.abi),
+		...(library && a.methodIdentifiers ? { methods: Object.fromEntries(Object.entries(a.methodIdentifiers).map(([k, v]) => [k, `0x${v}` as Hex])) } : {}),
 		compiler: {
 			version: a.metadata!.compiler.version,
 			optimizer: { enabled: !!settings.optimizer?.enabled, runs: settings.optimizer?.runs ?? 200 },

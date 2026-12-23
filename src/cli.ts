@@ -12,6 +12,7 @@ import type { ChainContext } from "./chain.ts";
 import { findChain, redact, resolveChain, unknownChain } from "./chain.ts";
 import { rpcVar } from "./env.ts";
 import { c } from "./color.ts";
+import { findCommand, interfacesCommand, pragmasCommand, sizesCommand } from "./report-commands.ts";
 import { QuenchError } from "./errors.ts";
 import { etherscanKeySource } from "./verify.ts";
 import { canOpenBrowser, isRemoteSession, openBrowser } from "./open.ts";
@@ -58,6 +59,16 @@ usage:
                                 address (--tx <hash>: its deployment transaction, --as <label>).
                                 Without either, list the folders here. --dry only shows what
                                 would be recorded
+  quench interfaces             every interface in the build, with its ERC-165 id (--json for tools)
+  quench find <search>…         interfaces, functions, events and errors in the build, by selector,
+                                topic, calldata, name or signature. --online asks a public
+                                database about a selector or topic that isn't here (--json for
+                                tools)
+  quench sizes                  every contract's code size and the room left under the limit,
+                                biggest first (--all for libraries and tests too, --strict to
+                                fail when one is over, --json for tools)
+  quench pragmas                the Solidity version each file asks for, and the compiler it got
+                                (--all for library files too, --json for tools)
   quench upgrade                update quench to the latest version
   quench version                show which quench this is (also: --version)
 
@@ -107,6 +118,10 @@ const COMMANDS: Record<string, { run: (args: string[], values: Values) => Promis
 	export: { run: (a, v) => exportCommand(a[0], v), args: 1 },
 	check: { run: (_, v) => checkCommand(v), args: 0 },
 	import: { run: (a, v) => importCommand(a[0], v), args: 1 },
+	interfaces: { run: async (_, v) => interfacesCommand(await loadForTypes(v, !!v.json), { json: !!v.json }), args: 0 },
+	find: { run: async (a, v) => findCommand(a, await buildToSearch(a, v), { online: !!v.online, json: !!v.json }), args: Infinity },
+	sizes: { run: async (_, v) => sizesCommand(await loadForTypes(v, !!v.json), { all: !!v.all, json: !!v.json, strict: !!v.strict }), args: 0 },
+	pragmas: { run: async (_, v) => pragmasCommand(await loadForTypes(v, !!v.json), { all: !!v.all, json: !!v.json }), args: 0 },
 };
 
 /** `quench export [json|md|ts]`: recorded addresses, to stdout or --out. */
@@ -346,6 +361,7 @@ async function main() {
 			abi: { type: "boolean" },
 			out: { type: "string" },
 			strict: { type: "boolean" },
+			online: { type: "boolean" },
 			tx: { type: "string" },
 			as: { type: "string" },
 			help: { type: "boolean", short: "h" },
@@ -571,6 +587,19 @@ async function loadForTypes(values: Values, quiet = false) {
 		if (!values["no-build"]) say(process.stdout.isTTY && !quiet ? "\r\x1b[K" : "\n");
 	});
 	return { project, contracts: loadArtifacts(project) };
+}
+
+/** The build `quench find` searches; none outside a project, where a selector can still be hashed or looked up. */
+async function buildToSearch(queries: string[], values: Values) {
+	if (!queries.length) throw new QuenchError('usage: quench find <selector, topic, name or signature>…   (e.g. quench find "transfer(address,uint256)")');
+	if (typeof values.root !== "string") {
+		try {
+			findRoot(process.cwd());
+		} catch {
+			return undefined;
+		}
+	}
+	return loadForTypes(values, !!values.json);
 }
 
 async function typesCommand(values: Values) {

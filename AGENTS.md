@@ -26,7 +26,7 @@ Run `bun run check` and `bun test` before calling work done. When trying the app
 
 ```
 src/
-  cli.ts              arg parsing, commands (new, types, rpc, etherscan, export, check, import, upgrade, version), banner
+  cli.ts              arg parsing, commands (new, types, rpc, etherscan, export, check, import, interfaces, find, sizes, pragmas, upgrade, version), banner
   app.ts              createContext: project + artifacts + chain + store (+ anvil detection)
   project.ts          foundry.toml discovery, forge config/build, profiles, .env loading
   artifacts.ts        out/ → Contract[] (stale-artifact dedupe)
@@ -52,6 +52,12 @@ src/
   check.ts            quench check and the Deployments tab's Status: records vs code on chain (immutables masked) and vs the build
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
+  solidity.ts         reading Solidity source: tokens without comments and strings, and a contract's files (are they what was built?)
+  selectors.ts        the build's interfaces, functions, events and errors by hash, and searching them; shared with the page
+  interfaces.ts       an interface's own functions, read from its source (its ERC-165 id leaves out the inherited ones)
+  signatures.ts       a selector or topic looked up online (Sourcify, else 4byte.directory; tests use startSignatureApi)
+  reports.ts          code sizes and pragmas
+  report-commands.ts  quench interfaces / find / sizes / pragmas
   enums.ts            enum member names, read from the source files a contract was built from (the ABI has only the type's name)
   storage.ts          a contract's storage layout (the artifact's, else forge inspect)
   proxy.ts            ERC-1967 proxies, UUPS (the project's ERC1967Proxy or the bundled one) or ownable (the bundled OwnableProxy): the initializer call, the ABI at the proxy, verifying the bundled ones
@@ -86,7 +92,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   styles.css          Tailwind + the theme tokens (light and dark), e.g. --gas, --contract, --library
   App.tsx             boot, polling (pending, verify), tabs, the contract list (by folder or by file)
   hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
-  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments (+ Export), ImportDialog,
+  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments (+ Export), ImportDialog, Selectors,
                       AbiForm, Libraries (a contract's library slots), Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners),
                       LabelHistory, OutBanner, AboutDialog, SettingsDialog, QuenchIcon, common.tsx + Section.tsx (shared pieces)
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
@@ -133,7 +139,7 @@ test/
 ## UI conventions
 
 - Build from the shadcn components in `ui/components/ui/` and the helpers in `components/common.tsx` and `Section.tsx`: `Section` (titled card), `Row` (right-aligned label column), `Hex` (address/hash with copy + explorer), `Ver` (versions, always in the version color), `CopyButton`, `Hint`, `ContractIcon` (a contract's or library's icon, in its color), `ShowFile` (a button that reveals a file, for a browser on quench's machine), `Revealable` (an icon and name that reveal a file or folder when clicked, used for the project and contract names), `Natspec` (a NatSpec comment: `text-comment`, line breaks kept, backticks as code).
-- Colors come from theme tokens (`text-success`, `text-warning`, `text-destructive`, `text-primary`, `text-version`); amounts always use theirs: `text-gas` (gas), `text-mint` (ether / native), `text-usd` (USD), `text-value` (argument and prompt values); plan unit names are `text-unit`; contract and library icons are `text-contract` and `text-library`; NatSpec comments are `text-comment`. Light and dark both need to work.
+- Colors come from theme tokens (`text-success`, `text-warning`, `text-destructive`, `text-primary`, `text-version`); amounts always use theirs: `text-gas` (gas), `text-mint` (ether / native), `text-usd` (USD), `text-value` (argument and prompt values); plan unit names are `text-unit`; contract and library icons are `text-contract` and `text-library`; NatSpec comments are `text-comment`. In the Selectors tab a hash and its kind take the kind's color (`text-kind-interface`, `-function`, `-event`, `-error`). Light and dark both need to work.
 - Amounts: `fmtUnits` / `fmtNative` / `fmtFee` / `fmtUsd` / `fmtGwei` in `ui/lib/format.ts`.
 - Check UI changes in a browser at a desktop width (~1400px) and a narrow one before calling them done.
 
