@@ -56,6 +56,30 @@ function pageFinder() {
 			el.setAttribute("data-test-target", "");
 			el.scrollIntoView({ block: "center", behavior: "instant" });
 		},
+		/** Is the marked element where it will stay? A menu slides and zooms as it opens. */
+		still() {
+			const el = document.querySelector("[data-test-target]");
+			return !document.getAnimations().some((a) => a.playState !== "finished" && (a.effect as KeyframeEffect | null)?.target?.contains(el));
+		},
+		/**
+		 * The page can move between aiming and clicking (a list refreshed, a menu opening). A click that
+		 * lands beside the marked element is kept from the page, and noted, so it can be aimed again.
+		 */
+		guardClicks() {
+			let missed = false;
+			const guard = (e: Event) => {
+				const target = document.querySelector("[data-test-target]");
+				const beside = !!target && !target.contains(e.target as Element);
+				if (e.type === "pointerdown") missed = beside;
+				// a menu's option is chosen on release
+				if (e.type === "pointerup" && target?.matches("[role=option]")) missed ||= beside;
+				if (!missed) return;
+				e.preventDefault();
+				e.stopImmediatePropagation();
+				(window as { __missed?: string }).__missed = `it hit "${norm((e.target as HTMLElement).innerText).slice(0, 60)}"`;
+			};
+			for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) addEventListener(type, guard, true);
+		},
 	};
 }
 
@@ -85,6 +109,7 @@ export class Page {
 		await go();
 		await this.view.evaluate(`(() => {
 			window.__find = (${pageFinder})();
+			__find.guardClicks();
 			addEventListener("error", (e) => console.error("uncaught: " + e.message));
 			// requests the page has open when it's reloaded fail; no one is there to see it
 			addEventListener("unhandledrejection", (e) => window.__leaving || console.error("unhandled: " + (e.reason?.message ?? e.reason)));
@@ -142,11 +167,16 @@ export class Page {
 	}
 
 	private async press(kind: "clickable" | "field", want: Want, within: Within) {
-		// a re-render between finding and clicking replaces the element: the click then times out, unsent
 		for (let left = 3; ; left--) {
 			await this.target(kind, want, within);
+			// click() waits for it to hold still for two frames, which one that's about to move does too
+			await this.until(`${want} to stop moving`, () => this.evaluate<boolean>("__find.still()"));
 			try {
-				return await this.view.click("[data-test-target]", { timeout: 2000 });
+				// a re-render between finding and clicking replaces the element: the click then times out, unsent
+				await this.view.click("[data-test-target]", { timeout: 2000 });
+				const missed = await this.evaluate<string | null>("(() => { const m = window.__missed; delete window.__missed; return m ?? null; })()");
+				if (!missed) return;
+				throw new Error(`the click on ${want} missed: ${missed}`);
 			} catch (err) {
 				if (!left) throw err;
 			}
