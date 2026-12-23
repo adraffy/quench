@@ -13,7 +13,7 @@ import type { Project } from "../src/project.ts";
 import { loadProject } from "../src/project.ts";
 import { contractSizes, pragmaOf, pragmas } from "../src/reports.ts";
 import type { SelectorEntry } from "../src/selectors.ts";
-import { canonicalSignature, hashSignature, searchSelectors, selectorIndex, wholeHex } from "../src/selectors.ts";
+import { canonicalSignature, hashSignature, searchSelectors, selectorIndex, selectorsMarkdown, wholeHex } from "../src/selectors.ts";
 import { lookupSignatures } from "../src/signatures.ts";
 import { EXAMPLE, startAnvil, startSignatureApi, tempProject } from "./helpers.ts";
 
@@ -229,6 +229,15 @@ describe("commands", () => {
 			api.stop();
 		}
 	}, 60_000);
+
+	test("as Markdown: a table for each kind, titled when there are several", () => {
+		const text = selectorsMarkdown(searchSelectors(index, "transfer"));
+		expect(text).toContain("## Functions\n\n| Function | Selector | Contracts |\n| --- | --- | --- |\n");
+		expect(text).toMatch(/\| `transfer\(address,uint256\)` \| `0xa9059cbb` \| Token, IERC20 \|\n/);
+		expect(text).toContain(`## Events\n\n| Event | Topic | Contracts |\n| --- | --- | --- |\n| \`Transfer(address,address,uint256)\` | \`${TRANSFER}\` |`);
+		expect(selectorsMarkdown(index.filter((e) => e.name === "IERC20" && e.kind === "interface"))).toStartWith("| Interface | ERC-165 id | File |");
+		expect(selectorsMarkdown(index.filter((e) => e.name === "IOnlyInherits" && e.kind === "interface"))).toContain("| `IOnlyInherits` | none |");
+	});
 
 	test("quench sizes and pragmas", async () => {
 		const sizes = await cli(["sizes", "--no-build", "--strict"]);

@@ -1,18 +1,20 @@
 // Every interface, function, event and error in the build, by selector, topic, name or signature.
 
-import { ChevronRight, Globe, Loader2, Search } from "lucide-react";
+import { Braces, ChevronRight, FileText, Globe, Loader2, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Hex } from "viem";
 import type { SelectorEntry, SelectorKind } from "../../src/selectors.ts";
-import { contractName, hashSignature, KINDS, searchSelectors, wholeHex } from "../../src/selectors.ts";
+import { contractName, hashSignature, KINDS, searchSelectors, selectorsMarkdown, wholeHex } from "../../src/selectors.ts";
 import type { OnlineSignatures } from "../../src/signatures.ts";
 import type { ContractInfo } from "../api.ts";
 import { api } from "../api.ts";
 import { useApp } from "../context.ts";
+import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { CopyButton } from "./common.tsx";
 import type { ContractTab } from "./ContractDialog.tsx";
 import { ContractDialog, loadDetail } from "./ContractDialog.tsx";
+import { ExportMenu } from "./ExportMenu.tsx";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
 
@@ -77,6 +79,7 @@ export function Selectors() {
 						</Button>
 					))}
 				</div>
+				{rows.length > 0 && <ExportRows rows={rows} kind={kind} filtered={!!kind || !!query.trim()} />}
 			</div>
 
 			{error && <p className="text-sm text-destructive">{error}</p>}
@@ -95,6 +98,21 @@ export function Selectors() {
 			{!all && rows.length > ROWS && <Button variant="outline" size="sm" className="justify-self-center" onClick={() => setAll(true)}>Show all {rows.length.toLocaleString("en-US")}</Button>}
 			{open && <ContractDialog contract={open.contract} tab={open.tab} onTab={(tab) => setOpen({ ...open, tab })} onClose={() => setOpen(undefined)} />}
 		</main>
+	);
+}
+
+/** The rows that match, all of them even when only the first are shown, as a file. */
+function ExportRows({ rows, kind, filtered }: { rows: SelectorEntry[]; kind?: SelectorKind; filtered: boolean }) {
+	const name = kind ? LABEL[kind].toLowerCase() : "selectors";
+	const one = rows.length === 1;
+	return (
+		<ExportMenu
+			title={filtered ? `The ${one ? "row that matches" : `${rows.length} rows that match`}` : `Everything in this build: ${rows.length} rows`}
+			items={[
+				{ label: "JSON", note: "each row, with its contracts", icon: <Braces />, save: () => saveFile(`${JSON.stringify(rows, null, 2)}\n`, `${name}.json`) },
+				{ label: "Markdown table", note: "for a README", icon: <FileText />, save: () => saveFile(selectorsMarkdown(rows), `${name}.md`, "text/markdown") },
+			]}
+		/>
 	);
 }
 

@@ -98,7 +98,7 @@ The list on the left shows every deployable contract and library, by folder or b
 
 ### ENS primary name
 
-Under a contract's name, quench says whether you could give it an ENS primary name after deploying it, by the rules of [ENSv2 reverse resolution](https://docs.ens.domains/ensv2/reverse-resolution):
+Under a contract's name, quench says whether you could give it an ENS primary name after deploying it, by the rules of [ENSv2 reverse resolution](https://docs.ens.domains/ensv2/reverse-resolution/#contract-account-adapters):
 
 - **Nameable via Ownable** (it has `owner()`), **IContractNamer** (`isContractNamer(address)`) or **AccessControl** (`hasRole`: the default admin, or `ENS_NAMER_ROLE`).
 - **Contract is not nameable**: it has none of them, so only the contract itself could set its name. It deploys all the same.
@@ -247,7 +247,7 @@ The *Deployments* tab lists the records on this chain, and:
 
 ## Selectors
 
-The **Selectors** tab lists every interface, function, event and error in your build, with the contracts that have each one. Search by selector, topic, calldata, name or signature. Interfaces show their ERC-165 id, open to their functions, and have **Copy ABI**. When nothing in the build matches a selector or topic, **Search online** looks it up in a public database; only then is it sent anywhere.
+The **Selectors** tab lists every interface, function, event and error in your build, with the contracts that have each one. Search by selector, topic, calldata, name or signature. Interfaces show their ERC-165 id, open to their functions, and have **Copy ABI**. When nothing in the build matches a selector or topic, **Search online** looks it up in a public database; only then is it sent anywhere. **Export** saves the rows that match, as JSON or Markdown.
 
 [`quench find` and `quench interfaces`](docs/cli.md#quench-interfaces-quench-find) do the same from the terminal.
 

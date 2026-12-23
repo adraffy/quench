@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {IContractNamer} from "./interfaces/IContractNamer.sol";
 
 /// @notice Anyone can sign it. Its ENS name can be set by the owner, or by an account the owner
-/// picks for that alone, so quench shows "Nameable via Ownable, IContractNamer".
+/// picks for that alone, so quench shows "Nameable via Ownable or IContractNamer".
 contract Guestbook is IContractNamer {
     address public owner;
     address public namer;

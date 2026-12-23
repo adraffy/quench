@@ -92,7 +92,8 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   styles.css          Tailwind + the theme tokens (light and dark), e.g. --gas, --contract, --library
   App.tsx             boot, polling (pending, verify), tabs, the contract list (by folder or by file)
   hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
-  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments (+ Export), ImportDialog, Selectors,
+  hooks/useStayPut.ts     what was clicked stays where it is when the click changes the page above it
+  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments, ExportMenu (Deployments' and Selectors' Export), ImportDialog, Selectors,
                       AbiForm, Libraries (a contract's library slots), ProxySection (behind a proxy, upgrades), Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners),
                       LabelHistory, OutBanner, AboutDialog, SettingsDialog, QuenchIcon, common.tsx + Section.tsx (shared pieces)
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)

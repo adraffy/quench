@@ -1,7 +1,7 @@
 // Constructor form generated from the ABI: one typed, controlled field per parameter.
 
 import { Loader2, Plus, Trash2, Type, Wallet, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { AbiParameter, Address } from "viem";
 import { formatEther, keccak256, numberToHex, pad, stringToHex, toBytes } from "viem";
 import { namehash } from "viem/ens";
@@ -11,6 +11,7 @@ import { api } from "../api.ts";
 import { shortAddr } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { Hex, Natspec, Ver } from "./common.tsx";
+import { SectionDivider } from "./Section.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
@@ -110,17 +111,19 @@ export function AbiForm({ params, values, onChange, ctx, docs }: {
 	docs?: Record<string, string>;
 }) {
 	return (
-		<div className="grid gap-5">
+		<div className="grid gap-4">
 			{params.map((p, i) => (
-				<ParamField
-					key={i}
-					param={p}
-					path={p.name || `arg${i}`}
-					value={values[i]}
-					onChange={(v) => onChange(values.map((x, j) => (j === i ? v : x)))}
-					ctx={ctx}
-					doc={p.name ? docs?.[p.name] : undefined}
-				/>
+				<Fragment key={i}>
+					{i > 0 && <SectionDivider />}
+					<ParamField
+						param={p}
+						path={p.name || `arg${i}`}
+						value={values[i]}
+						onChange={(v) => onChange(values.map((x, j) => (j === i ? v : x)))}
+						ctx={ctx}
+						doc={p.name ? docs?.[p.name] : undefined}
+					/>
+				</Fragment>
 			))}
 		</div>
 	);
