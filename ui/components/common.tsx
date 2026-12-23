@@ -10,14 +10,20 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 /**
  * Copy text. The Clipboard API is missing over plain http on a LAN address (not a secure context)
  * and can be refused (Safari, an unfocused page), so fall back to a selected textarea + execCommand.
+ * Text still loading is handed over as a promise: Safari refuses a copy that starts after a click's fetch.
  */
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string | Promise<string>): Promise<boolean> {
 	try {
-		await navigator.clipboard.writeText(text);
+		if (typeof text === "string") await navigator.clipboard.writeText(text);
+		else await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
 		return true;
 	} catch {}
 	const ta = document.createElement("textarea");
-	ta.value = text;
+	try {
+		ta.value = await text;
+	} catch {
+		return false; // it didn't load
+	}
 	ta.setAttribute("readonly", "");
 	ta.style.position = "fixed";
 	ta.style.opacity = "0";
@@ -31,21 +37,22 @@ export async function copyText(text: string): Promise<boolean> {
 	return ok;
 }
 
-export function CopyButton({ text, className }: { text: string; className?: string }) {
+/** An icon, or with a `label` a small button. `text` can be loaded when it's clicked. */
+export function CopyButton({ text, label, title = "copy", className }: { text: string | (() => Promise<string>); label?: string; title?: string; className?: string }) {
 	const [state, setState] = useState<"idle" | "done" | "failed">("idle");
 	return (
 		<Button
 			type="button"
 			variant="ghost"
-			size="icon-xs"
+			size={label ? "xs" : "icon-xs"}
 			className={cn("text-muted-foreground", className)}
-			title={state === "failed" ? "couldn't copy; select the text instead" : "copy"}
+			title={state !== "failed" ? title : typeof text === "string" ? "couldn't copy; select the text instead" : "couldn't copy"}
 			onClick={async () => {
-				setState((await copyText(text)) ? "done" : "failed");
+				setState((await copyText(typeof text === "string" ? text : text())) ? "done" : "failed");
 				setTimeout(() => setState("idle"), 1500);
 			}}
 		>
-			{state === "done" ? <Check className="text-success" /> : state === "failed" ? <X className="text-destructive" /> : <Copy />}
+			{state === "done" ? <Check className="text-success" /> : state === "failed" ? <X className="text-destructive" /> : <Copy />} {label}
 		</Button>
 	);
 }

@@ -23,6 +23,10 @@ import { storageLayout } from "./storage.ts";
 import { bundledProxies, bundledProxyCopy, implementationOf, proxyContract } from "./proxy.ts";
 import { checkLayout, prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
+import { interfaceReader } from "./interfaces.ts";
+import type { SelectorEntry } from "./selectors.ts";
+import { selectorIndex } from "./selectors.ts";
+import { lookupSignatures } from "./signatures.ts";
 import { nameableVia } from "./nameable.ts";
 import { chooseFolder, chooserCommand, fromProject } from "./choosefolder.ts";
 import { allowedPath, fileManager, isLocalClient, reveal } from "./reveal.ts";
@@ -184,6 +188,14 @@ function contractInfo(c: Contract, deployments: number) {
 		evmVersion: c.compiler.evmVersion ?? null,
 		deployments,
 	};
+}
+
+const indexes = new WeakMap<Contract[], SelectorEntry[]>();
+/** The build's interfaces, functions, events and errors; read once per build. */
+function selectorsOfBuild(ctx: Context): SelectorEntry[] {
+	let index = indexes.get(ctx.contracts);
+	if (!index) indexes.set(ctx.contracts, (index = selectorIndex(ctx.contracts, interfaceReader(ctx.project.root))));
+	return index;
 }
 
 /** Deployments that could fill a param of `internalType: "contract IFoo"`. */
@@ -500,6 +512,16 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			const counts = new Map<string, number>();
 			for (const r of ctx.store.all()) counts.set(r.artifact, (counts.get(r.artifact) ?? 0) + 1);
 			return json(ctx.contracts.filter((c) => !c.bundled).map((c) => contractInfo(c, counts.get(c.fqn) ?? 0)));
+		}
+		if (method === "GET" && path === "/api/selectors") return json(selectorsOfBuild(ctx));
+		if (method === "GET" && path === "/api/signatures") {
+			const hex = new URL(req.url).searchParams.get("hex")?.toLowerCase() ?? "";
+			if (!/^0x([0-9a-f]{8}|[0-9a-f]{64})$/.test(hex)) return fail(400, "not a selector or a topic");
+			try {
+				return json(await lookupSignatures(hex as Hex));
+			} catch (err) {
+				return fail(502, (err as Error).message);
+			}
 		}
 		if (method === "GET" && path === "/api/deployments") {
 			ctx.store.reload();

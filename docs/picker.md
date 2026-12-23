@@ -40,6 +40,9 @@ src/
   import.ts       records from hardhat-deploy or forge files, or by address (Import dialog, `quench import`)
   importplan.ts   the version each import gets (shared with the page)
   export.ts       records as JSON, Markdown or TypeScript (Export menu, `quench export`)
+  selectors.ts    the build's interfaces, functions, events and errors by hash (Selectors tab, `quench find`)
+  interfaces.ts   an interface's own functions, from its source (for its ERC-165 id)
+  signatures.ts   a selector or topic looked up online
   sources.ts      a contract's source files and NatSpec, from its metadata
   storage.ts      a contract's storage layout
   reveal.ts       "Show file" for a browser on this machine
@@ -52,7 +55,7 @@ ui/               React + Tailwind + shadcn/ui, bundled by Bun at startup
   App.tsx         contract list, tabs, polling, heartbeat
   wallet.ts       EIP-6963 discovery, built-in anvil wallet, chain switch, EIP-5792
   components/     DeployView (form, record, preview), AbiForm (fields per ABI type), Libraries (library slots),
-                  ContractDialog (source, ABI, storage), Deployments, Verify, LabelHistory, Header, AboutDialog,
+                  ContractDialog (source, ABI, storage), Deployments, Selectors, Verify, LabelHistory, Header, AboutDialog,
                   SettingsDialog, OutBanner
 test/
   example/        small forge project (interfaces, structs, arrays, enum, payable, two contracts in one file, two contracts with the same name,
@@ -109,6 +112,8 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/session` | chain (id, name, native currency, explorer, testnet, public RPC), RPC (redacted), CREATE2 availability and factory, verifiers, anvil info, `script` (the plan, in plan mode), `project` (its folder name), `reveal` (the file manager, for a local browser; else null), `chooseFolder` (whether it can open the system's folder dialog too) |
 | `GET /api/contracts` | `Contract[]` (minus internals) + deployment count, code size and `natspec` per contract (`natspecOf` in `src/sources.ts`: `title`, `notice`, `details`, and the constructor's as `ctor` with `params`), and `nameable` (`src/nameable.ts`: what would let someone give it an ENS name, `[]` for nothing, absent for a library or when the ABI can't tell), and `enums` (the members of each enum in its ABI, by name) |
 | `GET /api/deployments` | all records on this chain |
+| `GET /api/selectors` | every interface, function, event and error in the build (`selectorIndex` in `src/selectors.ts`), built once per build; the page searches it itself |
+| `GET /api/signatures?hex=0x…` | signatures for a selector or topic, from Sourcify or 4byte.directory (`src/signatures.ts`); only when the user clicks **Search online** |
 | `GET /api/check` | each record against the chain, and each label's latest against the build (`src/check.ts`; the Status column) |
 | `GET /api/candidates?type=IA` | deployments whose ABI implements `IA` (see below) |
 | `GET /api/ens?name=x.eth` | the name's address for this chain (`{name, address, via, error?}`), cached for a minute |
@@ -256,10 +261,11 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 
 ## UI screens
 
-- **Header:** the project's folder name (with the quench icon; for a local browser, a button that shows the folder: `Revealable` in `common.tsx`), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet (its primary ENS name when it has one); banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
+- **Header:** the project's folder name (with the quench icon; for a local browser, a button that shows the folder: `Revealable` in `common.tsx`), chain badge (a blue dot on live chains, green on testnets, dashed with a flask on anvil; the Deploy button is what turns red on mainnet), Deploy / Deployments / Selectors tabs, about (quench and Foundry versions, the compiler, project, RPC, folders), theme toggle, settings, wallet (its primary ENS name when it has one); banners for a wrong chain, for quench stopping or restarting, and for `out/` rebuilt outside quench.
 - **Left:** contract list (300px; its edge drags from 200 to 560px, double-click resets, arrow keys too; remembered per browser) with search, shown by folder (the default: the source tree, collapsible; a top folder without `src` contracts, such as `lib/`, `test/` or `script/`, starts closed, and every folder opens while searching; a file with one same-named contract is one row) or by file, with `src` / `lib` / `test` / `script` filters when more than one of them has contracts (the folder view needs none: close a folder instead). Badges: deployment count. Contracts have a blue file icon and libraries a brown book (`text-contract`, `text-library`); a contract's tooltip names the libraries it links. Abstract contracts, interfaces and internal-only libraries hidden.
 - **Main:** contract name (for a local browser, a button that shows its file, like the project's name), path and compiler, *Source*, *ABI* and *Storage* buttons, then whether it can get an ENS name ("Nameable via Ownable", or an amber "Contract is not nameable" linking to the ENS docs), then its NatSpec (`@title`, `@notice`, `@dev`, in the comment color with a left border) → *Libraries* (when it links any) → *Constructor* (its NatSpec, then each field with its `@param`) → *Initializer* or *Call on upgrade* (behind a proxy) → *Record* (label, version, recorded versions + history; whether it goes behind a proxy; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2; under a "Verify after Deploy" divider, one checkbox per verifier) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata, code size (amber from 90% of the limit, red over), warnings such as the CREATE2 ownership check, then below a divider the Download menu and Deploy). The line under the contract's name ends with its code size, colored the same way.
 - **Deployments tab:** confirming deploys first, then records on this chain: label + version, contract, full address, date, method, status (on chain, no code, or different code, plus "build differs" on a label's latest version when the build has other code; the same check as `quench check`), verification (hidden on anvil); an **Export** menu (JSON, JSON with ABIs, TypeScript, Markdown) for this chain, and **Import** for contracts deployed some other way (a folder, or an address).
+- **Selectors tab:** a search box, filters with counts (interfaces, functions, events, errors), and a row for each match: hash, kind, signature, and the contracts that have it (each opens its ABI). An interface opens to its functions, inherited ones marked. **Copy ABI** copies its ABI as JSON. When nothing matches, a signature is hashed, and a whole selector or topic gets **Search online**.
 
 ## Testing
 

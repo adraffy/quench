@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Address, Hex } from "viem";
 import { encodeFunctionData, parseAbi } from "viem";
 import { findContracts } from "../../src/artifacts.ts";
+import { startSignatureApi } from "../helpers.ts";
 import { Page, skipBrowser } from "./page.ts";
 import { CHAIN_ID, injectWallet, read, startChain, startQuench } from "./setup.ts";
 
@@ -97,6 +98,37 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		await page.click(/^Closed/, { in: "[role=listbox]" });
 		const registry = await send(/^Deploy Registry v1/, "Registry v1 deployed");
 		expect(await read(rpcUrl(), registry, call("mode"))).toBe(2n);
+	}, T);
+
+	test("selectors: found by hash and by name, else hashed or looked up online", async () => {
+		await page.click("Selectors", { in: "header" });
+		await page.fill("Search selectors", "0xa9059cbb");
+		await page.see(/transfer\(address,uint256\) Token IERC20/, { in: "main" });
+		await page.fill("Search selectors", "ierc20");
+		await page.click("IERC20 6", { in: "main" });
+		await page.see(/0x70a08231 balanceOf\(address\)/, { in: "main" });
+		await page.evaluate("void (navigator.clipboard.write = async ([item]) => { window.__copied = await (await item.getType('text/plain')).text(); })");
+		await page.click("Copy ABI", { in: "main" });
+		const copied = await page.until("the ABI to be copied", () => page.evaluate<string>("window.__copied"));
+		expect(encodeFunctionData({ abi: JSON.parse(copied), functionName: "balanceOf", args: [`0x${"11".repeat(20)}`] })).toStartWith("0x70a08231");
+		await page.fill("Search selectors", "resolve(bytes name, bytes data)");
+		await page.see(/resolve\(bytes,bytes\) as a function or error 0x9061b923 as an event 0x9061b923[0-9a-f]{56}/, { in: "main" });
+		const signatures = startSignatureApi();
+		try {
+			await page.fill("Search selectors", "0x9061b923");
+			await page.see("Nothing in this build matches", { in: "main" });
+			expect(signatures.requests).toHaveLength(0);
+			await page.click("Search online", { in: "main" });
+			await page.see(/resolve\(bytes,bytes\) A function or error, from Sourcify/, { in: "main" });
+		} finally {
+			signatures.stop();
+		}
+		await page.fill("Search selectors", "transfer(");
+		await page.click("Functions 1", { in: "main" });
+		await page.click("Token", { in: "main" });
+		await page.see(/Write · \d+/i, { in: "[role=dialog]" });
+		await page.click("Close", { in: "[role=dialog]" });
+		await page.click("Deploy", { in: "header" });
 	}, T);
 
 	test("a reply that's cut off part-way is a failed request, not data", async () => {
@@ -205,6 +237,29 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		// Treasury may have versions from the tests above: this is the next one
 		await page.see(/Treasury v\d+\s*imported/);
 		await page.click("Deploy", { in: "header" });
+	}, T);
+
+	test("after a rebuild: the new functions, and the new ABI rather than the one loaded before", async () => {
+		await page.evaluate("void (navigator.clipboard.write = async ([item]) => { window.__copied = await (await item.getType('text/plain')).text(); })");
+		const copy = async () => {
+			await page.evaluate("void (window.__copied = undefined)");
+			await page.click("Copy ABI", { in: "main" });
+			return page.until("the ABI to be copied", () => page.evaluate<string>("window.__copied"));
+		};
+		await page.click("Selectors", { in: "header" });
+		await page.click(/^All/, { in: "main" });
+		await page.fill("Search selectors", "IERC20");
+		expect(await copy()).not.toContain("addedLater");
+
+		const file = join(q.dir, "src/interfaces/IERC20.sol");
+		writeFileSync(file, `${readFileSync(file, "utf8")}\ninterface IERC20Later is IERC20 { function addedLater() external; }\n`.replace(/interface IERC20 \{/, "interface IERC20 {\n    error addedLaterError();"));
+		const { origin, hash } = new URL(q.url);
+		const res = await fetch(`${origin}/api/rebuild`, { method: "POST", headers: { authorization: `Bearer ${hash.slice(3)}`, "content-type": "application/json" }, body: "{}" });
+		expect(res.status).toBe(200);
+		await page.fill("Search selectors", "addedLater()");
+		await page.see(/function 0x[0-9a-f]{8} addedLater\(\)/, { in: "main" });
+		await page.fill("Search selectors", "0x36372b07");
+		expect(await copy()).toContain("addedLaterError");
 	}, T);
 });
 

@@ -50,7 +50,7 @@ export function ContractButtons({ contract }: { contract: ContractInfo }) {
 	);
 }
 
-function ContractDialog({ contract, tab, onTab, onClose }: { contract: ContractInfo; tab: ContractTab; onTab(t: ContractTab): void; onClose(): void }) {
+export function ContractDialog({ contract, tab, onTab, onClose }: { contract: ContractInfo; tab: ContractTab; onTab(t: ContractTab): void; onClose(): void }) {
 	const [detail, setDetail] = useState<Detail>();
 	const [error, setError] = useState<string>();
 	useEffect(() => {
@@ -380,6 +380,12 @@ const loadLayout = (id: string) => {
 		layouts.set(id, p);
 	}
 	return p;
+};
+
+/** After a rebuild: what was loaded describes the build before it. */
+export const forgetDetails = () => {
+	details.clear();
+	layouts.clear();
 };
 
 const declaredIn = (fqn: string) => fqn.slice(fqn.lastIndexOf(":") + 1);

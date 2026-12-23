@@ -61,3 +61,35 @@ export function startKeyApi() {
 		},
 	};
 }
+
+/** A stand-in for Sourcify's signature database; online searches go here until `stop`. */
+export function startSignatureApi() {
+	const requests: string[] = [];
+	const known: Record<string, { name: string; filtered?: boolean; hasVerifiedContract?: boolean }[]> = {
+		"0x9061b923": [{ name: "junk_1234(bytes)", filtered: true }, { name: "notWhatHashes(uint256)" }, { name: "resolve(bytes,bytes)", hasVerifiedContract: true }],
+		"0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef": [{ name: "Transfer(address,address,uint256)" }],
+	};
+	const server = Bun.serve({
+		port: 0,
+		fetch(req) {
+			const url = new URL(req.url);
+			requests.push(url.pathname + url.search);
+			const kind = url.searchParams.has("event") ? "event" : "function";
+			const hex = url.searchParams.get(kind)!;
+			if (hex.startsWith("0x500")) return new Response("oops", { status: 500 });
+			return Response.json({ ok: true, result: { function: {}, event: {}, [kind]: { [hex]: known[hex] ?? null } } });
+		},
+	});
+	const url = `http://127.0.0.1:${server.port}`;
+	const was = process.env.QUENCH_SIGNATURES_API;
+	process.env.QUENCH_SIGNATURES_API = url;
+	return {
+		url,
+		requests,
+		stop() {
+			if (was === undefined) delete process.env.QUENCH_SIGNATURES_API;
+			else process.env.QUENCH_SIGNATURES_API = was;
+			void server.stop(true);
+		},
+	};
+}
