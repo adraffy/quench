@@ -97,6 +97,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
                       LabelHistory, OutBanner, AboutDialog, SettingsDialog, QuenchIcon, common.tsx + Section.tsx (shared pieces)
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   lib/format.ts       amounts (fmtUnits, fmtNative, fmtFee, fmtUsd, fmtGwei); lib/ens.ts primary names; lib/storage.ts per-browser preferences
+  lib/docs.ts         the docs sections the page links to (`HelpLink`)
   lib/theme.ts        light/dark (follows the system until picked); lib/utils.ts cn()
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
@@ -138,7 +139,7 @@ test/
 
 ## UI conventions
 
-- Build from the shadcn components in `ui/components/ui/` and the helpers in `components/common.tsx` and `Section.tsx`: `Section` (titled card), `Row` (right-aligned label column), `Hex` (address/hash with copy + explorer), `Ver` (versions, always in the version color), `CopyButton`, `Hint`, `ContractIcon` (a contract's or library's icon, in its color), `ShowFile` (a button that reveals a file, for a browser on quench's machine), `Revealable` (an icon and name that reveal a file or folder when clicked, used for the project and contract names), `Natspec` (a NatSpec comment: `text-comment`, line breaks kept, backticks as code).
+- Build from the shadcn components in `ui/components/ui/` and the helpers in `components/common.tsx` and `Section.tsx`: `Section` (titled card), `Row` (right-aligned label column), `Hex` (address/hash with copy + explorer), `HelpLink` (a "?" to the docs; `Section` and `SectionDivider` take `help`), `Ver` (versions, always in the version color), `CopyButton`, `Hint`, `ContractIcon` (a contract's or library's icon, in its color), `ShowFile` (a button that reveals a file, for a browser on quench's machine), `Revealable` (an icon and name that reveal a file or folder when clicked, used for the project and contract names), `Natspec` (a NatSpec comment: `text-comment`, line breaks kept, backticks as code).
 - Colors come from theme tokens (`text-success`, `text-warning`, `text-destructive`, `text-primary`, `text-version`); amounts always use theirs: `text-gas` (gas), `text-mint` (ether / native), `text-usd` (USD), `text-value` (argument and prompt values); plan unit names are `text-unit`; contract and library icons are `text-contract` and `text-library`; NatSpec comments are `text-comment`. In the Selectors tab a hash and its kind take the kind's color (`text-kind-interface`, `-function`, `-event`, `-error`). Light and dark both need to work.
 - Amounts: `fmtUnits` / `fmtNative` / `fmtFee` / `fmtUsd` / `fmtGwei` in `ui/lib/format.ts`.
 - Check UI changes in a browser at a desktop width (~1400px) and a narrow one before calling them done.
@@ -148,7 +149,7 @@ test/
 - `bun test` spins up anvil instances (`startAnvil`, on ports the OS picks) and copies `test/example` to temp dirs; tests must not touch the real `~/.config/quench` (set `QUENCH_CONFIG_DIR`) or the repo's `test/example/deployments/`.
 - Prefer integration tests against anvil over mocks: real `forge build` output, real transactions.
 - A fake viem transport (`custom(...)`) that refuses a method should pass `{ retryCount: 0 }`: viem otherwise retries it with backoff, about 1s per refusal.
-- Browser tests (`test/browser/`) use `Bun.WebView`: the system's WebKit on macOS, Chrome elsewhere (skipped if there's none, except in CI). Find things by their visible text or label, in a section by its title (`{ in: "Preview" }`); every action waits, so no sleeps. A new field needs a label (`htmlFor`, or `aria-label`). A wait that times out prints the page's text and saves a screenshot; an error the page logs fails the test. They cover the main flows; put logic in `ui/lib/` or the server and test it there.
+- Browser tests (`test/browser/`) use `Bun.WebView`: the system's WebKit on macOS, Chrome elsewhere (skipped if there's none, except in CI). Find things by their visible text or label, in a section by its title (`{ in: "Preview" }`); every action waits, and a click the page moves away from is aimed again, so no sleeps. A new field needs a label (`htmlFor`, or `aria-label`). A wait that times out prints the page's text and saves a screenshot; an error the page logs fails the test. They cover the main flows; put logic in `ui/lib/` or the server and test it there.
 - CLI behavior is tested by spawning `src/cli.ts` (`test/cli.test.ts`); keep messages there in sync with the code.
 - CI (`.github/workflows/ci.yml`: two jobs on Ubuntu, `test` with `bun run check` and `bun run test:server`, `browser` with `bun run test:browser`; pinned Bun and Foundry) has no public RPCs to rely on: tests use local anvil only. A test that needs a real chain must skip unless `QUENCH_NETWORK_TESTS=1`. (forge still downloads solc and its release list, which CI allows.)
 
@@ -158,8 +159,8 @@ When behavior changes, update the one place that covers it, and link to it from 
 
 - `README.md`: what quench does and how to use the page. Its command table is one line per command.
 - `docs/cli.md`: every command and option. A test checks that everything in `quench --help` is there.
-- `docs/script.md`: writing plans, and how they work.
-- `docs/picker.md`: how the picker and the server work. `docs/plan.md`: the overall design and what's next.
+- `docs/plans.md`: writing plans, and how they work.
+- `docs/picker.md`: how the picker and the server work. `docs/design.md`: the overall design and what's next.
 - This file: the layout. A new file needs a line above.
 
 Write plainly: short sentences, concrete examples, no marketing.

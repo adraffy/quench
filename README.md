@@ -18,7 +18,7 @@ Browser-signed deployments for [Foundry](https://getfoundry.sh) projects. Run on
 - **Your build, searchable**: selectors, interface ids, events, errors, code sizes, source and storage layouts.
 - **`--anvil`** for a throwaway local chain or fork, with test accounts.
 
-Status: early, but both modes work end to end. See [docs/plan.md](docs/plan.md) for the design and what's next.
+Status: early, but both modes work end to end. See [docs/design.md](docs/design.md) for the design and what's next.
 
 ## Requirements
 
@@ -143,7 +143,7 @@ The proxy's record has the implementation's ABI, so its address works as the con
 - **Blocked:** a moved, removed or retyped variable. Tick **Upgrade anyway** only if the change is intended (the call on upgrade migrates the data, say).
 - **Warned only:** a renamed variable.
 
-In a plan, `.deploy(…, { proxy: true })` and `.upgrade("box", "Box", "BoxV2", { call: "migrate", args: [5] })` do the same (see [docs/script.md](docs/script.md)). Transparent proxies (with a ProxyAdmin) aren't supported yet.
+In a plan, `.deploy(…, { proxy: true })` and `.upgrade("box", "Box", "BoxV2", { call: "migrate", args: [5] })` do the same (see [docs/plans.md](docs/plans.md)). Transparent proxies (with a ProxyAdmin) aren't supported yet.
 
 ### Source, ABI and storage
 
@@ -212,7 +212,7 @@ QUENCH_FROM_8453=0xYourBaseSafe
 
 CREATE deployments can't go through a Safe.
 
-[docs/script.md](docs/script.md) covers writing plans: every unit, contract handles, editor types, batches and resuming.
+[docs/plans.md](docs/plans.md) covers writing plans: every unit, contract handles, editor types, batches and resuming.
 
 ## ENS names
 
@@ -297,4 +297,4 @@ bun run test:browser             # …only the ones that drive the page in a bro
 
 `bun run try` runs quench on [`test/example`](test/example), a Foundry project with a contract or a plan for each feature: libraries, proxies and upgrades, enums, a payable constructor, an owner set from `msg.sender`, ENS naming. Any quench flags go after it; with no `--anvil` or `--chain`, it's mainnet. Restart it after editing quench's code. Records from real chains go to `test/example/deployments/`, which git ignores.
 
-[docs/cli.md](docs/cli.md) is the command reference. Design notes: [plan.md](docs/plan.md) (overall), [picker.md](docs/picker.md) (picker mode) and [script.md](docs/script.md) (deployment plans). [AGENTS.md](AGENTS.md) has the layout, conventions and how to test.
+[docs/cli.md](docs/cli.md) is the command reference. Design notes: [design.md](docs/design.md) (overall), [picker.md](docs/picker.md) (picker mode) and [plans.md](docs/plans.md) (deployment plans). [AGENTS.md](AGENTS.md) has the layout, conventions and how to test.

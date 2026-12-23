@@ -97,7 +97,7 @@ quench deploy/example.ts --dry --set symbol=EXX # a value for a prompt
 
 Without `--from`, the sender is `QUENCH_FROM_<chainId>`, else the last deployer on record, else a funded placeholder. The [options above](#options) work too. `quench new` and `quench types` write `.quench/quench.d.ts`, and a `tsconfig.json` that maps `"quench"` to it if the project has none; otherwise they print the line to add. They also add `.quench/` to an existing `.gitignore`.
 
-[script.md](script.md) covers writing plans.
+[plans.md](plans.md) covers writing plans.
 
 ## Records
 

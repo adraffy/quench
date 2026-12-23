@@ -19,7 +19,7 @@ export function VerifyChoices({ title, value, onChange }: { title: string; value
 	const { session, openSettings } = useApp();
 	return (
 		<div className="grid gap-2 text-sm">
-			<SectionDivider title={title} />
+			<SectionDivider title={title} help="verification" />
 			<div className="grid gap-1.5">
 				{(Object.keys(session.verifiers) as Verifier[]).map((v) => {
 					const why = session.verifiers[v];

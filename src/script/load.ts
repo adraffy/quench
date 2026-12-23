@@ -23,7 +23,7 @@ export function registerQuenchModule() {
 /** Import a deployment script and return its plan (the default export). */
 export async function loadScript(path: string): Promise<{ units: UnitDef[] }> {
 	const file = resolve(path);
-	if (!existsSync(file)) throw new QuenchError(`no such script: ${path}`);
+	if (!existsSync(file)) throw new QuenchError(`no such plan: ${path}`);
 	registerQuenchModule();
 	let mod: { default?: unknown };
 	try {

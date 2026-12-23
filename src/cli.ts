@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { homedir, hostname } from "node:os";
+import { constants, homedir, hostname } from "node:os";
 import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -395,7 +395,7 @@ async function main() {
 					`commands: ${Object.keys(COMMANDS).join(", ")} · run ${c.bold("quench --help")} for options`,
 			);
 		}
-		if (rest.length) throw new QuenchError(`one script at a time (got ${positionals.join(", ")})`);
+		if (rest.length) throw new QuenchError(`one plan at a time (got ${positionals.join(", ")})`);
 		if (await runScript(first, values)) return; // serving the plan
 		// don't wait for idle HTTP keep-alive sockets to time out
 		process.exit(process.exitCode ?? 0);
@@ -502,14 +502,26 @@ function serve(ctx: AppContext, listen: ServerOptions, values: Values): QuenchSe
 	if (open && !openBrowser(server.url)) console.log(c.yellow(`  couldn't open a browser; open the URL yourself`));
 	console.log(c.gray(`  Ctrl-C to stop`));
 
-	const stop = async () => {
+	stop = async () => {
 		await server.stop();
 		ctx.cleanup();
 		process.exit(0);
 	};
-	process.on("SIGINT", stop);
-	process.on("SIGTERM", stop);
 	return server;
+}
+
+/** What a signal does: exit, or once the page is up (serve), finish what the server is doing first. */
+let stop = (signal: NodeJS.Signals): unknown => process.exit(128 + constants.signals[signal]);
+
+/**
+ * Killed by a signal, a process skips its "exit" handlers, which stop anvil and remove temp folders.
+ * Closing the terminal is one too (SIGHUP), but under nohup, which leaves no terminal to print to,
+ * quench has to keep running.
+ */
+function stopOnSignals() {
+	const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
+	if (process.stdout.isTTY || process.stderr.isTTY) signals.push("SIGHUP");
+	for (const s of signals) process.on(s, () => stop(s));
 }
 
 /** `--set key=value` → { key: value }; values that look like JSON arrays/objects are parsed. */
@@ -537,7 +549,7 @@ async function runScript(path: string, values: Values): Promise<boolean> {
 	const listen = dry ? {} : serverOptions(values);
 	const from = values.from as string | undefined;
 	if (from !== undefined && !isAddress(from, { strict: false }) && !looksLikeName(from)) throw new QuenchError(`--from: not an address or an ENS name: ${from}`);
-	if (!existsSync(resolve(path))) throw new QuenchError(`no such script: ${path}`);
+	if (!existsSync(resolve(path))) throw new QuenchError(`no such plan: ${path}`);
 	const say = (s: string) => (json ? process.stderr.write(s) : process.stdout.write(s));
 	if (!values["no-build"]) say(c.gray("  forge build…"));
 	const ctx = await createContext({
@@ -635,6 +647,7 @@ async function newCommand(path: string | undefined, values: Values) {
 	console.log(`  next: ${c.bold(`quench ${rel(r.plan)} --dry`)}`);
 }
 
+stopOnSignals();
 main().catch((err) => {
 	if (err instanceof QuenchError) {
 		console.error(`${c.red("quench:")} ${err.message}`);

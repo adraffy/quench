@@ -164,6 +164,18 @@ export function quenchVersion(pkgRoot = PKG_ROOT): string {
 	return version;
 }
 
+/** Where this quench's own docs are on GitHub: at its commit, or its release's tag; a checkout's commit may not be pushed. */
+export function docsUrl(install: InstallKind, installed: string | undefined): string {
+	const github = install.kind === "bun-global" ? /^github:/.test(install.spec) : false;
+	const ref = install.kind !== "bun-global" || !installed ? "main" : github ? installed : `v${installed}`;
+	return `https://github.com/adraffy/quench/blob/${ref}/`;
+}
+
+export function installedDocsUrl(pkgRoot = PKG_ROOT): string {
+	const how = detectInstall(pkgRoot);
+	return docsUrl(how, how.kind === "bun-global" ? installedVersion(how.globalDir) : undefined);
+}
+
 /** Which quench this is: package version, commit, and how it was installed. */
 export async function versionInfo(pkgRoot = PKG_ROOT): Promise<{ version: string; commit?: string; how: string; dir: string }> {
 	const version = quenchVersion(pkgRoot);

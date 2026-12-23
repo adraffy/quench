@@ -1,4 +1,4 @@
-# quench — plan
+# quench — design
 
 A browser-signed deployment tool for Foundry projects. Run one command in a forge repo, open the URL, connect a wallet, deploy.
 
@@ -89,7 +89,7 @@ deployments/
 
 - A record is only ever changed in two ways: its verification status, and a proxy's upgrades (which keep a list of what they changed). So history is kept and git merges don't conflict. Dot-folders aren't labels.
 - **Label** defaults to the contract name. Set it explicitly (`as: "USDC"`) when the same contract is deployed for different purposes, or to keep a stable label across a contract rename.
-- **Run journals** record every transaction a plan run sends, so an interrupted run's transactions aren't sent again (see [script.md](script.md#journal-resume)).
+- **Run journals** record every transaction a plan run sends, so an interrupted run's transactions aren't sent again (see [plans.md](plans.md#journal-resume)).
 
 ### Record
 
@@ -197,7 +197,7 @@ So deploying a new version is a one-character edit (`version: 2`), and nothing i
 
 **From a Safe:** with `--from <safe>`, step 3 is **Export for Safe** instead: a Transaction Builder file the owners load, sign and execute in the Safe app. The next simulation finds the Safe's transaction on chain, and **Record** writes the deployments from it.
 
-Details in [script.md](script.md).
+Details in [plans.md](plans.md).
 
 ## Verification
 

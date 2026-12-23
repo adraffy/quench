@@ -80,7 +80,7 @@ test("unknown commands get a suggestion, not the script-mode message", () => {
 test("a .ts argument is a script; a missing one is a clear error", () => {
 	const r = quench("deploy/nope.ts", "--dry");
 	expect(r.code).toBe(1);
-	expect(r.err).toContain("no such script: deploy/nope.ts");
+	expect(r.err).toContain("no such plan: deploy/nope.ts");
 });
 
 test("plan options without a plan are an error", () => {

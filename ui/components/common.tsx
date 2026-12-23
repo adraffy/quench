@@ -1,7 +1,9 @@
-import { BookMarked, Check, Copy, ExternalLink, FileCode2, FolderSearch, X } from "lucide-react";
+import { BookMarked, Check, CircleQuestionMark, Copy, ExternalLink, FileCode2, FolderSearch, X } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError } from "../api.ts";
 import { useApp } from "../context.ts";
+import type { DocsTopic } from "../lib/docs.ts";
+import { DOCS } from "../lib/docs.ts";
 import { shortAddr } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
@@ -87,6 +89,15 @@ export function Hint({ children, tip }: { children: React.ReactNode; tip: React.
 			<TooltipContent className="max-w-xs">{tip}</TooltipContent>
 		</Tooltip>
 	);
+}
+
+/** A "?" that opens the part of the docs about something, or a text link when it has children. */
+export function HelpLink({ topic, children }: { topic: DocsTopic; children?: React.ReactNode }) {
+	const { session } = useApp();
+	const { path, about } = DOCS[topic];
+	const link = { href: session.docs + path, target: "_blank", rel: "noreferrer", title: `Docs: ${about}` };
+	if (children) return <a {...link} className="inline-flex items-center gap-1 underline-offset-2 hover:underline">{children} <ExternalLink className="size-3 opacity-50" /></a>;
+	return <a {...link} aria-label={link.title} className="text-muted-foreground hover:text-foreground"><CircleQuestionMark className="size-3.5!" /></a>;
 }
 
 export function Row({ label, children, className, wide = false }: { label: React.ReactNode; children: React.ReactNode; className?: string; wide?: boolean }) {

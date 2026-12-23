@@ -388,7 +388,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								? "On anvil, records are kept in a temp folder until quench exits (not saved to deployments/)."
 								: <>Saved to <span className="font-mono">deployments/{session.chain.id}/{label}/v{version}.json</span></>}
 						</p>
-						<SectionDivider title="Proxy" />
+						<SectionDivider title="Proxy" help="proxy" />
 						<label className="flex items-start gap-2 text-sm">
 							<Checkbox className="mt-0.5" checked={proxyOn} onCheckedChange={(c) => setProxy({ on: c === true })} />
 							<span>
@@ -411,7 +411,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							/>
 						)}
 						{proxyOn && !upgradeChosen && <ProxyKindChoice kind={kind} owner={owner} contract={contract.name} upgradesItself={defaultKind(writes?.fns) === "erc1967"} hasOwner={contract.nameable?.includes("Ownable") ?? false} className={proxies.length ? "pl-12" : "pl-6"} onChange={setProxy} ctx={formCtx} />}
-						<SectionDivider title="Creation Method" />
+						<SectionDivider title="Creation Method" help="creation" />
 						<div className="grid gap-1.5">
 							<div className="grid gap-2 text-sm">
 								<label className={cn("flex items-center gap-2", !canCreate && "opacity-50")}>
@@ -432,7 +432,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						)}
 						{!session.anvil && isSolarVersion(contract.compiler) && (
 							<>
-								<SectionDivider title="Verify after Deploy" />
+								<SectionDivider title="Verify after Deploy" help="verification" />
 								<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
 									<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
 									<span>{SOLAR_VERIFY_HINT}</span>
