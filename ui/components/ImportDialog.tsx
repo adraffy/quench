@@ -5,7 +5,7 @@ import type { ImportCandidate, ImportProgress, ImportResult, ImportSource } from
 import { api } from "../api.ts";
 import { useApp } from "../context.ts";
 import { cn } from "../lib/utils.ts";
-import { ContractIcon, Hex, Ver } from "./common.tsx";
+import { ContractIcon, HelpLink, Hex, Ver } from "./common.tsx";
 import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
@@ -118,7 +118,7 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 			<DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] sm:max-w-4xl">
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2"><Import className="size-4" /> Import deployments on {session.chain.name}</DialogTitle>
-					<DialogDescription>Record contracts that were deployed some other way. Their files aren't changed.</DialogDescription>
+					<DialogDescription>Record contracts that were deployed some other way. Their files aren't changed. <HelpLink topic="import">How it works</HelpLink></DialogDescription>
 				</DialogHeader>
 
 				<div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">

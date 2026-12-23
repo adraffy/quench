@@ -50,7 +50,7 @@ export function LibrariesSection({ contract, picks, onChange, used, errors, veri
 	const missing = (slots ?? []).filter(notDeployed);
 	const nested = missing.some((s) => app.contracts.find((c) => c.id === s.contract)?.links?.length);
 	return (
-		<Section title="Libraries" icon={<BookMarked />}>
+		<Section title="Libraries" icon={<BookMarked />} help="libraries">
 			<div className="grid gap-4">
 				{(missing.length > 1 || nested) && (
 					<DeployAll

@@ -53,6 +53,7 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 	test("a contract: the form's errors, the preview, the deploy, its record", async () => {
 		await pick("Token");
 		await page.see("Needs decimals_, supply, holder", { in: "Preview" });
+		expect(await page.evaluate<string>(`document.querySelector("[aria-label='Docs: verification'], [aria-label='Docs: proxies and upgrades']")?.href`)).toBe("https://github.com/adraffy/quench/blob/main/README.md#behind-a-proxy");
 		expect(await page.enabled("Deploy", { in: "Preview" })).toBe(false);
 		await page.fill("name_", "Browser");
 		await page.fill("symbol_", "BRW");

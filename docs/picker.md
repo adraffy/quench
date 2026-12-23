@@ -1,6 +1,6 @@
 # Picker mode
 
-How `quench` with no plan works: pick a contract, fill the constructor, deploy, record, verify. Overall design in [plan.md](plan.md).
+How `quench` with no plan works: pick a contract, fill the constructor, deploy, record, verify. Overall design in [design.md](design.md).
 
 The artifact details below were checked against forge 1.10.1 output.
 
@@ -69,7 +69,7 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 
 | Route | Purpose |
 |---|---|
-| `GET /api/session` | chain (id, name, native currency, explorer, testnet, public RPC), RPC (redacted), CREATE2 availability and factory, verifiers, anvil info, `script` (the plan, in plan mode), `project` (its folder name), `reveal` (the file manager, for a local browser; else null), `chooseFolder` (whether it can open the system's folder dialog too) |
+| `GET /api/session` | chain (id, name, native currency, explorer, testnet, public RPC), RPC (redacted), CREATE2 availability and factory, verifiers, anvil info, `script` (the plan, in plan mode), `project` (its folder name), `reveal` (the file manager, for a local browser; else null), `chooseFolder` (whether it can open the system's folder dialog too), `docs` (this version's docs on GitHub: the installed commit, the release's tag, or `main` for a checkout) |
 | `GET /api/contracts` | `Contract[]` (minus internals) + deployment count, code size and `natspec` per contract (`natspecOf` in `src/sources.ts`: `title`, `notice`, `details`, and the constructor's as `ctor` with `params`), and `nameable` (`src/nameable.ts`: what would let someone give it an ENS name, `[]` for nothing, absent for a library or when the ABI can't tell), and `enums` (the members of each enum in its ABI, by name) |
 | `GET /api/deployments` | all records on this chain |
 | `GET /api/selectors` | every interface, function, event and error in the build (`selectorIndex` in `src/selectors.ts`), built once per build; the page searches it itself |
@@ -103,9 +103,9 @@ All JSON. BigInts are decimal strings. Every request must carry the token from t
 | `GET /api/import/progress` | how far that look or import is, in contracts, and whether it's waiting for an RPC that limits requests (`src/patience.ts`) |
 | `POST /api/import` | `{ rows: [{ id, label }] }` records the chosen ones; each has its record or its error |
 | `GET /api/about` | versions (quench; Foundry from `forge --version`; compilers) and where things are (project, records, settings, RPC) |
-| `/api/plan…`, `/api/run…` | plan mode: see [script.md](script.md#server--ui) |
+| `/api/plan…`, `/api/run…` | plan mode: see [plans.md](plans.md#server--ui) |
 
-In picker mode the **browser** drives: prepare → wallet → submitted. (In plan mode the server drives; see [script.md](script.md).)
+In picker mode the **browser** drives: prepare → wallet → submitted. (In plan mode the server drives; see [plans.md](plans.md).)
 
 Once a transaction is submitted the server owns it: it waits for the receipt, checks it, and writes the record, even if the page navigates away; the entry is saved in `deployments/<chainId>/.pending/` until then. For CREATE, the server checks `from`, `data` and `value` against the prepared tx; for CREATE2, code at the predicted address proves the deployment (this also works for smart accounts, whose tx goes through the account, not the factory).
 
@@ -226,6 +226,7 @@ Etherscan key from `ETHERSCAN_API_KEY` (shell, project `.env`, or quench's globa
 - **Main:** contract name (for a local browser, a button that shows its file, like the project's name), path and compiler, *Source*, *ABI* and *Storage* buttons, then whether it can get an ENS name ("Nameable via Ownable", or an amber "Contract is not nameable" linking to the ENS docs), then its NatSpec (`@title`, `@notice`, `@dev`, in the comment color with a left border) → *Libraries* (when it links any) → *Constructor* (its NatSpec, then each field with its `@param`) → *Initializer* or *Call on upgrade* (behind a proxy) → *Record* (label, version, recorded versions + history; whether it goes behind a proxy; under a "Creation Method" divider, CREATE or CREATE2 and the salt for CREATE2; under a "Verify after Deploy" divider, one checkbox per verifier) → *Preview* (sticky: a "No browser wallet found" alert when there's none, predicted address, salt, record, gas, fee, L1 data on rollups, cost, calldata, code size (amber from 90% of the limit, red over), warnings such as the CREATE2 ownership check, then below a divider the Download menu and Deploy). The line under the contract's name ends with its code size, colored the same way.
 - **Deployments tab:** confirming deploys first, then records on this chain: label + version, contract, full address, date, method, status (on chain, no code, or different code, plus "build differs" on a label's latest version when the build has other code; the same check as `quench check`), verification (hidden on anvil); an **Export** menu (JSON, JSON with ABIs, TypeScript, Markdown) for this chain, and **Import** for contracts deployed some other way (a folder, or an address).
 - **Selectors tab:** a search box, filters with counts (interfaces, functions, events, errors), and a row for each match: hash, kind, signature, and the contracts that have it (each opens its ABI). An interface opens to its functions, inherited ones marked. **Copy ABI** copies its ABI as JSON. When nothing matches, a signature is hashed, and a whole selector or topic gets **Search online**.
+- **Help:** a "?" beside *Libraries*, *Proxy*, *Creation Method* and *Verify after Deploy* opens that part of the docs, as do links in the Import dialog, in a Safe plan's summary, and in the (i) dialog (`HelpLink`; the sections are in `ui/lib/docs.ts`).
 
 ## Testing
 

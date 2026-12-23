@@ -1,8 +1,9 @@
-// The docs name every command and option, and their links lead somewhere.
+// The docs name every command and option, and their links (and the page's) lead somewhere.
 
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { DOCS as LINKED } from "../ui/lib/docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
@@ -24,7 +25,7 @@ test("docs/cli.md has everything in `quench --help`, and the README's table ever
 	expect(options.filter((o) => !new RegExp(`${o}(?![a-z-])`).test(cli))).toEqual([]);
 });
 
-test("links between the docs lead to a file and a heading that exist", () => {
+test("links between the docs, and from the page, lead to a file and a heading that exist", () => {
 	const broken: string[] = [];
 	for (const doc of DOCS) {
 		const own = anchors(read(doc));
@@ -35,6 +36,11 @@ test("links between the docs lead to a file and a heading that exist", () => {
 			const path = file ? relative(ROOT, join(ROOT, dirname(doc), file)) : doc;
 			if (!existsSync(join(ROOT, path)) || (anchor && !anchors(read(path)).includes(anchor))) broken.push(`${doc}: ${target}`);
 		}
+	}
+	// the page's help links
+	for (const { path } of Object.values(LINKED)) {
+		const [file, anchor] = path.split("#") as [string, string?];
+		if (!DOCS.includes(file) || (anchor && !anchors(read(file)).includes(anchor))) broken.push(`ui/lib/docs.ts: ${path}`);
 	}
 	expect(broken).toEqual([]);
 });

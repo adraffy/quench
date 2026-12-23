@@ -6,7 +6,7 @@ import type { About } from "../api.ts";
 import { api } from "../api.ts";
 import { useApp } from "../context.ts";
 import { compilerLabel } from "../lib/format.ts";
-import { Row, ShowFile } from "./common.tsx";
+import { HelpLink, Row, ShowFile } from "./common.tsx";
 import { QuenchIcon } from "./QuenchIcon.tsx";
 import { Button } from "./ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
@@ -55,6 +55,13 @@ function AboutDialog({ onClose }: { onClose(): void }) {
 								<Link href={REPO}>{info.quench.version}{info.quench.commit ? ` (${info.quench.commit})` : ""}</Link>
 							</Row>
 							<Row wide label="Foundry">{info.foundry ? <Link href={FOUNDRY}>{info.foundry}</Link> : <span className="text-muted-foreground">forge not found</span>}</Row>
+							<Row wide label="Docs">
+								<span className="flex flex-wrap gap-x-3">
+									<HelpLink topic="overview">Overview</HelpLink>
+									<HelpLink topic="commands">Commands</HelpLink>
+									<HelpLink topic="plans">Writing plans</HelpLink>
+								</span>
+							</Row>
 							{info.compilers.length > 0 && <Row wide label="Compiler">{info.compilers.map(compilerLabel).join(", ")}</Row>}
 						</div>
 						<div className="grid gap-1.5 border-t pt-4">

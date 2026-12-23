@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { detectInstall, githubRepo, installedVersion, isWanted, latestVersion, upgradeSpec } from "../src/upgrade.ts";
+import { detectInstall, docsUrl, githubRepo, installedVersion, isWanted, latestVersion, upgradeSpec } from "../src/upgrade.ts";
 
 function fakeGlobal(spec: string, lockEntry: string) {
 	const bun = mkdtempSync(join(tmpdir(), "quench-bun-"));
@@ -29,6 +29,15 @@ test("detects an npm global install and its version", () => {
 test("a git checkout is not upgraded in place", () => {
 	expect(detectInstall(join(import.meta.dir, ".."))).toMatchObject({ kind: "checkout" });
 	expect(detectInstall(mkdtempSync(join(tmpdir(), "quench-x-")))).toMatchObject({ kind: "unknown" });
+});
+
+test("the docs of the installed version: its commit, its release's tag, or main", () => {
+	const install = (spec: string) => ({ kind: "bun-global", globalDir: "/x", spec }) as const;
+	const ref = (...args: Parameters<typeof docsUrl>) => docsUrl(...args).match(/^https:\/\/github\.com\/adraffy\/quench\/blob\/(.+)\/$/)?.[1];
+	expect(ref(install("github:adraffy/quench"), "b4c2f09")).toBe("b4c2f09");
+	expect(ref(install("^0.1.0"), "0.1.3")).toBe("v0.1.3");
+	expect(ref(install("^0.1.0"), undefined)).toBe("main");
+	expect(ref({ kind: "checkout", dir: "/x" }, undefined)).toBe("main");
 });
 
 test("upgradeSpec: latest main for GitHub (dropping a pinned commit), latest for npm", () => {

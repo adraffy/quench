@@ -16,7 +16,7 @@ import { memberOf } from "../../src/values.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { oversizedBatch } from "../../src/script/batch.ts";
 import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
-import { ContractIcon, CopyButton, Hex, Row, Ver } from "./common.tsx";
+import { ContractIcon, CopyButton, HelpLink, Hex, Row, Ver } from "./common.tsx";
 import { NoWalletAlert, WalletMenu } from "./Header.tsx";
 import type { NodeInfo } from "./PlanGraph.tsx";
 import { PlanGraph } from "./PlanGraph.tsx";
@@ -742,7 +742,7 @@ function SafeNote({ plan }: { plan: Plan }) {
 	return (
 		<p className="flex gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
 			<Vault className="mt-0.5 size-3.5 shrink-0" />
-			<span>The sender is a Safe. Export the plan as one batch, load it in the Safe app's Transaction Builder, and have the owners sign and execute it. Then simulate again to record it.</span>
+			<span>The sender is a Safe. Export the plan as one batch, load it in the Safe app's Transaction Builder, and have the owners sign and execute it. Then simulate again to record it. <HelpLink topic="safe">How it works</HelpLink></span>
 		</p>
 	);
 }

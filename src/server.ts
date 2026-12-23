@@ -20,6 +20,7 @@ import { examine, findAt, findSources, importAll, readSource as readImport, sour
 import { librarySlots, sameCode } from "./link.ts";
 import { logError, logWarn } from "./log.ts";
 import { storageLayout } from "./storage.ts";
+import { installedDocsUrl } from "./upgrade.ts";
 import { bundledProxies, bundledProxyCopy, implementationOf, proxyContract } from "./proxy.ts";
 import { checkLayout, prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
@@ -77,7 +78,7 @@ export type ServerOptions = {
 	port?: number;
 	hostname?: string;
 	token?: string;
-	/** script mode: the plan file, and its first simulation (from the precheck) */
+	/** plan mode: the plan file, and its first simulation (from the precheck) */
 	script?: { path: string; plan?: Plan; values?: Record<string, unknown> };
 };
 
@@ -327,7 +328,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			logWarn(`quench: ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} were` : `${names[0]} was`} rebuilt outside quench (out/ changed). The page still deploys the build quench loaded; rebuild from the page to use the new one.`),
 	}).start();
 
-	// script mode
+	// plan mode
 	const script = opts.script
 		? {
 			path: opts.script.path,
@@ -424,6 +425,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	// this chain's Blockscout explorer, looked up once (the session waits for it)
 	let blockscout: Explorer | undefined;
 	const blockscoutReady = ctx.anvil ? Promise.resolve() : blockscoutExplorer(ctx.chain.chain.id).then((u) => void (blockscout = u));
+	const docs = installedDocsUrl();
 	const verifiers = () => {
 		if (ctx.anvil) return Object.fromEntries(VERIFIERS.map((v) => [v, "not available on a local anvil chain"])) as Record<Verifier, string>;
 		return verifierAvailability(ctx.project.config, ctx.project.envSources, process.env, { explorer: blockscout?.url, chainId: ctx.chain.chain.id });
@@ -506,6 +508,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				reveal: local ? fileManager() : null,
 				/** …and can open its folder dialog (POST /api/import/choose) */
 				chooseFolder: canChoose(local),
+				/** the docs of this version, for links: a folder, ending in "/" */
+				docs,
 			});
 		}
 		if (method === "GET" && path === "/api/contracts") {
@@ -844,7 +848,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			}
 		}
 		if (path === "/api/plan" || path.startsWith("/api/plan/") || path === "/api/run" || path.startsWith("/api/run/")) {
-			if (!script) return fail(404, "not running a script");
+			if (!script) return fail(404, "not running a plan");
 			return planApi(req, method, path);
 		}
 		if (method === "GET" && path === "/api/pending") {

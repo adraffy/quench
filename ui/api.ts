@@ -86,7 +86,7 @@ export type Session = {
 	/** null = available, otherwise why not. */
 	verifiers: Record<Verifier, string | null>;
 	anvil: { fork: string | null; forkBlock: number | null; spawned: boolean; accounts: Address[] } | null;
-	/** script mode: the plan being run */
+	/** plan mode: the plan being run */
 	script: { path: string } | null;
 	/** the Foundry project's folder */
 	project: { name: string };
@@ -94,6 +94,8 @@ export type Session = {
 	reveal: string | null;
 	/** …and quench can open the system's folder dialog there */
 	chooseFolder: boolean;
+	/** this quench version's docs on GitHub: a folder, ending in "/" (see lib/docs.ts) */
+	docs: string;
 };
 
 export type Verifier = "sourcify" | "etherscan" | "blockscout";
@@ -332,7 +334,7 @@ export type PrepareResult = {
 	errors: { path?: string; message: string }[];
 };
 
-// script mode: same shapes as src/script/engine.ts (JSON)
+// plan mode: same shapes as src/script/engine.ts (JSON)
 
 export type Param = { name: string; type: string; components?: Param[]; /** an enum's member names */ members?: string[] };
 
