@@ -93,7 +93,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   App.tsx             boot, polling (pending, verify), tabs, the contract list (by folder or by file)
   hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
   components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments (+ Export), ImportDialog, Selectors,
-                      AbiForm, Libraries (a contract's library slots), Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners),
+                      AbiForm, Libraries (a contract's library slots), ProxySection (behind a proxy, upgrades), Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners),
                       LabelHistory, OutBanner, AboutDialog, SettingsDialog, QuenchIcon, common.tsx + Section.tsx (shared pieces)
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   lib/format.ts       amounts (fmtUnits, fmtNative, fmtFee, fmtUsd, fmtGwei); lib/ens.ts primary names; lib/storage.ts per-browser preferences
@@ -154,4 +154,12 @@ test/
 
 ## Docs
 
-When behavior changes, update README.md (user-facing) and the matching note in docs/ (`plan.md` overall and what's next, `picker.md`, `script.md`, which also holds the plan-writing reference). Write plainly: short sentences, concrete examples, no marketing.
+When behavior changes, update the one place that covers it, and link to it from elsewhere rather than repeating it:
+
+- `README.md`: what quench does and how to use the page. Its command table is one line per command.
+- `docs/cli.md`: every command and option. A test checks that everything in `quench --help` is there.
+- `docs/script.md`: writing plans, and how they work.
+- `docs/picker.md`: how the picker and the server work. `docs/plan.md`: the overall design and what's next.
+- This file: the layout. A new file needs a line above.
+
+Write plainly: short sentences, concrete examples, no marketing.

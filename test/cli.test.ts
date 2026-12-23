@@ -35,6 +35,7 @@ test("quench rpc: save by asking the URL for its chain id, list, remove", async 
 		expect(statSync(join(dir, ".env")).mode & 0o777).toBe(0o600);
 		expect(quenchEnv(env, "rpc").out).toMatch(/Anvil \(31337\)\s+http:\/\/127\.0\.0\.1/);
 		expect(quenchEnv(env, "rpc", anvil.url, "--chain", "sepolia").err).toContain("is Anvil (31337), not sepolia");
+		expect(quenchEnv(env, "rpc", anvil.url, "-c", "sepolia").err).toContain("is Anvil (31337), not sepolia");
 		expect(quenchEnv(env, "rpc", "not-a-url").err).toContain("not an RPC URL");
 		// the shell overrides a saved value; rm still forgets the saved one, and says so
 		const rm = quenchEnv({ ...env, QUENCH_RPC_31337: "http://shell" }, "rpc", "rm", "31337");
