@@ -11,6 +11,7 @@ import { useStayPut } from "../hooks/useStayPut.ts";
 import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, orList, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
 import { byteLength, CODE_LIMIT, INITCODE_LIMIT, NEAR_LIMIT } from "../../src/codesize.ts";
+import type { Refill } from "../lib/reuse.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
@@ -47,6 +48,14 @@ type Phase =
 	| { kind: "done"; record: Deployment; id?: string }
 	| { kind: "error"; message: string; id?: string };
 
+const draftKeyOf = (chainId: number, contract: string) => `draft:${chainId}:${contract}`;
+
+/** Fill a contract's form before it's opened; what `fill` doesn't say (method, salt, libraries) stays. */
+export function fillDraft(chainId: number, contract: string, fill: Refill) {
+	const key = draftKeyOf(chainId, contract);
+	storage.set(key, { ...storage.get<Partial<Draft>>(key), proxy: undefined, ...fill });
+}
+
 function loadDraft(key: string, params: readonly Param[]): Draft {
 	const d = storage.get<Partial<Draft>>(key);
 	const fresh: Draft = { args: defaultValues(params), label: "", version: "", value: "", salt: "", method: "create2" };
@@ -61,7 +70,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	const w = useWallet();
 	const params = useMemo(() => withEnums(contract.ctor?.inputs ?? [], contract.enums) as readonly Param[], [contract]);
 	const payable = contract.ctor?.stateMutability === "payable";
-	const draftKey = `draft:${session.chain.id}:${contract.id}`;
+	const draftKey = draftKeyOf(session.chain.id, contract.id);
 
 	const [draft, setDraftState] = useState<Draft>(() => loadDraft(draftKey, params));
 	const [preview, setPreview] = useState<PrepareResult>();
@@ -229,6 +238,10 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 
 	const serverErrors = useMemo(() => new Map((preview?.errors ?? []).filter((e) => e.path).map((e) => [e.path!, e.message])), [preview]);
 
+	// behind an ownable proxy, the proxy's owner() answers, whatever the contract has
+	const ownableProxy = proxyOn && kind === "ownable";
+	const nameable = ownableProxy ? ["Ownable", ...(contract.nameable ?? []).filter((v) => v !== "Ownable")] : contract.nameable;
+
 	const formCtx: FormCtx = { candidates: app.candidates, me: w.account, serverErrors, showAll, refreshKey: app.refreshKey };
 
 	async function deploy() {
@@ -310,7 +323,6 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 							</>
 						)}
 					</div>
-					{proxyOn && kind === "ownable" ? <Nameable via={["Ownable", ...(contract.nameable ?? []).filter((v) => v !== "Ownable")]} proxy /> : contract.nameable && <Nameable via={contract.nameable} />}
 					<Docs doc={contract.natspec} title={contract.natspec?.title} className="mt-1.5" />
 				</div>
 
@@ -467,6 +479,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						simulatedWithoutWallet={previewSender === PREVIEW_SENDER}
 						phase={phase}
 						price={price}
+						ens={nameable && <Nameable via={nameable} proxy={ownableProxy} />}
 					/>
 					{target && phase.kind !== "done" && (skipLayout || !!layoutError || preview?.errors.some((e) => e.path === "layout")) && (
 						<label className="flex items-start gap-2 rounded-md border border-destructive/40 px-3 py-2 text-sm">
@@ -506,7 +519,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	);
 }
 
-function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, needsWallet, simulatedWithoutWallet, phase, price }: {
+function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, needsWallet, simulatedWithoutWallet, phase, price, ens }: {
 	contract: ContractInfo;
 	preview?: PrepareResult;
 	previewing: boolean;
@@ -517,6 +530,8 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	simulatedWithoutWallet: boolean;
 	phase: Phase;
 	price: ReturnType<typeof useApp>["price"];
+	/** whether it can get an ENS name: a row among the others, a line of its own while there are none */
+	ens?: React.ReactNode;
 }) {
 	const { session } = useApp();
 	const sym = session.chain.nativeCurrency.symbol;
@@ -549,6 +564,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					)}
 				</Row>
 				{!session.anvil && <Row wide label="Verify"><VerifyStatus d={r} /></Row>}
+				{ens && <Row wide label="ENS">{ens}</Row>}
 			</div>
 		);
 	}
@@ -564,11 +580,17 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					</p>
 				)}
 				{invalid.slice(0, 4).map((e) => <p key={e.path} className="rounded-md bg-destructive/10 px-3 py-2 text-destructive [overflow-wrap:anywhere]">{e.path}: {e.message}</p>)}
+				{ens}
 			</div>
 		);
 	}
 	if (!p) {
-		return <p className="text-sm text-muted-foreground">{needsWallet ? "Connect a wallet to preview a CREATE deployment." : previewing ? "Simulating…" : "—"}</p>;
+		return (
+			<div className="grid gap-2 text-sm">
+				<p className="text-muted-foreground">{needsWallet ? "Connect a wallet to preview a CREATE deployment." : previewing ? "Simulating…" : "—"}</p>
+				{ens}
+			</div>
+		);
 	}
 
 	// errors on constructor fields show under the field; others (salt, method, version, value) can be
@@ -587,6 +609,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					</span>
 				</div>
 				<Block icon={<MapPin />} label="Deployed address"><Hex value={p.predictedAddress} nowrap="sm" className="text-warning" /></Block>
+				{ens}
 			</div>
 		);
 	}
@@ -668,6 +691,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				<Row label="Calldata">{byteLength(p.tx.data).toLocaleString("en-US")} bytes</Row>
 			)}
 			{p.size && <Row label="Code size"><CodeSize size={p.size} /></Row>}
+			{ens && <Row label="ENS">{ens}</Row>}
 			{p.warnings.map((x, i) => (
 				<div key={i} className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {x}</div>
 			))}
@@ -695,8 +719,8 @@ function Nameable({ via, proxy = false }: { via: string[]; /** behind an ownable
 	const ok = via.length > 0;
 	const Icon = ok ? Check : X;
 	return (
-		<div className="flex items-center gap-1.5 text-xs">
-			<Icon className={cn("size-3.5 shrink-0", ok ? "text-success" : "text-warning")} />
+		<div className="flex items-baseline gap-1.5 text-sm">
+			<Icon className={cn("size-3.5 shrink-0 self-center", ok ? "text-success" : "text-warning")} />
 			{ok ? (
 				<span className="text-success" title="how ENS checks who can set its primary name (ENSv2 reverse resolution)">Nameable via {orList(via.map((v) => (proxy && v === "Ownable" ? "Ownable (the proxy's owner)" : v)))}</span>
 			) : (

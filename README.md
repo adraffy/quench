@@ -98,12 +98,12 @@ The list on the left shows every deployable contract and library, by folder or b
 
 ### ENS primary name
 
-Under a contract's name, quench says whether you could give it an ENS primary name after deploying it, by the rules of [ENSv2 reverse resolution](https://docs.ens.domains/ensv2/reverse-resolution/#contract-account-adapters):
+The preview says whether you could give it an ENS primary name after deploying it, by the rules of [ENSv2 reverse resolution](https://docs.ens.domains/ensv2/reverse-resolution/#contract-account-adapters):
 
 - **Nameable via Ownable** (it has `owner()`), **IContractNamer** (`isContractNamer(address)`) or **AccessControl** (`hasRole`: the default admin, or `ENS_NAMER_ROLE`).
 - **Contract is not nameable**: it has none of them, so only the contract itself could set its name. It deploys all the same.
 
-This comes from the ABI alone, so it doesn't say who the owner is. Libraries don't get the line, nor does a contract with none of these and a `fallback` function (a proxy, for example), since the ABI can't tell.
+This line comes from the ABI alone, so it doesn't say who the owner is. Libraries don't get it, nor does a contract with none of these and a `fallback` function (a proxy, for example), since the ABI can't tell.
 
 ### The preview
 
@@ -237,7 +237,9 @@ Once you've signed, quench (not the page) waits for the transaction and writes t
 
 ### Import, export, check
 
-The *Deployments* tab lists the records on this chain, and:
+The *Deployments* tab lists the records on this chain. Click a label for its details: the constructor arguments (or a proxy's initializer call) by name, to copy, and the rest of its record. **Use these arguments** opens the contract in *Deploy* with the form filled in, for deploying another version.
+
+The tab also has:
 
 - **Import** records contracts that quench didn't deploy, so they can be exported, checked, upgraded and used in plans like the rest: from a hardhat-deploy, rocketh or forge broadcast folder, or by address. Each one is compared with the chain first.
 - **Export** downloads the addresses, with or without ABIs, as JSON, TypeScript or Markdown.

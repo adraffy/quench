@@ -33,6 +33,7 @@ src/
   chain.ts            --chain/--rpc resolution (flag → foundry.toml → QUENCH_RPC_<id> → public)
   store.ts            deployments/<chainId>/<label>/v<N>.json; dot-folders are ignored
   deploy.ts           prepare (encode, predict, simulate, gas) and finalize (receipt → record)
+  details.ts          a record's constructor arguments and a proxy's initializer call, decoded by name (the Deployments tab's details)
   codehash.ts         creation code hash without the CBOR metadata (what "same code" means)
   codesize.ts         code and init code size limits (EIP-170, EIP-3860); shared with the page
   link.ts             Solidity libraries: placeholders, linking, salt-0 addresses, the picker's library choices
@@ -93,11 +94,12 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   App.tsx             boot, polling (pending, verify), tabs, the contract list (by folder or by file)
   hooks/useHeartbeat.ts   /api/ping every 3s (and on focus): quench stopped or restarted, and out/ status
   hooks/useStayPut.ts     what was clicked stays where it is when the click changes the page above it
-  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments, ExportMenu (Deployments' and Selectors' Export), ImportDialog, Selectors,
+  components/         DeployView (picker), PlanView + PlanGraph (plans), ContractDialog (source, ABI, storage), Deployments, DeploymentDialog (a record's details), Args (arguments by name, type and value: plans and deployment details), ExportMenu (Deployments' and Selectors' Export), ImportDialog, Selectors,
                       AbiForm, Libraries (a contract's library slots), ProxySection (behind a proxy, upgrades), Verify (VerifyChoices, VerifyStatus), Header (wallet menu, banners),
                       LabelHistory, OutBanner, AboutDialog, SettingsDialog, QuenchIcon, common.tsx + Section.tsx (shared pieces)
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   lib/format.ts       amounts (fmtUnits, fmtNative, fmtFee, fmtUsd, fmtGwei); lib/ens.ts primary names; lib/storage.ts per-browser preferences
+  lib/reuse.ts        "Use these arguments": a record's arguments as the Deploy form holds them
   lib/docs.ts         the docs sections the page links to (`HelpLink`)
   lib/theme.ts        light/dark (follows the system until picked); lib/utils.ts cn()
   api.ts              fetch wrapper + JSON types mirroring the server

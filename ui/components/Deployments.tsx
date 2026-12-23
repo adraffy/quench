@@ -1,11 +1,12 @@
 import { AlertTriangle, Braces, CheckCircle2, FileCode2, FileText, Import, Layers, Loader2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { CheckResult } from "../api.ts";
+import type { CheckResult, Deployment } from "../api.ts";
 import { api, apiBlob } from "../api.ts";
 import { saveFile } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
 import { useApp } from "../context.ts";
 import { ContractIcon, Hex, Ver } from "./common.tsx";
+import { DeploymentDialog } from "./DeploymentDialog.tsx";
 import { ExportMenu } from "./ExportMenu.tsx";
 import { ImportDialog } from "./ImportDialog.tsx";
 import { Badge } from "./ui/badge.tsx";
@@ -19,6 +20,8 @@ export function Deployments() {
 	const libraries = new Set(contracts.filter((c) => c.library).flatMap((c) => [c.id, c.fqn]));
 	const checks = useChecks(refreshKey, out?.rev);
 	const [importing, setImporting] = useState(false);
+	const [shown, setShown] = useState<Deployment>();
+	const isLibrary = (d: Deployment) => libraries.has(d.artifact) || d.library;
 	const rows = [...deployments].sort((a, b) => b.block - a.block || a.label.localeCompare(b.label));
 	// sent but not recorded yet (or failed): newest first, above the records
 	const inflight = pending.filter((p) => p.status !== "confirmed").sort((a, b) => b.submittedAt - a.submittedAt);
@@ -66,14 +69,14 @@ export function Deployments() {
 							{rows.map((d) => (
 								<tr key={`${d.label}@${d.version}`} className="border-t">
 									<td className="px-4 py-2.5 whitespace-nowrap">
-										<span className="font-medium">{d.label}</span> <Ver n={d.version} />
+										<button type="button" className="underline-offset-3 hover:underline" title="its arguments, transaction and record" onClick={() => setShown(d)}><span className="font-medium">{d.label}</span> <Ver n={d.version} /></button>
 										{d.readonly && <Badge variant="outline" className="ml-2" title="from the real chain's records">real</Badge>}
 										{d.adopted && <Badge variant="outline" className="ml-2" title="recorded from code already at its CREATE2 address, not deployed by quench">adopted</Badge>}
 										{d.imported && <Badge variant="outline" className="ml-2" title={[d.imported.file ? `from ${d.imported.file} (${d.imported.from})` : "found by its address", ...(d.argsUnknown ? ["its constructor arguments aren't known"] : [])].join("\n")}>imported</Badge>}
 									</td>
 									<td className="px-4 py-2.5 font-mono text-xs" title={[d.artifact, ...Object.entries(d.libraries ?? {}).map(([l, a]) => `linked to ${l} at ${a}`)].join("\n")}>
 										<span className="flex items-center gap-1.5">
-											<ContractIcon library={libraries.has(d.artifact) || d.library} className="size-3.5" />
+											<ContractIcon library={isLibrary(d)} className="size-3.5" />
 											<span>
 												{d.artifact.split(":").at(-1)}
 												{d.proxy && (
@@ -100,6 +103,7 @@ export function Deployments() {
 					</table>
 				</Card>
 			)}
+			{shown && <DeploymentDialog d={shown} library={isLibrary(shown)} onClose={() => setShown(undefined)} />}
 		</div>
 	);
 }

@@ -103,7 +103,7 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 
 	test("what makes a contract nameable is listed", async () => {
 		await pick("Guestbook");
-		await page.see("Nameable via Ownable or IContractNamer");
+		await page.see("Nameable via Ownable or IContractNamer", { in: "Preview" });
 	}, T);
 
 	test("ticking the proxy box adds a section above it, and the box stays where it is", async () => {
@@ -125,6 +125,19 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		})()`);
 		// WebKit scrolls by whole pixels
 		expect(tops.every((moved) => Math.abs(moved) <= 1)).toBe(true);
+	}, T);
+
+	test("a deployment's details: its arguments by name, and the form filled with them again", async () => {
+		await pick("Registry");
+		await page.fill("owner_", q.ctx.anvil!.accounts[1]!, { in: "Constructor" });
+		await page.click(/^Deployments/, { in: "header" });
+		await page.click("Registry v1", { in: "table" });
+		await page.see(/owner_ address .* mode_ uint8 Closed \(2\) .*reserved string\[\] 0 items/, { in: "[role=dialog]" });
+		await page.see(/CREATE2/, { in: "[role=dialog]" });
+		await page.click("Use these arguments", { in: "[role=dialog]" });
+		await page.see("Registry", { in: "main h1" });
+		expect(await page.value("owner_", { in: "Constructor" })).toBe(q.ctx.anvil!.accounts[0]!);
+		await page.see("Record Registry v2", { in: "Preview" });
 	}, T);
 
 	test("selectors: found by hash and by name, else hashed or looked up online", async () => {
@@ -207,7 +220,7 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 	test("ownable: a contract with no upgrade code, deployed and upgraded by the proxy's owner", async () => {
 		await pick("Note");
 		await page.click(/^Behind an ERC-1967 proxy/);
-		await page.see("Nameable via Ownable (the proxy's owner)");
+		await page.see("Nameable via Ownable (the proxy's owner)", { in: "Preview" });
 		await page.fill("n", "7", { in: "Initializer" });
 		await page.click("my address", { in: "Record" });
 		await page.click(/^Deploy NoteImpl v1/, { in: "Preview" });

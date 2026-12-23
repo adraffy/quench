@@ -2,7 +2,7 @@ import { ChevronRight, File, FolderClosed, FolderOpen, FolderTree, List, Loader2
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candidates, ContractInfo, Deployment, KeyCheck, KeyKind, OutStatus, PendingDeploy, Price, Session, Settings, Verifier, VerifyJob } from "./api.ts";
 import { api, hasToken } from "./api.ts";
-import { DeployView } from "./components/DeployView.tsx";
+import { DeployView, fillDraft } from "./components/DeployView.tsx";
 import { forgetDetails } from "./components/ContractDialog.tsx";
 import { Deployments } from "./components/Deployments.tsx";
 import { Selectors } from "./components/Selectors.tsx";
@@ -51,6 +51,10 @@ export function App() {
 	const [tab, setTab] = useState<Tab>("deploy");
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [selected, setSelected] = useState<string | undefined>(() => storage.get<string>("selected"));
+	const select = useCallback((id: string) => {
+		setSelected(id);
+		storage.set("selected", id);
+	}, []);
 	const candidateCache = useRef(new Map<string, Promise<Candidates>>());
 
 	// boot
@@ -211,6 +215,14 @@ export function App() {
 				return checks;
 			},
 			openSettings: () => setSettingsOpen(true),
+			fillForm(id, fill) {
+				fillDraft(session.chain.id, id, fill);
+				// a finished deployment of it would show in place of the form's preview
+				const done = pending.filter((p) => p.contract === id && p.status !== "pending").map((p) => p.id);
+				if (done.length) setDismissed((d) => new Set([...d, ...done]));
+				select(id);
+				setTab("deploy");
+			},
 			out,
 			beat,
 			rebuild,
@@ -237,10 +249,7 @@ export function App() {
 					<SidebarHandle {...sidebar} />
 					<ContractList
 						selected={contract?.id}
-						onSelect={(id) => {
-							setSelected(id);
-							storage.set("selected", id);
-						}}
+						onSelect={select}
 					/>
 					<main className="min-w-0 p-4 sm:p-6">
 						{contract ? (
