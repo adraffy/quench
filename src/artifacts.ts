@@ -2,8 +2,10 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { Abi, Hex } from "viem";
 import { toFunctionSelector } from "viem";
+import { enumReader } from "./enums.ts";
 import type { Project } from "./project.ts";
 import { bundledProxies } from "./proxy.ts";
+import type { Enums } from "./values.ts";
 
 export type AbiConstructor = Extract<Abi[number], { type: "constructor" }>;
 
@@ -34,6 +36,8 @@ export type Contract = {
 	bundled?: true;
 	abi: Abi;
 	ctor?: AbiConstructor;
+	/** member names of the enums in its ABI, where the source has them */
+	enums?: Enums;
 	bytecode: Hex;
 	deployedBytecode: Hex;
 	selectors: Hex[];
@@ -196,6 +200,11 @@ export function loadArtifacts(project: Project): Contract[] {
 	// whatever another contract links is a library, whichever way it was compiled
 	const linked = new Set(kept.flatMap((c) => c.links ?? []));
 	for (const c of kept) if (linked.has(c.fqn)) c.library = true;
+	const enumsOf = enumReader(project.root);
+	for (const c of kept) {
+		const enums = enumsOf(c);
+		if (enums) c.enums = enums;
+	}
 	kept.sort((a, b) => a.id.localeCompare(b.id));
 	// quench's proxies are always there to deploy behind (and to look records up by)
 	kept.push(...bundledProxies());

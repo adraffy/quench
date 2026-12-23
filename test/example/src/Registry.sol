@@ -19,7 +19,7 @@ contract Registry {
 
     /// @param owner_ Who manages the registry.
     /// @param root_ The node names are registered under, e.g. namehash("example.eth").
-    /// @param mode_ 0 = Open, 1 = Allowlist, 2 = Closed.
+    /// @param mode_ Who may register names.
     /// @param reserved Labels registered to the owner at once.
     constructor(address owner_, bytes32 root_, Mode mode_, string[] memory reserved) {
         owner = owner_;

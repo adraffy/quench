@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { decodeFunctionResult, encodeAbiParameters } from "viem";
 import type { Contract } from "../src/artifacts.ts";
 import { loadArtifacts } from "../src/artifacts.ts";
 import { loadProject } from "../src/project.ts";
@@ -57,13 +58,15 @@ export default plan()
 	.deploy("reg", "Registry", ({ wallet }) => [wallet, "0x00", 7, ["a"]])
 	.deploy("split", "Splitter", ({ wallet }) => [[{ account: wallet, shares: "1.5 ether" }]], { value: parseEther("1") })
 	.at("named", "Token", "usdc.eth")
-	.deploy("vault2", "Vault", ({ wallet }) => ["usdc.eth", wallet, 1n], { as: "Vault2" });
+	.deploy("vault2", "Vault", ({ wallet }) => ["usdc.eth", wallet, 1n], { as: "Vault2" })
+	.deploy("reg2", "Registry", ({ wallet }) => [wallet, "0x00", "Closed", []], { as: "Reg2" })
+	.deploy("reg3", "Registry", ({ wallet }) => [wallet, "0x00", "Close", []], { as: "Reg3" });
 `,
 		);
 		const errors = tsc(project.dir);
 		const lines = errors.map((e) => Number(e.match(/\((\d+),/)?.[1]));
 		// (the ENS names in the last two units typecheck)
-		expect(lines).toEqual([3, 4, 5, 6, 7]); // later unit · address as uint · no such contract · no such function · bigint as string
+		expect(lines).toEqual([3, 4, 5, 6, 7, 13]); // later unit · address as uint · no such contract · no such function · bigint as string · no such enum member
 		expect(errors[0]).toContain("Property 'token' does not exist");
 		expect(errors[2]).toContain('"Tokn"');
 		expect(errors[3]).toContain("Property 'mint' does not exist");
@@ -83,8 +86,36 @@ export default plan()
 		expect(d).toContain('"f"(a: AddressLike): Promise<Receipt>;');
 		expect(d).toContain('"f(uint256)"(a: IntLike): Promise<Receipt>;');
 		expect(d).toContain('"f(address)"(a: AddressLike): Promise<Receipt>;');
-		expect(d).toContain('"g"(): Promise<readonly [bigint, Address]>;');
+		expect(d).toContain('"g"(): Promise<readonly [number, Address]>;');
 	});
+
+	test("a returned integer has the type viem decodes it to", () => {
+		for (const type of ["uint8", "int8", "uint48", "int48", "uint56", "int56", "uint256"]) {
+			const f = { type: "function", name: "f", inputs: [], outputs: [{ name: "", type }], stateMutability: "view" } as const;
+			const value = decodeFunctionResult({ abi: [f], functionName: "f", data: encodeAbiParameters([{ type }], [1n] as never) } as never);
+			const fake = { ...contracts.find((c) => c.name === "Token")!, abi: [f] } as unknown as Contract;
+			expect(generateTypes([fake])).toContain(`"f"(): Promise<${typeof value}>;`);
+		}
+	});
+
+	test("small integers work as numbers in a plan", () => {
+		const file = join(project.dir, "deploy", "ints.ts");
+		writeFileSync(
+			file,
+			`import { parseUnits, plan } from "quench";
+export default plan()
+	.deploy("token", "Token", ({ wallet }) => ["T", "T", 18, 1n, wallet])
+	.compute("supply", async ({ token }) => parseUnits("100", await token.decimals()) + (await token.totalSupply()))
+	.compute("wrong", async ({ token }) => (await token.decimals()) === 18n);
+`,
+		);
+		try {
+			const errors = tsc(project.dir).filter((e) => e.startsWith("deploy/ints.ts"));
+			expect(errors.map((e) => Number(e.match(/\((\d+),/)?.[1]))).toEqual([5]);
+		} finally {
+			rmSync(file);
+		}
+	}, 60_000);
 
 	test("labels from the records type use()", () => {
 		const dir = join(project.dir, "deployments", "1", "USDC");

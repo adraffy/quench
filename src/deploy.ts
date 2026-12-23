@@ -39,7 +39,8 @@ import type { UpgradeInfo } from "./proxyupgrade.ts";
 import { finalizeUpgrade } from "./proxyupgrade.ts";
 import { abiBehind, initData, initializerOf, proxyArgs, proxyContract, proxyWarnings } from "./proxy.ts";
 import { quenchVersion } from "./upgrade.ts";
-import { coerceArgs, parseInteger, ValueError } from "./values.ts";
+import type { Enums } from "./values.ts";
+import { coerceArgs, parseInteger, ValueError, withEnums } from "./values.ts";
 
 export type Method = "create2" | "create";
 
@@ -92,6 +93,8 @@ export type Prepared = {
 	/** behind a proxy: `contract` is the proxy, and `abi` is what answers at its address (see abiBehind) */
 	proxy?: ProxyInfo;
 	abi?: Abi;
+	/** …and its enums' member names (the implementation's) */
+	enums?: Enums;
 	/** an upgrade of the recorded proxy `label` v`version` (at `predicted`), not a deployment */
 	upgrade?: UpgradeInfo;
 	/** an upgrade: the new implementation's storage layout, for the proxy's record */
@@ -294,7 +297,7 @@ async function proxyCall(ctx: Context, impl: Contract, p: NonNullable<PrepareInp
 	if (p.data) data = p.data;
 	else if (fn) {
 		try {
-			data = initData(fn, coerceArgs(fn.inputs, await resolveNames(fn.inputs, p.args ?? [], ensResolver(ctx))));
+			data = initData(fn, coerceArgs(withEnums(fn.inputs, impl.enums), await resolveNames(fn.inputs, p.args ?? [], ensResolver(ctx))));
 		} catch (err) {
 			if (!(err instanceof ValueError)) throw err;
 			errors.push({ path: `init.${err.path}`, message: err.message });
@@ -386,7 +389,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	const through: Contract = behind ? { ...contract, abi: [...contract.abi, ...found.abi] } : contract;
 	// the record keeps the implementation's storage layout, to check upgrades against
 	const layout = behind ? (await layoutOf(ctx, found)).layout : undefined;
-	const proxied = behind ? { proxy: { ...behind.info, ...(layout ? { layout } : {}) }, abi: abiBehind(behind.info.kind, found.abi) } : {};
+	const proxied = behind ? { proxy: { ...behind.info, ...(layout ? { layout } : {}) }, abi: abiBehind(behind.info.kind, found.abi), enums: found.enums } : {};
 	if (behind) warnings.push(...proxyWarnings(behind.info.kind, found, behind.proxy));
 	const shown = behind ? { ...behind.info, contract: behind.proxy.id } : undefined;
 
@@ -402,7 +405,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	else {
 		try {
 			const params = contract.ctor?.inputs ?? [];
-			args = coerceArgs(params, await resolveNames(params, input.args ?? [], ensResolver(ctx)));
+			args = coerceArgs(withEnums(params, contract.enums), await resolveNames(params, input.args ?? [], ensResolver(ctx)));
 		} catch (err) {
 			if (!(err instanceof ValueError)) throw err;
 			errors.push({ path: err.path, message: err.message });
@@ -577,12 +580,19 @@ export async function adopt(ctx: Context, p: Prepared, { findTx = true } = {}): 
 		method: p.method,
 		salt: p.salt,
 		...(p.libraries ? { libraries: p.libraries } : {}),
+		...enumsFor(p),
 		...(p.proxy ? { proxy: p.proxy } : {}),
 		codeHash: codeHash(c.bytecode, c.deployedBytecode),
 		argsEncoded: p.argsEncoded,
 		compiler: c.compiler,
 		verified: {},
 	});
+}
+
+/** The record's `enums`: those of the ABI it gets (behind a proxy, the implementation's). */
+function enumsFor(p: Prepared): { enums?: Enums } {
+	const enums = p.abi ? p.enums : p.contract.enums;
+	return enums ? { enums } : {};
 }
 
 /** The first block with code at `address` (binary search over historical state), or undefined if the RPC can't say. */
@@ -673,6 +683,7 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 		salt: p.salt,
 		value: p.tx.value ? p.tx.value.toString() : undefined,
 		...(p.libraries ? { libraries: p.libraries } : {}),
+		...enumsFor(p),
 		...(p.proxy ? { proxy: p.proxy } : {}),
 		codeHash: codeHash(c.bytecode, c.deployedBytecode),
 		argsEncoded: p.argsEncoded,

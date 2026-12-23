@@ -177,6 +177,7 @@ function contractInfo(c: Contract, deployments: number) {
 		/** what would let someone give it an ENS name (a library has no use for one) */
 		nameable: c.library ? undefined : nameableVia(c.abi),
 		ctor: c.ctor ?? null,
+		enums: c.enums,
 		compiler: c.compiler.version,
 		optimizer: c.compiler.optimizer,
 		viaIR: c.compiler.viaIR,

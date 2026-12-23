@@ -105,8 +105,10 @@ test("Registry's storage layout: owner and mode packed into slot 0", async () =>
 
 test("Registry: bytes32, enum and string[]", async () => {
 	const root = "0x" + "00".repeat(32);
-	const r = await deploy("Registry", [from, root, "1", ["admin", "root"]]);
+	const r = await deploy("Registry", [from, root, "Allowlist", ["admin", "root"]]);
 	expect(r.version).toBe(1);
+	expect(app.ctx.store.get("Registry", 1)).toMatchObject({ enums: { "Registry.Mode": ["Open", "Allowlist", "Closed"] } });
+	expect(String(app.ctx.store.get("Registry", 1)!.args[2])).toBe("1");
 });
 
 test("Splitter: payable with an array of structs", async () => {

@@ -138,6 +138,8 @@ export type ContractInfo = {
 	/** what lets someone give it an ENS name ("Ownable", …); empty: nothing; absent: a library, or the ABI can't tell */
 	nameable?: string[];
 	ctor: { inputs: readonly AbiParameter[]; stateMutability: string } | null;
+	/** member names of the enums in its ABI ("Registry.Mode" → ["Open", …]), where the source has them */
+	enums?: Record<string, string[]>;
 	compiler: string;
 	optimizer: { enabled: boolean; runs: number };
 	viaIR: boolean;
@@ -332,7 +334,7 @@ export type PrepareResult = {
 
 // script mode: same shapes as src/script/engine.ts (JSON)
 
-export type Param = { name: string; type: string; components?: Param[] };
+export type Param = { name: string; type: string; components?: Param[]; /** an enum's member names */ members?: string[] };
 
 export type PlanStep = {
 	kind: "deploy" | "call";

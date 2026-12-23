@@ -13,4 +13,4 @@ export default plan()
 		log("deposited 100", await token.symbol());
 	})
 	.compute("held", ({ vault }) => vault.totalDeposits())
-	.deploy("registry", "Registry", ({ wallet }) => [wallet, namehash("example.eth"), 1, ["admin", "root"]]);
+	.deploy("registry", "Registry", ({ wallet }) => [wallet, namehash("example.eth"), "Allowlist", ["admin", "root"]]);

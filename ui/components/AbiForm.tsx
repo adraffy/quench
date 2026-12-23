@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { AbiParameter, Address } from "viem";
 import { formatEther, keccak256, numberToHex, pad, stringToHex, toBytes } from "viem";
 import { namehash } from "viem/ens";
-import { coerceValue, intRange, looksLikeName, parseInteger, ValueError } from "../../src/values.ts";
+import { coerceValue, intRange, looksLikeName, memberOf, parseInteger, ValueError } from "../../src/values.ts";
 import type { Candidates, EnsResult } from "../api.ts";
 import { api } from "../api.ts";
 import { shortAddr } from "../lib/format.ts";
@@ -15,8 +15,9 @@ import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { Input } from "./ui/input.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select.tsx";
 
-export type Param = AbiParameter & { components?: readonly Param[]; internalType?: string };
+export type Param = AbiParameter & { components?: readonly Param[]; internalType?: string; /** an enum's member names (withEnums) */ members?: readonly string[] };
 
 export type FormCtx = {
 	candidates(internalType: string): Promise<Candidates>;
@@ -170,6 +171,7 @@ function LeafField({ param, path, value, onChange, ctx, hideHead, doc }: FieldPr
 			hint = `= ${n.toLocaleString("en-US")}${n >= 10n ** 12n ? `  (${formatEther(n)} × 10¹⁸)` : ""}`;
 		} catch {}
 	}
+	const { members } = param;
 	const isEnum = param.internalType?.startsWith("enum ");
 
 	const placeholder =
@@ -186,6 +188,16 @@ function LeafField({ param, path, value, onChange, ctx, hideHead, doc }: FieldPr
 				<Checkbox aria-label={path} checked={value === true} onCheckedChange={(c) => set(c === true)} />
 				{value === true ? "true" : "false"}
 			</label>
+		) : members ? (
+			// the name, not its number: if a rebuild moves the member, the choice still means the same
+			<Select value={memberOf(value, members) ?? String(value ?? "")} onValueChange={set}>
+				<SelectTrigger aria-label={path} aria-invalid={!!error} className="w-full font-mono text-xs"><SelectValue placeholder="Choose…" /></SelectTrigger>
+				<SelectContent position="popper">
+					{members.map((m, i) => (
+						<SelectItem key={m} value={m} className="font-mono text-xs">{m} <span className="text-muted-foreground">({i})</span></SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 		) : type === "bytes" ? (
 			<textarea
 				className={cn("min-h-16 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50", error && "border-destructive")}
@@ -219,7 +231,7 @@ function LeafField({ param, path, value, onChange, ctx, hideHead, doc }: FieldPr
 			{type === "address" && <AddressSuggestions param={param} ctx={ctx} onPick={set} />}
 			{type === "bytes32" && <Bytes32Helper onPick={set} />}
 			{hint && <div className="font-mono text-xs text-muted-foreground">{hint}</div>}
-			{isEnum && !hint && <div className="text-xs text-muted-foreground">enum: enter the member's index</div>}
+			{isEnum && !members && !hint && <div className="text-xs text-muted-foreground">enum: enter the member's number (its source is missing or changed since the build, so its names aren't known)</div>}
 			{error && <div className="text-xs text-destructive">{error}</div>}
 		</div>
 	);
