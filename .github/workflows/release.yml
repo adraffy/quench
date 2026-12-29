@@ -1,0 +1,45 @@
+name: Release
+
+# Publishing a GitHub release publishes that version to npm. There is no npm token: npm trusts
+# this file by name (the package's Settings → Trusted publishing), so renaming it breaks that.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  # quench has no build step, so this installs nothing: only npm runs with the right to publish
+  npm:
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: The release's tag is package.json's version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          if [ "$TAG" != "$version" ]; then
+            echo "::error::the release is tagged $TAG, but package.json says $version"
+            exit 1
+          fi
+
+      # a pre-release goes to the "next" tag, which "quench upgrade" and a plain install don't use
+      - run: npm publish --tag "$DIST_TAG"
+        env:
+          DIST_TAG: ${{ github.event.release.prerelease && 'next' || 'latest' }}
