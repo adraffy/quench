@@ -5,6 +5,7 @@ import { buildStatus } from "./check.ts";
 import { globalEnvFile } from "./env.ts";
 import { QuenchError } from "./errors.ts";
 import type { ForgeConfig } from "./project.ts";
+import { solarVersion } from "./solar.ts";
 import type { StoredDeployment } from "./store.ts";
 
 // in the order they're offered: Sourcify first (no key, no account)
@@ -91,7 +92,8 @@ export function verifyArgs(root: string, chainId: number, r: StoredDeployment, v
 	];
 	if (verifier === "blockscout" && opts.verifierUrl) args.push("--verifier-url", opts.verifierUrl);
 	if (r.argsEncoded && r.argsEncoded !== "0x") args.push("--constructor-args", r.argsEncoded);
-	for (const [fqn, address] of Object.entries(r.libraries ?? {})) args.push("--libraries", `${fqn}:${address}`);
+	// Solar compiles different code when it knows the addresses; without them, Sourcify finds them in the deployed code
+	if (!solarVersion(compiler.version)) for (const [fqn, address] of Object.entries(r.libraries ?? {})) args.push("--libraries", `${fqn}:${address}`);
 	if (compiler.optimizer.enabled) args.push("--num-of-optimizations", String(compiler.optimizer.runs));
 	if (compiler.evmVersion) args.push("--evm-version", compiler.evmVersion);
 	if (compiler.viaIR) args.push("--via-ir");

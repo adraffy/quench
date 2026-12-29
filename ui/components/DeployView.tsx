@@ -8,13 +8,14 @@ import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResu
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
 import { useStayPut } from "../hooks/useStayPut.ts";
-import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, isSolarVersion, orList, shortAddr, SOLAR_VERIFY_HINT } from "../lib/format.ts";
+import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, orList, shortAddr } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
 import { byteLength, CODE_LIMIT, INITCODE_LIMIT, NEAR_LIMIT } from "../../src/codesize.ts";
 import type { Refill } from "../lib/reuse.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
+import { solarProblem } from "../../src/solar.ts";
 import { withEnums } from "../../src/values.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
@@ -261,7 +262,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 			setPhase({ kind: "pending", hash, id: p.prepareId });
 			// the server waits for the receipt and records it (and verifies, if ticked), so this
 			// keeps going if you switch tabs or contracts, or reload
-			const verify = isSolarVersion(contract.compiler) || session.anvil ? [] : verifyAfter.filter((v) => !session.verifiers[v]);
+			const verify = session.anvil ? [] : verifyAfter.filter((v) => !session.verifiers[v] && !solarProblem(v, contract.compiler));
 			const { pending } = await api<{ pending: PendingDeploy }>("/api/submitted", { prepareId: p.prepareId, txHash: hash, background: true, verify });
 			app.trackPending(pending);
 			setDraft({ version: "" });
@@ -283,7 +284,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				setPhase({ kind: "idle" });
 				return;
 			}
-			const verify = isSolarVersion(contract.compiler) || session.anvil ? [] : verifyAfter.filter((v) => !session.verifiers[v]);
+			const verify = session.anvil ? [] : verifyAfter.filter((v) => !session.verifiers[v] && !solarProblem(v, contract.compiler));
 			const { record: r } = await api<{ record: Deployment }>("/api/adopt", { prepareId: p.prepareId, verify });
 			setPhase({ kind: "done", record: r });
 			setDraft({ version: "" });
@@ -446,18 +447,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								<Input id="record-salt" className="font-mono text-xs" placeholder={contract.library ? "default: 0 (same as forge script)" : "default: keccak256(abi.encode(label, version))"} value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
 							</div>
 						)}
-						{!session.anvil && isSolarVersion(contract.compiler) && (
-							<>
-								<SectionDivider title="Verify after Deploy" help="verification" />
-								<p className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
-									<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-									<span>{SOLAR_VERIFY_HINT}</span>
-								</p>
-							</>
-						)}
-						{!session.anvil && !isSolarVersion(contract.compiler) && (
-							<VerifyChoices title="Verify after Deploy" value={verifyAfter} onChange={setVerifyAfter} />
-						)}
+						{!session.anvil && <VerifyChoices title="Verify after Deploy" compiler={contract.compiler} value={verifyAfter} onChange={setVerifyAfter} />}
 					</div>
 				</Section>
 			</div>

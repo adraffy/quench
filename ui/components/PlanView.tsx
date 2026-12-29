@@ -14,6 +14,7 @@ import { cn } from "../lib/utils.ts";
 import { batchSupport, callsStatus, isUserRejection, sendCalls, sendTransaction, switchChain, useWallet } from "../wallet.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { oversizedBatch } from "../../src/script/batch.ts";
+import { solarVersion } from "../../src/solar.ts";
 import { AbiForm, cleanValues, collectErrors, defaultValue } from "./AbiForm.tsx";
 import type { Known } from "./Args.tsx";
 import { ArgsTable, fmtValue, KnownChip, knownRecords } from "./Args.tsx";
@@ -150,6 +151,9 @@ export function PlanView() {
 	};
 
 	const plan = state?.plan ?? null;
+	// a project that builds with Solar: some verifiers can't take what the plan deploys (when only some of it is, the server skips those)
+	const compilers = app.contracts.filter((c) => c.deployable).map((c) => c.compiler);
+	const solarOnly = compilers.every(solarVersion) ? compilers[0] : undefined;
 	const known = useMemo(() => (plan ? knownAddresses(plan, app.deployments) : undefined), [plan, app.deployments]);
 	const running = run?.status === "running";
 	const prompts = plan?.prompts ?? [];
@@ -521,7 +525,7 @@ export function PlanView() {
 								</p>
 							)}
 							{!live && !session.anvil && txCount(plan) > 0 && (
-								<VerifyChoices title="Verification" value={verify} onChange={setVerify} />
+								<VerifyChoices title="Verification" compiler={solarOnly} value={verify} onChange={setVerify} />
 							)}
 							<SectionDivider />
 							{/* mt-2: with the grid's gap, as much room above the button as the card's padding below it */}

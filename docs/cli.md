@@ -60,7 +60,7 @@ quench won't save an anvil fork, which reports the forked chain's id.
 
 ### Foundry profiles
 
-If `foundry.toml` has a `[profile.quench]`, quench uses it for everything it runs (`forge build`, `forge config`, `forge verify-contract`, the standard JSON download). `--profile` or `FOUNDRY_PROFILE` pick another. A profile only overrides the keys it sets, so you can deploy with different settings than you develop with. For example, to develop with Solar but deploy solc builds that can be verified:
+If `foundry.toml` has a `[profile.quench]`, quench uses it for everything it runs (`forge build`, `forge config`, `forge verify-contract`, the standard JSON download). `--profile` or `FOUNDRY_PROFILE` pick another. A profile only overrides the keys it sets, so you can deploy with different settings than you develop with. For example, to develop with Solar but deploy solc builds, which every verifier takes:
 
 ```toml
 [profile.default]

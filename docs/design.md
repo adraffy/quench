@@ -201,7 +201,7 @@ Details in [plans.md](plans.md).
 
 ## Verification
 
-`forge verify-contract <addr> <path:Name> --chain <id> --constructor-args <hex> --compiler-version … --num-of-optimizations …` using settings from the record, so it matches the build. Etherscan v2 (one key for all chains: `quench etherscan <key>`, `ETHERSCAN_API_KEY`, or `foundry.toml`), Sourcify (no key), and Blockscout (`--verifier-url` from Blockscout's chain registry, or `QUENCH_BLOCKSCOUT_<chainId>`; with `BLOCKSCOUT_API_KEY`, Blockscout's API host for the explorers they run). Runs async; status shown in the UI and written to the record. Unverified deployments can be verified later from the *Deployments* tab. Solar builds can't be verified yet; a `[profile.quench]` with solc works around it.
+`forge verify-contract <addr> <path:Name> --chain <id> --constructor-args <hex> --compiler-version … --num-of-optimizations …` using settings from the record, so it matches the build. Etherscan v2 (one key for all chains: `quench etherscan <key>`, `ETHERSCAN_API_KEY`, or `foundry.toml`), Sourcify (no key), and Blockscout (`--verifier-url` from Blockscout's chain registry, or `QUENCH_BLOCKSCOUT_<chainId>`; with `BLOCKSCOUT_API_KEY`, Blockscout's API host for the explorers they run). Runs async; status shown in the UI and written to the record. Unverified deployments can be verified later from the *Deployments* tab. Solar builds can be verified on Sourcify only; a `[profile.quench]` with solc gets the others.
 
 ## Stack
 

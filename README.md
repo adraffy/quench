@@ -260,7 +260,7 @@ Tick *Verify after Deploy* (for a plan: *Verification* in the summary), or use t
 - **Sourcify** needs no key.
 - **Etherscan** needs an API key (one Etherscan v2 key works on every chain).
 - **Blockscout** works without a key on many chains, but the main explorers Blockscout runs (Ethereum, Base, Arbitrum and others) refuse scripts. With a key from [dev.blockscout.com](https://dev.blockscout.com), quench goes through [Blockscout's API](https://docs.blockscout.com/devs/verification/foundry-verification) instead; the free plan doesn't cover every chain (Base, for one). quench finds each chain's explorer in [Blockscout's list](https://chains.blockscout.com); set `QUENCH_BLOCKSCOUT_<chainId>` to use your own instance.
-- None of them can verify contracts built with **Solar** yet. Deploy a solc build with a [profile](docs/cli.md#foundry-profiles).
+- Contracts built with **Solar** (0.3.0 or later) can be verified on Sourcify only. For the others, deploy a solc build with a [profile](docs/cli.md#foundry-profiles).
 
 Add a key in the page's **Settings**, or with [`quench etherscan <key>` or `quench blockscout <key>`](docs/cli.md#keys). It's tried before it's saved, and then used for every project.
 

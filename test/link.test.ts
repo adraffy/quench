@@ -40,15 +40,16 @@ describe("linking", () => {
 		expect(sameCode({ codeHash: linked(A1), libraries: { [STATS]: A2 } }, c)).toBe(false);
 	});
 
-	test("verifying passes each library to forge", () => {
-		const args = verifyArgs("/p", 1, {
+	test("verifying passes each library to forge, but not for Solar: it would compile other code", () => {
+		const args = (version: string) => verifyArgs("/p", 1, {
 			address: A1,
 			artifact: "src/Ledger.sol:Ledger",
 			argsEncoded: "0x",
 			libraries: { [STATS]: A2 },
-			compiler: { version: "0.8.30", optimizer: { enabled: false, runs: 200 }, viaIR: false },
-		} as never, "etherscan");
-		expect(args.join(" ")).toContain(`--libraries ${STATS}:${A2}`);
+			compiler: { version, optimizer: { enabled: false, runs: 200 }, viaIR: false },
+		} as never, "sourcify").join(" ");
+		expect(args("0.8.30")).toContain(`--libraries ${STATS}:${A2}`);
+		expect(args("0.8.39+commit.a849fe3d.solar.0.3.1")).not.toContain("--libraries");
 	});
 });
 

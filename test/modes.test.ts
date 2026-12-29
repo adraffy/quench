@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Address, Hex } from "viem";
 import { createContext, startApp } from "../src/app.ts";
 import { startServer } from "../src/server.ts";
+import { solarProblem } from "../src/solar.ts";
 import { Store } from "../src/store.ts";
 import { verifyArgs } from "../src/verify.ts";
 import { startAnvil, startKeyApi, tempProject } from "./helpers.ts";
@@ -187,18 +188,30 @@ describe("verification", () => {
 		expect(saved.verified.sourcify).toBe(true);
 	}, 30_000);
 
-	test("Solar builds can't be verified", async () => {
-		const file = join(ctx.store.dir, "Reverter", "v1.json");
-		const rec = JSON.parse(readFileSync(file, "utf8"));
-		rec.compiler.version = "0.8.39+commit.a849fe3d.solar.0.3.1";
-		mkdirSync(join(ctx.store.dir, "SolarThing"), { recursive: true });
-		writeFileSync(join(ctx.store.dir, "SolarThing", "v1.json"), JSON.stringify(rec));
+	test("Solar builds: Sourcify takes them since 0.3.0, the explorers don't", async () => {
+		const rec = JSON.parse(readFileSync(join(ctx.store.dir, "Reverter", "v1.json"), "utf8"));
+		const record = (label: string, version: string) => {
+			mkdirSync(join(ctx.store.dir, label), { recursive: true });
+			writeFileSync(join(ctx.store.dir, label, "v1.json"), JSON.stringify({ ...rec, label, verified: {}, compiler: { ...rec.compiler, version } }));
+		};
+		record("SolarThing", "0.8.39+commit.a849fe3d.solar.0.3.1");
+		record("OldSolar", "0.8.36+commit.d83529b.solar.0.2.0");
 		ctx.store.reload();
-		const { status, data } = await api("/api/verify", { label: "SolarThing", version: 1, verifier: "sourcify" });
-		expect(status).toBe(400);
-		expect(data.error).toMatch(/Solar/);
-		expect(data.error).toContain("[profile.quench]");
-	});
+		const verify = (label: string, verifier: string) => api("/api/verify", { label, version: 1, verifier });
+
+		expect((await verify("SolarThing", "sourcify")).data.status).toBe("running");
+		for (let i = 0; i < 50 && !ctx.store.get("SolarThing", 1)!.verified.sourcify; i++) await Bun.sleep(100);
+		expect(ctx.store.get("SolarThing", 1)!.verified.sourcify).toBe(true);
+		expect(readFileSync(log, "utf8")).toContain("--compiler-version v0.8.39+commit.a849fe3d.solar.0.3.1");
+
+		for (const v of ["etherscan", "blockscout"]) {
+			const { status, data } = await verify("SolarThing", v);
+			expect(status).toBe(400);
+			expect(data.error).toContain("SolarThing v1 was built with Solar, which only Sourcify can verify for now");
+			expect(data.error).toContain("[profile.quench]");
+		}
+		expect((await verify("OldSolar", "sourcify")).data.error).toContain("built with Solar 0.2.0, and Sourcify needs 0.3.0 or later");
+	}, 30_000);
 
 	test("etherscan needs a key", async () => {
 		const saved = process.env.ETHERSCAN_API_KEY;
@@ -221,6 +234,13 @@ describe("verification", () => {
 		expect(args.join(" ")).toContain("--compiler-version v0.8.30+commit.abc");
 		expect(args).not.toContain("--constructor-args");
 		expect(args).not.toContain("--num-of-optimizations");
+	});
+
+	test("solarProblem: by verifier, and by Solar's own version", () => {
+		const ok = (v: string) => solarProblem("sourcify", v) === undefined;
+		expect(["0.8.39+commit.a849fe3d.solar.0.3.1", "0.8.38+commit.a2b44354.solar.0.3.0-dev", "0.9.0+commit.00000000.solar.1.0.0"].every(ok)).toBe(true);
+		expect(["0.8.30+commit.abc.solar.0.1.8", "0.8.36+commit.d83529b.solar.0.2.0"].some(ok)).toBe(false);
+		expect(solarProblem("etherscan", "0.8.39+commit.ce47f2c8")).toBeUndefined();
 	});
 
 	test("verifyArgs points Blockscout at the chain's explorer API", () => {

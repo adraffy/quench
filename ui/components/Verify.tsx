@@ -1,8 +1,8 @@
 import { ExternalLink, KeyRound, Loader2, RotateCcw, ShieldCheck, ShieldX } from "lucide-react";
 import { useState } from "react";
 import type { Deployment, Verifier, VerifyJob } from "../api.ts";
+import { solarProblem, solarVersion } from "../../src/solar.ts";
 import { useApp } from "../context.ts";
-import { isSolarVersion, SOLAR_VERIFY_HINT } from "../lib/format.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { Badge } from "./ui/badge.tsx";
@@ -15,14 +15,15 @@ import { Checkbox } from "./ui/checkbox.tsx";
 export const VERIFIER_NAMES: Record<Verifier, string> = { etherscan: "Etherscan", sourcify: "Sourcify", blockscout: "Blockscout" };
 
 /** "Verify after Deploy" / "Verification": one checkbox per verifier, stacked; unavailable ones say why on hover. */
-export function VerifyChoices({ title, value, onChange }: { title: string; value: Verifier[]; onChange(v: Verifier[]): void }) {
+export function VerifyChoices({ title, compiler, value, onChange }: { title: string; /** what the code was built with: not every verifier takes Solar */ compiler?: string; value: Verifier[]; onChange(v: Verifier[]): void }) {
 	const { session, openSettings } = useApp();
 	return (
 		<div className="grid gap-2 text-sm">
 			<SectionDivider title={title} help="verification" />
 			<div className="grid gap-1.5">
 				{(Object.keys(session.verifiers) as Verifier[]).map((v) => {
-					const why = session.verifiers[v];
+					const solar = solarProblem(v, compiler);
+					const why = solar ?? session.verifiers[v];
 					return (
 						<div key={v} className="flex items-center gap-2">
 							<label className={cn("flex items-center gap-2", why && "opacity-50")} title={why ?? ""}>
@@ -37,28 +38,32 @@ export function VerifyChoices({ title, value, onChange }: { title: string; value
 								/>
 								{VERIFIER_NAMES[v]}
 							</label>
-							{v === "etherscan" && why && (
+							{v === "etherscan" && why && !solar && (
 								<Button variant="link" size="xs" className="h-auto p-0" onClick={openSettings}>add an API key</Button>
 							)}
 						</div>
 					);
 				})}
 			</div>
+			{solarVersion(compiler) && <p className="text-xs text-muted-foreground">{upperFirst(solarProblem("sourcify", compiler) ?? solarProblem("etherscan", compiler)!)}.</p>}
 		</div>
 	);
 }
+
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Verification status per verifier, with buttons to start or retry. */
 export function VerifyStatus({ d }: { d: Deployment }) {
 	const { session, deployments, jobs, verify } = useApp();
 	const [shown, setShown] = useState<Verifier>();
 	const cur = deployments.find((x) => x.label === d.label && x.version === d.version) ?? d;
-	if (isSolarVersion(cur.compiler) && !Object.values(cur.verified).some(Boolean)) {
-		return <span className="cursor-help text-xs text-muted-foreground underline decoration-dotted" title={SOLAR_VERIFY_HINT}>Solar build · can't verify</span>;
+	const tooOld = solarProblem("sourcify", cur.compiler);
+	if (tooOld && !Object.values(cur.verified).some(Boolean)) {
+		return <span className="cursor-help text-xs text-muted-foreground underline decoration-dotted" title={upperFirst(tooOld)}>Solar build · can't verify</span>;
 	}
 	const items = (Object.keys(session.verifiers) as Verifier[]).flatMap((v) => {
 		const job = jobs.find((j) => j.label === d.label && j.version === d.version && j.verifier === v);
-		const why = session.verifiers[v];
+		const why = session.verifiers[v] ?? solarProblem(v, cur.compiler);
 		if (cur.verified[v]) {
 			return [<Badge key={v} variant="secondary" className="text-success" title={job?.output}><ShieldCheck /> {VERIFIER_NAMES[v]}</Badge>];
 		}
