@@ -54,6 +54,7 @@ src/
   values.ts           user input → ABI values ("1.5 ether", "1e18", …)
   sources.ts          a contract's compiled source files and NatSpec, from its metadata
   solidity.ts         reading Solidity source: tokens without comments and strings, and a contract's files (are they what was built?)
+  solar.ts            builds made with Solar: its version, and which verifiers take them; shared with the page
   selectors.ts        the build's interfaces, functions, events and errors by hash, and searching them; shared with the page
   interfaces.ts       an interface's own functions, read from its source (its ERC-165 id leaves out the inherited ones)
   signatures.ts       a selector or topic looked up online (Sourcify, else 4byte.directory; tests use startSignatureApi)

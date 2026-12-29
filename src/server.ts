@@ -25,6 +25,7 @@ import { bundledProxies, bundledProxyCopy, implementationOf, proxyContract } fro
 import { checkLayout, prepareUpgrade } from "./proxyupgrade.ts";
 import { byteLength } from "./codesize.ts";
 import { deploymentDetails } from "./details.ts";
+import { solarProblem } from "./solar.ts";
 import { interfaceReader } from "./interfaces.ts";
 import type { SelectorEntry } from "./selectors.ts";
 import { selectorIndex } from "./selectors.ts";
@@ -293,8 +294,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			// keep editor types' labels current, if the project uses them
 			if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
 			Object.assign(entry, { status: "confirmed", record: summarize(record), updatedAt: Date.now() });
-			const available = verifiers();
-			for (const v of verify) if (!available[v] && !/\bsolar\b/i.test(record.compiler?.version ?? "")) startVerify(record.label, record.version, v);
+			verifyWith(record, verify);
 		} catch (err) {
 			Object.assign(entry, { status: "failed", error: err instanceof QuenchError ? err.message : (err as Error).message, updatedAt: Date.now() });
 			if (!(err instanceof QuenchError)) logError(err);
@@ -430,6 +430,12 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	const verifiers = () => {
 		if (ctx.anvil) return Object.fromEntries(VERIFIERS.map((v) => [v, "not available on a local anvil chain"])) as Record<Verifier, string>;
 		return verifierAvailability(ctx.project.config, ctx.project.envSources, process.env, { explorer: blockscout?.url, chainId: ctx.chain.chain.id });
+	};
+
+	/** Verify a new record with those of `chosen` that can take it. */
+	const verifyWith = (r: StoredDeployment, chosen: readonly Verifier[]) => {
+		const why = verifiers();
+		for (const v of chosen) if (!why[v] && !solarProblem(v, r.compiler?.version)) startVerify(r.label, r.version, v);
 	};
 
 	const startVerify = (label: string, version: number, verifier: Verifier): VerifyJob => {
@@ -634,13 +640,12 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			}
 			const verifier = body.verifier as Verifier;
 			if (!VERIFIERS.includes(verifier)) return fail(400, `verifier must be one of ${VERIFIERS.join(", ")}`);
-			const why = verifiers()[verifier];
-			if (why) return fail(400, why);
 			const r = typeof body.label === "string" && typeof body.version === "number" ? ctx.store.get(body.label, body.version) : undefined;
 			if (!r) return fail(404, "no such deployment");
-			if (/\bsolar\b/i.test(r.compiler?.version ?? "")) {
-				return fail(400, `${r.label} v${r.version} was built with Solar, which ${verifier} can't verify yet; deploy a solc build (e.g. [profile.quench] solc = "0.8.x" in foundry.toml)`);
-			}
+			const solar = solarProblem(verifier, r.compiler?.version);
+			if (solar) return fail(400, `${r.label} v${r.version} was ${solar}`);
+			const why = verifiers()[verifier];
+			if (why) return fail(400, why);
 			const cannot = cannotVerify(r, ctx.contracts);
 			if (cannot) return fail(400, cannot);
 			return json(startVerify(r.label, r.version, verifier));
@@ -844,10 +849,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			try {
 				const record = await adopt(ctx, p);
 				prepared.delete(p.id);
-				const available = verifiers();
-				for (const v of (body?.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v))) {
-					if (!available[v] && !/\bsolar\b/i.test(record.compiler?.version ?? "")) startVerify(record.label, record.version, v);
-				}
+				verifyWith(record, (body?.verify ?? []).filter((v): v is Verifier => (VERIFIERS as readonly string[]).includes(v)));
 				return json({ record: summarize(record) });
 			} catch (err) {
 				if (err instanceof QuenchError) return fail(409, err.message);
@@ -930,8 +932,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 			onChange: () => void state.rev++,
 			onRecord(record) {
 				if (existsSync(join(ctx.project.root, ".quench"))) writeTypes(ctx.project.root, ctx.contracts);
-				if (/\bsolar\b/i.test(record.compiler?.version ?? "")) return;
-				for (const v of state.verify) startVerify(record.label, record.version, v);
+				verifyWith(record, state.verify);
 			},
 		});
 		state.plan = r.plan;
