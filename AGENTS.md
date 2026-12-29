@@ -157,6 +157,15 @@ test/
 - CLI behavior is tested by spawning `src/cli.ts` (`test/cli.test.ts`); keep messages there in sync with the code.
 - CI (`.github/workflows/ci.yml`: two jobs on Ubuntu, `test` with `bun run check` and `bun run test:server`, `browser` with `bun run test:browser`; pinned Bun and Foundry) has no public RPCs to rely on: tests use local anvil only. A test that needs a real chain must skip unless `QUENCH_NETWORK_TESTS=1`. (forge still downloads solc and its release list, which CI allows.)
 
+## Releases
+
+Publishing a GitHub release publishes to npm (`.github/workflows/release.yml`):
+
+1. Set `version` in `package.json` and merge that to main.
+2. `gh release create v<version> --generate-notes`. The tag must be `v` and that version, or the workflow stops.
+
+It runs CI's jobs first, then `npm publish`. A release marked as a pre-release goes to npm's `next` tag instead of `latest`. There is no npm token: npm trusts `release.yml` by its file name, so don't rename it.
+
 ## Docs
 
 When behavior changes, update the one place that covers it, and link to it from elsewhere rather than repeating it:
