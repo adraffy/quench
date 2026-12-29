@@ -444,7 +444,12 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								</label>
 								<label className={cn("flex items-center gap-2", !session.create3 && "opacity-50")} title={session.create3 ? undefined : `CreateX isn't deployed on ${session.chain.name}`}>
 									<input type="radio" name="method" disabled={!session.create3} checked={method === "create3"} onChange={() => setDraft({ method: "create3" })} />
-									CREATE3 <span className="text-muted-foreground">via CreateX; address depends on you, not the code</span>
+									CREATE3{" "}
+									<span className="text-muted-foreground">
+										via{" "}
+										<a href="https://createx.rocks/" target="_blank" rel="noreferrer" title="the factory, and the chains it's on" className="underline underline-offset-2 hover:text-foreground">CreateX</a>
+										; address depends on you, not the code
+									</span>
 								</label>
 							</div>
 						</div>
