@@ -505,12 +505,13 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				},
 				rpc: { url: redact(ctx.chain.rpcUrl), source: ctx.chain.rpcSource },
 				create2: ctx.chain.create2,
+				create3: ctx.chain.create3,
 				factory: CREATE2_FACTORY,
 				verifiers: verifiers(),
 				anvil: ctx.anvil ? { fork: ctx.anvil.fork, forkBlock: ctx.anvil.forkBlock, spawned: ctx.anvil.spawned, accounts: ctx.anvil.accounts } : null,
 				script: script ? { path: script.name } : null,
-				/** the folder with foundry.toml, for the page title */
-				project: { name: basename(ctx.project.root) },
+				/** the folder with foundry.toml, for the page title; `id` keeps what the browser remembers apart by project */
+				project: { name: basename(ctx.project.root), id: Bun.hash(ctx.project.root).toString(36) },
 				/** this page is on the machine quench runs on: it can show files (POST /api/reveal) in this file manager */
 				reveal: local ? fileManager() : null,
 				/** …and can open its folder dialog (POST /api/import/choose) */

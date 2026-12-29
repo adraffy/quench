@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Abi, Hex } from "viem";
 import { toFunctionSelector } from "viem";
 import { enumReader } from "./enums.ts";
@@ -103,21 +103,16 @@ function* walk(dir: string): Generator<string> {
 	}
 }
 
-function rel(root: string, p: string) {
-	return (isAbsolute(p) ? relative(root, p) : p).replace(/\/+$/, "");
-}
-
+/** Which of forge's folders a file is in: the innermost one, so `src = "."` doesn't take in lib/ and test/. */
 export function categorize(project: Project, path: string): Category {
 	const { root, config } = project;
-	const under = (dir: string) => {
-		const d = rel(root, dir);
-		return d !== "" && (path === d || path.startsWith(d + "/"));
-	};
-	if (under(config.src)) return "src";
-	if (config.libs.some(under)) return "lib";
-	if (under(config.test)) return "test";
-	if (under(config.script)) return "script";
-	return "other";
+	const dirs: [Category, string][] = [["src", config.src], ...config.libs.map((l): [Category, string] => ["lib", l]), ["test", config.test], ["script", config.script]];
+	let found: { category: Category; dir: string } | undefined;
+	for (const [category, d] of dirs) {
+		const dir = relative(root, resolve(root, d)); // "./contracts" → "contracts", "." → ""
+		if (dir === "" || path === dir || path.startsWith(`${dir}/`)) if (!found || dir.length > found.dir.length) found = { category, dir };
+	}
+	return found?.category ?? "other";
 }
 
 export function selectorsOf(abi: Abi): Hex[] {

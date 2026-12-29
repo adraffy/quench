@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Contract } from "../src/artifacts.ts";
-import { dropStale } from "../src/artifacts.ts";
+import { categorize, dropStale } from "../src/artifacts.ts";
+import type { Project } from "../src/project.ts";
 
 const MIN = 60_000;
 const art = (file: string, version: string, mtime: number) =>
@@ -34,4 +35,15 @@ test("one build with two compiler versions keeps both", () => {
 	const { kept, stale } = dropStale([a, b]);
 	expect(kept).toEqual([a, b]);
 	expect(stale).toEqual([]);
+});
+
+test("a file's category is the innermost of forge's folders", () => {
+	const of = (config: Partial<Project["config"]>) => (path: string) => categorize({ root: "/p", config: { src: "src", test: "test", script: "script", libs: ["lib"], ...config } } as Project, path);
+	const usual = of({});
+	expect(["src/A.sol", "lib/oz/A.sol", "test/A.sol", "script/A.sol", "node_modules/A.sol", "srcs/A.sol"].map(usual)).toEqual(["src", "lib", "test", "script", "other", "other"]);
+	const root = of({ src: "." });
+	expect(["A.sol", "token/A.sol", "lib/oz/src/A.sol", "test/A.sol"].map(root)).toEqual(["src", "src", "lib", "test"]);
+	for (const src of ["./contracts", "contracts/", "/p/contracts"]) expect(of({ src })("contracts/A.sol")).toBe("src");
+	expect(of({ src: "contracts", test: "contracts/test" })("contracts/test/A.sol")).toBe("test");
+	expect(of({ test: "src" })("src/A.sol")).toBe("src");
 });

@@ -28,6 +28,7 @@ import type { ProxyInfo } from "../proxy.ts";
 import { abiBehind, implementationOf, initData, initializerOf, proxyArgs, proxyContract, proxyWarnings } from "../proxy.ts";
 import type { UpgradeInfo } from "../proxyupgrade.ts";
 import { prepareUpgrade, upgradeFunction } from "../proxyupgrade.ts";
+import { create3Data, lockedSalt, OPEN_SALT, readCreate3 } from "../createx.ts";
 import type { Context, Method, Prepared } from "../deploy.ts";
 import { adopt, defaultSalt, describeRevert, finalize, isInsufficientFunds, prepare, resolveLibraries } from "../deploy.ts";
 import { fromVar } from "../env.ts";
@@ -134,7 +135,7 @@ function deployOf(call: BatchCall, u: UnitPlan) {
 		label: call.step.label ?? u.label,
 		version: call.step.version ?? u.version,
 		method,
-		salt: method === "create2" ? (call.tx.data.slice(0, 66) as Hex) : undefined,
+		salt: method === "create2" ? (call.tx.data.slice(0, 66) as Hex) : method === "create3" ? readCreate3(call.tx.data)?.salt : undefined,
 	};
 }
 
@@ -475,7 +476,7 @@ export function safeTransactions(plan: Plan): BatchCall[] | string {
 	for (const u of plan.units) {
 		for (const [index, s] of u.steps.entries()) {
 			if (s.replayed) continue;
-			if (!s.tx.to) return `${u.key} deploys with CREATE, which a Safe can't do in a batch; use CREATE2`;
+			if (!s.tx.to) return `${u.key} deploys with CREATE, which a Safe can't do in a batch; use CREATE2 or CREATE3`;
 			const { gas, hash, replayed, batched, l1Fee: _, safe: __, events: ___, moreEvents: ____, ...step } = s;
 			calls.push({ unit: u.key, n: u.n, index, step, tx: { to: s.tx.to, data: s.tx.data, value: s.tx.value } });
 		}
@@ -1132,7 +1133,10 @@ class Runner {
 		if (bad) throw new ScriptError(bad);
 
 		if (prior?.kind === "deploy" && prior.address && prior.label === label && prior.version === version && prior.method === method) {
-			const data = method === "create2" ? concat([prior.salt ?? defaultSalt(label, version), initcode]) : initcode;
+			const data =
+				method === "create2" ? concat([prior.salt ?? defaultSalt(label, version), initcode])
+				: method === "create3" ? create3Data(prior.salt ?? lockedSalt(this.sender, defaultSalt(label, version)), initcode)
+				: initcode;
 			if (prior.tx.data.toLowerCase() === data.toLowerCase()) {
 				// sent, but not recorded: quench stopped while it was confirming
 				let gas = prior.gasUsed ?? "0";
@@ -1190,7 +1194,7 @@ class Runner {
 			Object.assign(up, { status: "adopted", address: record.address, method: prepared.method, value: record.address });
 			return handle(record.address);
 		}
-		const warnings = [...(result.ownership ?? []), ...(behind ? proxyWarnings(behind.info.kind, behind.impl, c) : [])];
+		const warnings = [...result.warnings.filter((w) => w === OPEN_SALT), ...(result.ownership ?? []), ...(behind ? proxyWarnings(behind.info.kind, behind.impl, c) : [])];
 		if (warnings.length) up.warnings = [...(up.warnings ?? []), ...warnings];
 		const tx = { to: prepared.tx.to, data: prepared.tx.data, value: prepared.tx.value.toString() };
 		const r = await this.sendStep(up, { ...base, address: prepared.predicted, tx }, {

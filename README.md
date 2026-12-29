@@ -86,7 +86,7 @@ With no plan, quench opens the picker: choose a contract on the left, fill in it
 
 ### The contract list
 
-The list on the left shows every deployable contract and library, by folder or by file, with a search box. In the folder view, a top folder with no `src` contracts (`lib/`, `test/`, `script/`) starts closed. Drag the list's edge to make it wider (double-click resets it). Your browser remembers how you leave it.
+The list on the left shows every deployable contract and library, by folder or by file, with a search box. In the folder view, only the folders of your source contracts (`src` in `foundry.toml`) start open. Drag the list's edge to make it wider (double-click resets it). Your browser remembers how you leave it, and which folders are open for each project.
 
 ### The form
 
@@ -227,8 +227,10 @@ Type an ENS name where an address goes, and quench shows the address it resolves
 Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (the quench version that wrote it, label, version, salt, method, linked libraries, code hash, compiler settings, verification status).
 
 - **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
-- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. The **Salt** field takes another one. Plain CREATE is available too (under *Creation Method* in the *Record* section), for EOA wallets.
-- With CREATE2, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
+- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. The **Salt** field takes another one. Under *Creation Method* in the *Record* section there are two others: CREATE3, and plain CREATE for EOA wallets.
+- **CREATE3** goes through [CreateX](https://github.com/pcaversaccio/createx). The address depends on your account and the salt, not on the code or its arguments, so it stays the same when those change, on every chain. The default salt starts with your address, so only you can use it; quench warns about one that anyone could. Code at a CREATE3 address doesn't prove what it is, so quench can't recognize an unrecorded deployment there: [import](#deployments) it instead.
+- For a **nicer address**, the link under the salt opens [Hexcavator](https://raffy.xyz/hexcavator/), which digs for a salt in your browser. It's filled in with what the address depends on. With CREATE2 that includes the code and arguments, so finish those first.
+- With CREATE2 and CREATE3, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
 - If the contract is already at its CREATE2 address but there's no record (records not committed, or someone else deployed the same version), quench recognizes it: the address proves it's the same code and arguments. The picker offers **Record** instead of **Deploy**, and plans record it without sending anything.
 
 Commit the `deployments/` folder to keep the records.

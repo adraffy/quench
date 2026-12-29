@@ -82,14 +82,16 @@ export type Session = {
 	};
 	rpc: { url: string; source: "flag" | "foundry" | "saved" | "default" };
 	create2: boolean;
+	/** CreateX is on this chain, for CREATE3 */
+	create3: boolean;
 	factory: Address;
 	/** null = available, otherwise why not. */
 	verifiers: Record<Verifier, string | null>;
 	anvil: { fork: string | null; forkBlock: number | null; spawned: boolean; accounts: Address[] } | null;
 	/** plan mode: the plan being run */
 	script: { path: string } | null;
-	/** the Foundry project's folder */
-	project: { name: string };
+	/** the Foundry project's folder; `id` tells it from others in what the browser remembers */
+	project: { name: string; id: string };
 	/** the page is on the machine quench runs on, so "Show file" works: the file manager's name ("Finder"), else null */
 	reveal: string | null;
 	/** …and quench can open the system's folder dialog there */
@@ -179,7 +181,7 @@ export type Deployment = {
 	args: unknown[];
 	deployer?: Address;
 	/** absent on an imported one that a contract created */
-	method?: "create2" | "create";
+	method?: "create2" | "create3" | "create";
 	/** the libraries linked into it (fully qualified name → address) */
 	libraries?: Record<string, Address>;
 	/** its code is a library's (the page also checks the build, for via-IR libraries) */
@@ -306,7 +308,7 @@ export type PrepareInput = {
 	value?: string;
 	label?: string;
 	version?: number;
-	method?: "create2" | "create";
+	method?: "create2" | "create3" | "create";
 	salt?: string;
 	/** fully qualified name → address, for libraries chosen in the form (the rest get their default) */
 	libraries?: Record<string, string>;
@@ -322,7 +324,7 @@ export type PrepareResult = {
 	prepareId?: string;
 	label?: string;
 	version?: number;
-	method?: "create2" | "create";
+	method?: "create2" | "create3" | "create";
 	salt?: Hex;
 	libraries?: Record<string, Address>;
 	/** behind a proxy: the proxy contract deployed, what it points at and calls */
@@ -343,7 +345,7 @@ export type PrepareResult = {
 	/** rollups: the L1 data fee (wei); in `cost`, or on Arbitrum already in `gas` */
 	l1Fee?: { wei: string; inGas: boolean };
 	warnings: string[];
-	/** CREATE2: what the constructor would hand to the factory (also in warnings) */
+	/** CREATE2 and CREATE3: what the constructor would hand to the factory (also in warnings) */
 	ownership?: string[];
 	errors: { path?: string; message: string }[];
 };
@@ -358,7 +360,7 @@ export type PlanStep = {
 	label?: string;
 	/** deploy: the record's version and method */
 	version?: number;
-	method?: "create2" | "create";
+	method?: "create2" | "create3" | "create";
 	address: Address;
 	fn?: string;
 	args?: unknown[];
@@ -405,7 +407,7 @@ export type PlanUnit = {
 	label?: string;
 	version?: number;
 	address?: Address;
-	method?: "create2" | "create";
+	method?: "create2" | "create3" | "create";
 	args?: unknown[];
 	/** deploy: the constructor's parameter names and types */
 	params?: Param[];

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { hexcavatorUrl } from "../ui/lib/hexcavator.ts";
 import { compilerLabel, fmtGwei, fmtNative, fmtUnits } from "../ui/lib/format.ts";
 
 const eth = (s: string) => {
@@ -41,4 +42,15 @@ test("fmtGwei", () => {
 test("compilerLabel", () => {
 	expect(compilerLabel("0.8.38+commit.1835d247")).toBe("solc 0.8.38");
 	expect(compilerLabel("0.8.39+commit.a849fe3d.solar.0.3.1")).toBe("Solar 0.3.1");
+});
+
+test("the Hexcavator link says what the address depends on", () => {
+	const factory = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
+	// its own example: a contract that returns 42
+	expect(hexcavatorUrl({ method: "create2", factory, initcode: "0x69602a60005260206000f3600052600a6016f3" })).toBe(
+		`https://raffy.xyz/hexcavator/#create2=${factory}&hash=0x9825fb11f5407c429c10bf73c5c170abe8ae7808e5c48ec47a80b9da288334cb`,
+	);
+	expect(hexcavatorUrl({ method: "create3", account: factory })).toBe(`https://raffy.xyz/hexcavator/#create3=${factory}`);
+	expect(hexcavatorUrl({ method: "create2", factory })).toBeUndefined();
+	expect(hexcavatorUrl({ method: "create3" })).toBeUndefined();
 });

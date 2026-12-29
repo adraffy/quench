@@ -35,7 +35,7 @@ Each unit's function gets the earlier units' values by key, plus `wallet` (the s
 
 Deploys the label `opts.as` (default: the contract's name) at `opts.version` (default 1), or reuses it when that version is already recorded with the same code and arguments. If it differs, the plan stops and says what changed. `args` returning `null` skips the unit.
 
-- **`salt`**, **`method`** (`"create2"` or `"create"`) override the defaults. **`value`** sends ether to a payable constructor. **`gas`** sets the gas limit.
+- **`salt`**, **`method`** (`"create2"`, `"create3"` or `"create"`) override the defaults. **`value`** sends ether to a payable constructor. **`gas`** sets the gas limit.
 - **`libraries`** (`{ Stats: address or handle }`, by name or fully qualified name) says where the libraries it links are. Any other is linked where it is: at its salt-0 address (deployed by an earlier unit, say) or recorded with this code. That unit becomes a dependency. A library that's nowhere stops the plan with the line to add. A library itself deploys at salt 0, as in the picker.
 - **`proxy`** (`true`, or `{ owner, initializer, args, implementation: { as, version } }`) deploys it behind an ERC-1967 proxy, in two steps:
   - The contract, with the unit's `args`, is the implementation. It's deployed or reused first as `<label>Impl`, at the version recorded with this code and arguments, else the next (or `implementation.version`).

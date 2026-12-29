@@ -34,6 +34,7 @@ src/
   store.ts            deployments/<chainId>/<label>/v<N>.json; dot-folders are ignored
   deploy.ts           prepare (encode, predict, simulate, gas) and finalize (receipt → record)
   details.ts          a record's constructor arguments and a proxy's initializer call, decoded by name (the Deployments tab's details)
+  createx.ts          CREATE3 through CreateX: salts, addresses, and a stand-in for a fresh anvil
   codehash.ts         creation code hash without the CBOR metadata (what "same code" means)
   codesize.ts         code and init code size limits (EIP-170, EIP-3860); shared with the page
   link.ts             Solidity libraries: placeholders, linking, salt-0 addresses, the picker's library choices
@@ -71,7 +72,7 @@ src/
   outwatch.ts         notices out/ rebuilt under quench (bytecode diff); rebuild with quench's profile
   about.ts            the (i) dialog's data: versions, folders, RPC
   price.ts            gas token → USD (Coinbase, CoinGecko fallback; a fixed token table), cached a minute
-  owner.ts            CREATE2 ownership check: would the factory be owner()/admin? (probe via eth_call state override)
+  owner.ts            CREATE2 and CREATE3 ownership check: would the factory be owner()/admin? (probe via eth_call state override)
   nameable.ts         can someone give the contract an ENS name (ENSv2's AccountNamerLib rules, from the ABI)
   l1fee.ts            rollup L1 data fee: OP stack (GasPriceOracle) or Arbitrum (NodeInterface), detected by probing; Linea (extraData costs, linea_estimateGas)
   upgrade.ts          quench upgrade / version (GitHub or npm installs)
@@ -100,7 +101,9 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
                       LabelHistory, OutBanner, AboutDialog, SettingsDialog, QuenchIcon, common.tsx + Section.tsx (shared pieces)
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   lib/format.ts       amounts (fmtUnits, fmtNative, fmtFee, fmtUsd, fmtGwei); lib/ens.ts primary names; lib/storage.ts per-browser preferences
+  lib/tree.ts         the contract list's folders, and which start open
   lib/reuse.ts        "Use these arguments": a record's arguments as the Deploy form holds them
+  lib/hexcavator.ts   the link to dig for a salt with a nicer address
   lib/docs.ts         the docs sections the page links to (`HelpLink`)
   lib/theme.ts        light/dark (follows the system until picked); lib/utils.ts cn()
   api.ts              fetch wrapper + JSON types mirroring the server

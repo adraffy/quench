@@ -57,6 +57,8 @@ Default: **CREATE2 via the deterministic deployer** (`0x4e59b44847b379578588920c
 - If there's no record but the predicted address already has code (record lost, or deployed by someone else), that code is provably this deployment (the address commits to the salt and the exact init code, arguments included), so quench **adopts** it: it writes the record instead of sending it again, with the transaction that created it when it can find it (`adopt` in `src/deploy.ts`). The picker offers **Record Label vN**; plans do it automatically.
 - Caveat: `msg.sender` in the constructor is the factory. quench warns before signing when a constructor would make the factory the `owner()` or `DEFAULT_ADMIN_ROLE` holder.
 
+Per-deploy option for **CREATE3** through CreateX (`0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed`): an address that doesn't depend on the code.
+
 Per-deploy option for plain **CREATE** (EOA wallets only; address predicted from nonce).
 
 ## Deployment store

@@ -9,7 +9,7 @@ export type DeployOpts = TxOpts & {
 	/** version to deploy or reuse (default 1) */
 	version?: number;
 	salt?: Hex;
-	method?: "create2" | "create";
+	method?: "create2" | "create3" | "create";
 	/**
 	 * the libraries it links, by name ("Stats") or fully qualified name: an address or a handle.
 	 * Any left out are found as in the picker: deployed at salt 0 (by an earlier unit, say), or recorded with this code.
@@ -49,7 +49,7 @@ export type UpgradeOpts = TxOpts & {
 	 * else the next) and its constructor's arguments
 	 */
 	implementation?: { as?: string; version?: number; args?: readonly unknown[] };
-	method?: "create2" | "create";
+	method?: "create2" | "create3" | "create";
 	libraries?: DeployOpts["libraries"];
 	/** upgrade even though the new implementation's storage layout doesn't match the proxy's (you migrate the data in `call`, say) */
 	unsafeSkipStorageCheck?: boolean;

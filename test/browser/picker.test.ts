@@ -253,6 +253,18 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		expect(q.ctx.store.latest("Note")?.proxy?.implementationVersion).toBe(2);
 	}, T);
 
+	test("CREATE3: the address before and after, and the Hexcavator links", async () => {
+		const link = () => page.evaluate<string>(`document.querySelector("a[href*=hexcavator]")?.href`);
+		await pick("CounterFactory");
+		await page.see(/Predicted address via CREATE2/, { in: "Preview" });
+		expect(await link()).toMatch(/#create2=0x4e59b44847b379578588920cA78FbF26c0B4956C&hash=0x[0-9a-f]{64}$/);
+		await page.click(/^CREATE3/, { in: "Record" });
+		const predicted = (await page.see(/Predicted address via CREATE3 (0x[0-9a-fA-F]{40})/, { in: "Preview" }))[1];
+		expect(await link()).toEndWith(`#create3=${q.ctx.anvil!.accounts[0]}`);
+		expect(await send(/^Deploy CounterFactory v1/, "CounterFactory v1 deployed")).toBe(predicted as Address);
+		expect(q.ctx.store.get("CounterFactory", 1)).toMatchObject({ method: "create3", address: predicted });
+	}, T);
+
 	test("import: a hardhat-deploy folder, then a contract by its address", async () => {
 		const { client } = q.ctx.chain;
 		const treasury = findContracts(q.ctx.contracts, "Treasury")[0]!;
