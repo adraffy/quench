@@ -46,7 +46,7 @@ export type DeploymentRecord = {
 	/** deployed by something else and imported (src/import.ts): from which tool's file, or by address */
 	imported?: { from: "hardhat-deploy" | "forge" | "address"; file?: string };
 	/** absent on an imported record that a contract created, or whose transaction couldn't be found */
-	method?: "create2" | "create";
+	method?: "create2" | "create3" | "create";
 	salt?: Hex;
 	value?: string;
 	/** the libraries linked into the code, by fully qualified name ("src/Lib.sol:Lib") */

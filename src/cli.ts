@@ -477,7 +477,7 @@ function printContext(ctx: AppContext, verbose: boolean) {
 		const key = etherscanKeySource(ctx.project.config, ctx.project.envSources);
 		row("verify", key ? `Etherscan ${c.gray(`(key from ${key.replace(homedir(), "~")})`)}, Sourcify` : `Sourcify ${c.gray("(no Etherscan key — add one in Settings)")}`);
 	}
-	if (!ctx.chain.create2) row("warning", c.yellow("no CREATE2 factory on this chain; only CREATE is available"));
+	if (!ctx.chain.create2) row("warning", c.yellow(`no CREATE2 factory on this chain; only CREATE${ctx.chain.create3 ? " and CREATE3 are" : " is"} available`));
 }
 
 /** Start the server, print its URL(s), open the browser, and run until Ctrl-C. */

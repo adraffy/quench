@@ -160,7 +160,7 @@ export function generateTypes(all: Contract[], labels: Record<string, string> = 
 	L.push("\t/** version to deploy or reuse (default 1) */");
 	L.push("\tversion?: number;");
 	L.push("\tsalt?: Hex;");
-	L.push("\tmethod?: \"create2\" | \"create\";");
+	L.push("\tmethod?: \"create2\" | \"create3\" | \"create\";");
 	L.push("\t/** the libraries it links, by name: an address or a handle (default: deployed at salt 0, e.g. by an earlier unit, or recorded with this code) */");
 	L.push("\tlibraries?: Record<string, Address | { readonly address: Address }>;");
 	L.push("\t/** deploy behind an ERC-1967 proxy: this contract is the implementation (`<label>Impl`); the proxy calls `initializer` (default: initialize) with `args`. With an `owner`, the proxy's owner upgrades it; without, the implementation does (UUPS) */");
@@ -174,7 +174,7 @@ export function generateTypes(all: Contract[], labels: Record<string, string> = 
 	L.push("\targs?: readonly unknown[];");
 	L.push("\t/** the new implementation's record (default: `<label>Impl`, the version recorded with this code, else the next) and constructor arguments */");
 	L.push("\timplementation?: { as?: string; version?: number; args?: readonly unknown[] };");
-	L.push("\tmethod?: \"create2\" | \"create\";");
+	L.push("\tmethod?: \"create2\" | \"create3\" | \"create\";");
 	L.push("\tlibraries?: Record<string, Address | { readonly address: Address }>;");
 	L.push("\t/** upgrade even though the new implementation's storage layout doesn't match the proxy's */");
 	L.push("\tunsafeSkipStorageCheck?: boolean;");

@@ -98,7 +98,7 @@ export function DeploymentDialog({ d, library, onClose }: { d: Deployment; libra
 							{d.deployer && <Row wide label="Deployer"><Hex value={d.deployer} /></Row>}
 							{d.transactionHash && <Row wide label="Transaction"><Hex value={d.transactionHash} kind="tx" /></Row>}
 							{d.method && <Row wide label="Method">{d.method.toUpperCase()}</Row>}
-							{d.method === "create2" && details?.salt && <Row wide label="Salt"><Hash value={details.salt} /></Row>}
+							{details?.salt && <Row wide label="Salt"><Hash value={details.salt} /></Row>}
 							{details?.value && <Row wide label="Value"><span className="text-mint">{fmtNative(details.value, session.chain.nativeCurrency.symbol)}</span></Row>}
 							{Object.entries(d.libraries ?? {}).map(([name, address]) => (
 								<Row wide key={name} label={name.split(":").at(-1)}><Named address={address} known={known} /></Row>

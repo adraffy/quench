@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, Binary, BookCheck, Braces, Check, CheckCircle2, ChevronDown, Eye, Hammer, Tag, Download, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck, X,
+	AlertTriangle, Binary, BookCheck, Braces, Check, CheckCircle2, ChevronDown, ExternalLink, Eye, Hammer, Tag, Download, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -11,6 +11,7 @@ import { useStayPut } from "../hooks/useStayPut.ts";
 import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, orList, shortAddr } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
 import { byteLength, CODE_LIMIT, INITCODE_LIMIT, NEAR_LIMIT } from "../../src/codesize.ts";
+import { hexcavatorUrl } from "../lib/hexcavator.ts";
 import type { Refill } from "../lib/reuse.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
@@ -40,7 +41,7 @@ const PREVIEW_SENDER: Address = "0x0000000000000000000000000000000000000001";
 
 const NAMING_DOCS = "https://docs.ens.domains/ensv2/reverse-resolution/#contract-account-adapters";
 
-type Draft = { args: unknown[]; label: string; version: string; value: string; salt: string; method: "create2" | "create"; libs?: Record<string, LibraryPick>; proxy?: ProxyDraft };
+type Draft = { args: unknown[]; label: string; version: string; value: string; salt: string; /** CREATE3's: a salt for one isn't for the other */ salt3?: string; method: "create2" | "create3" | "create"; libs?: Record<string, LibraryPick>; proxy?: ProxyDraft };
 
 type Phase =
 	| { kind: "idle" }
@@ -159,11 +160,11 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				: collectErrors(params, draft.args),
 		[params, draft.args, proxyStep, newOwnable, owner, initParams, initArgs],
 	);
-	const method = session.create2 ? draft.method : "create";
+	const method = draft.method === "create" || (draft.method === "create3" ? session.create3 : session.create2) ? draft.method : session.create2 ? "create2" : "create";
 	const canCreate = !w.smartAccount;
 
 	const input = (from: Address): PrepareInput => {
-		const common = { contract: contract.id, value: draft.value.trim() || undefined, method, salt: method === "create2" ? draft.salt.trim() || undefined : undefined, from };
+		const common = { contract: contract.id, value: draft.value.trim() || undefined, method, salt: (method === "create2" ? draft.salt : method === "create3" ? draft.salt3 : undefined)?.trim() || undefined, from };
 		if (target && impl?.record) {
 			// the upgrade: the recorded proxy points at the implementation, then calls the chosen function
 			return {
@@ -192,7 +193,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 		return {
 			...common,
 			args: cleanValues(params, draft.args),
-			// the implementation step: recorded as <label>Impl, at its next version
+			// the implementation step: recorded as <label>Impl, at its next version. A CREATE3 salt gives one
+			// address whatever the code, so the one typed is kept for the proxy
+			...(proxyOn && method === "create3" ? { salt: undefined } : {}),
 			label: proxyOn ? `${baseLabel}Impl` : draft.label.trim() || undefined,
 			version: !proxyOn && draft.version.trim() ? Number(draft.version) : undefined,
 			libraries: chosenLibraries(draft.libs),
@@ -437,14 +440,27 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								</label>
 								<label className={cn("flex items-center gap-2", !session.create2 && "opacity-50")}>
 									<input type="radio" name="method" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
-									CREATE2 <span className="text-muted-foreground">via the deterministic deployer</span>
+									CREATE2 <span className="text-muted-foreground">via the deterministic deployer; address depends on the code</span>
+								</label>
+								<label className={cn("flex items-center gap-2", !session.create3 && "opacity-50")} title={session.create3 ? undefined : `CreateX isn't deployed on ${session.chain.name}`}>
+									<input type="radio" name="method" disabled={!session.create3} checked={method === "create3"} onChange={() => setDraft({ method: "create3" })} />
+									CREATE3 <span className="text-muted-foreground">via CreateX; address depends on you, not the code</span>
 								</label>
 							</div>
 						</div>
-						{method === "create2" && (
+						{method !== "create" && (
 							<div className="grid gap-1.5">
 								<Label htmlFor="record-salt">Salt</Label>
-								<Input id="record-salt" className="font-mono text-xs" placeholder={contract.library ? "default: 0 (same as forge script)" : "default: keccak256(abi.encode(label, version))"} value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
+								{method === "create2" ? (
+									<Input id="record-salt" className="font-mono text-xs" placeholder={contract.library ? "default: 0 (same as forge script)" : "default: keccak256(abi.encode(label, version))"} value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
+								) : (
+									<Input id="record-salt" className="font-mono text-xs" placeholder="default: your address, 00, keccak256(abi.encode(label, version))" value={draft.salt3 ?? ""} onChange={(e) => setDraft({ salt3: e.target.value })} />
+								)}
+								{method === "create3" && proxyOn && !proxyStep && !!draft.salt3?.trim() && <p className="text-xs text-muted-foreground">This salt is for the proxy; its implementation, deployed first, gets the default one.</p>}
+								<DigSalt
+									url={hexcavatorUrl(method === "create3" ? { method, account: w.account } : { method, factory: session.factory, initcode: preview?.method === "create2" ? preview.initcode : undefined })}
+									needs={method === "create3" ? "connect a wallet first: the address depends on your account" : "fill in the form first: the address depends on the code and its arguments"}
+								/>
 							</div>
 						)}
 						{!session.anvil && <VerifyChoices title="Verify after Deploy" compiler={contract.compiler} value={verifyAfter} onChange={setVerifyAfter} />}
@@ -465,7 +481,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						previewing={previewing}
 						localErrors={localErrors}
 						noWallet={!w.account}
-						needsWallet={!w.account && method === "create"}
+						needsWallet={!w.account && method !== "create2" ? method : undefined}
 						simulatedWithoutWallet={previewSender === PREVIEW_SENDER}
 						phase={phase}
 						price={price}
@@ -516,7 +532,8 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	localErrors: { path: string; message: string }[];
 	noWallet: boolean;
 	/** a CREATE address depends on the sender, so there's no preview without one */
-	needsWallet: boolean;
+	/** the method, when it can't be previewed without one: the address depends on the account */
+	needsWallet?: "create" | "create3";
 	simulatedWithoutWallet: boolean;
 	phase: Phase;
 	price: ReturnType<typeof useApp>["price"];
@@ -577,7 +594,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	if (!p) {
 		return (
 			<div className="grid gap-2 text-sm">
-				<p className="text-muted-foreground">{needsWallet ? "Connect a wallet to preview a CREATE deployment." : previewing ? "Simulating…" : "—"}</p>
+				<p className="text-muted-foreground">{needsWallet ? `Connect a wallet to preview a ${needsWallet.toUpperCase()} deployment.` : previewing ? "Simulating…" : "—"}</p>
 				{ens}
 			</div>
 		);
@@ -627,9 +644,11 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 								<Hint
 									tip={p.method === "create2"
 										? "The address is fixed by the deployer, the salt and the init code (bytecode + constructor args), so it's known before you sign, and it's the same on every chain."
-										: "The address depends on your account's nonce. Sending any other transaction first changes it."}
+										: p.method === "create3"
+											? "CreateX creates the contract through a small proxy, so the address depends only on the salt, not on the code or its arguments. A salt that starts with your address can only be used by you."
+											: "The address depends on your account's nonce. Sending any other transaction first changes it."}
 								>
-									{p.method === "create2" ? "CREATE2" : "CREATE"}
+									{p.method?.toUpperCase()}
 								</Hint>
 							</>
 						}
@@ -701,6 +720,23 @@ function Implementation({ u }: { u: UpgradeInfo }) {
 			<span className="text-muted-foreground">→</span>
 			{u.implementationLabel && u.implementationVersion !== undefined ? <span>{u.implementationLabel} <Ver n={u.implementationVersion} /></span> : <Hex value={u.to} short />}
 		</span>
+	);
+}
+
+/** Where to find a salt with a nicer address: Hexcavator, filled in with what this deployment's depends on. */
+function DigSalt({ url, needs }: { url?: string; needs: string }) {
+	return (
+		<p className="text-xs text-muted-foreground">
+			For a nicer address, dig for a salt with{" "}
+			{url ? (
+				<a href={url} target="_blank" rel="noreferrer" title="finds a salt in your browser; the link fills in what this address depends on" className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline">
+					Hexcavator <ExternalLink className="size-3 opacity-60" />
+				</a>
+			) : (
+				<span className="cursor-help underline decoration-dotted" title={needs}>Hexcavator</span>
+			)}
+			.
+		</p>
 	);
 }
 
@@ -779,7 +815,7 @@ function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: 
 			<DropdownMenuContent align="end" className="w-72">
 				<DropdownMenuLabel className="text-xs text-muted-foreground">This deployment</DropdownMenuLabel>
 				<DropdownMenuItem onClick={() => hex(p.tx?.data, `${name}.${p.upgrade ? "upgrade" : "calldata"}.txt`)}>
-					<SendHorizontal /> Transaction data <span className="ml-auto text-xs text-muted-foreground">{p.upgrade ? "upgradeToAndCall" : p.method === "create2" ? "salt + init" : "init"}</span>
+					<SendHorizontal /> Transaction data <span className="ml-auto text-xs text-muted-foreground">{p.upgrade ? "upgradeToAndCall" : p.method === "create2" ? "salt + init" : p.method === "create3" ? "deployCreate3" : "init"}</span>
 				</DropdownMenuItem>
 				{!p.upgrade && (
 					<>

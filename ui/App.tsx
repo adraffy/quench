@@ -20,6 +20,8 @@ import type { AppCtx } from "./context.ts";
 import { AppContext, useApp } from "./context.ts";
 import { useHeartbeat } from "./hooks/useHeartbeat.ts";
 import { storage } from "./lib/storage.ts";
+import type { Folder } from "./lib/tree.ts";
+import { folderTree, startsOpen } from "./lib/tree.ts";
 import { cn } from "./lib/utils.ts";
 import { addDevWallet, discover, setCodeCheck } from "./wallet.ts";
 
@@ -273,26 +275,6 @@ export function App() {
 
 type ListView = "flat" | "tree";
 
-/** A folder of the tree view: its subfolders and its files (each file's contracts), by name. */
-type Folder = { path: string; folders: Map<string, Folder>; files: Map<string, ContractInfo[]>; categories: Set<Category> };
-
-function folderTree(list: readonly ContractInfo[]): Folder {
-	const root: Folder = { path: "", folders: new Map(), files: new Map(), categories: new Set() };
-	for (const c of list) {
-		const parts = c.path.split("/");
-		const file = parts.pop()!;
-		let dir = root;
-		for (const p of parts) {
-			let next = dir.folders.get(p);
-			if (!next) dir.folders.set(p, (next = { path: dir.path ? `${dir.path}/${p}` : p, folders: new Map(), files: new Map(), categories: new Set() }));
-			next.categories.add(c.category);
-			dir = next;
-		}
-		dir.files.set(file, [...(dir.files.get(file) ?? []), c]);
-	}
-	return root;
-}
-
 const byName = <T,>(m: Map<string, T>) => [...m].sort(([a], [b]) => a.localeCompare(b));
 
 /** Tree indent (rem): one step is a chevron (0.75rem) and its gap (0.125rem), so a row's icon sits under its folder's icon. */
@@ -356,13 +338,14 @@ function SidebarHandle({ width, set }: ReturnType<typeof useSidebarWidth>) {
 }
 
 function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: string): void }) {
-	const { contracts } = useApp();
+	const { contracts, session } = useApp();
 	const [query, setQuery] = useState(() => storage.get<string>("query") ?? "");
 	const [cats, setCats] = useState<Set<Category>>(() => new Set(storage.get<Category[]>("categories") ?? ["src"]));
 	// "listView" held the choice while the flat list was the default; a new key starts everyone on folders
 	const [view, setView] = useState<ListView>(() => storage.get<ListView>("contractView") ?? "tree");
-	// folders opened or closed by hand; the rest follow the default (see `isOpen`)
-	const [folders, setFolders] = useState<Record<string, boolean>>(() => storage.get<Record<string, boolean>>("folders") ?? {});
+	// this project's folders opened or closed by hand; the rest follow `startsOpen`
+	const foldersKey = `folders:${session.project.id}`;
+	const [folders, setFolders] = useState<Record<string, boolean>>(() => storage.get<Record<string, boolean>>(foldersKey) ?? {});
 	const present = CATS.filter((c) => contracts.some((x) => x.deployable && x.category === c));
 	// the folder view filters by folding instead; with one category there's nothing to filter
 	// (and a saved filter that excludes it mustn't hide everything)
@@ -383,12 +366,12 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 		setView(v);
 		storage.set("contractView", v);
 	};
-	// a search shows every match; otherwise a top folder without src contracts (lib/, test/, script/) starts closed
-	const isOpen = (f: Folder, depth: number) => !!q || (folders[f.path] ?? !(depth === 0 && !f.categories.has("src")));
-	const fold = (f: Folder, depth: number) => {
-		const next = { ...folders, [f.path]: !isOpen(f, depth) };
+	// a search shows every match
+	const isOpen = (f: Folder, parent: Folder) => !!q || (folders[f.path] ?? startsOpen(f, parent));
+	const fold = (f: Folder, open: boolean) => {
+		const next = { ...folders, [f.path]: open };
 		setFolders(next);
-		storage.set("folders", next);
+		storage.set(foldersKey, next);
 	};
 
 	const row = (c: ContractInfo, indent = 0.5) => <ContractRow key={c.id} c={c} indent={indent} selected={c.id === selected} onSelect={onSelect} />;
@@ -396,12 +379,12 @@ function ContractList({ selected, onSelect }: { selected?: string; onSelect(id: 
 	const folder = (f: Folder, depth: number): React.ReactNode => (
 		<>
 			{byName(f.folders).map(([name, sub]) => {
-				const open = isOpen(sub, depth);
+				const open = isOpen(sub, f);
 				return (
 					<div key={sub.path}>
 						<button
 							type="button"
-							onClick={() => fold(sub, depth)}
+							onClick={() => fold(sub, !open)}
 							className="flex w-full min-w-0 items-center gap-0.5 rounded-md py-1 pr-2 text-left font-mono text-xs text-muted-foreground hover:bg-accent"
 							style={{ paddingLeft: `${folderIndent(depth)}rem` }}
 							title={sub.path}

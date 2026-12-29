@@ -2,6 +2,7 @@ import type { Address, Chain, PublicClient } from "viem";
 import { createPublicClient, defineChain, http } from "viem";
 import * as allChains from "viem/chains";
 import { rpcVar } from "./env.ts";
+import { CREATEX } from "./createx.ts";
 import { QuenchError } from "./errors.ts";
 
 /** Nick's deterministic deployment proxy: calldata = salt ++ initcode, returns the address. */
@@ -97,6 +98,8 @@ export type ChainContext = {
 	rpcSource: "flag" | "foundry" | "saved" | "default";
 	client: PublicClient;
 	create2: boolean;
+	/** CreateX is on this chain, for CREATE3 */
+	create3: boolean;
 };
 
 export async function resolveChain(opts: {
@@ -137,8 +140,9 @@ export async function resolveChain(opts: {
 	// viem polls for receipts every 4s; a node on this machine (anvil, a plan's fork) mines at once,
 	// so waiting for the next poll would only stall
 	const client = createPublicClient({ chain, transport: http(rpcUrl), ...(isLocalRpc(rpcUrl) ? { pollingInterval: LOCAL_POLLING_MS } : {}) }) as PublicClient;
-	const code = await client.getCode({ address: CREATE2_FACTORY });
-	return { chain, rpcUrl, rpcSource, client, create2: !!code && code !== "0x" };
+	const has = async (address: Address) => ((await client.getCode({ address })) ?? "0x") !== "0x";
+	const [create2, create3] = await Promise.all([has(CREATE2_FACTORY), has(CREATEX)]);
+	return { chain, rpcUrl, rpcSource, client, create2, create3 };
 }
 
 /** How often to poll a node on this machine (for receipts, new blocks). */

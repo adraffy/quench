@@ -20,6 +20,7 @@ import { findContracts } from "./artifacts.ts";
 import type { ChainContext } from "./chain.ts";
 import { CREATE2_FACTORY } from "./chain.ts";
 import { codeHash } from "./codehash.ts";
+import { create3Addresses, create3Data, CREATEX, guardSalt, lockedSalt, OPEN_SALT, returningProxy } from "./createx.ts";
 import type { CodeSize } from "./codesize.ts";
 import { byteLength, sizeProblems } from "./codesize.ts";
 import { QuenchError } from "./errors.ts";
@@ -31,6 +32,7 @@ import { l1Fee, lineaGasPrice } from "./l1fee.ts";
 import type { Libraries } from "./link.ts";
 import { LIBRARY_SALT, libraryContract, librarySlots, linkContract } from "./link.ts";
 import { codeMatches } from "./check.ts";
+import type { Creator } from "./owner.ts";
 import { factoryOwnership } from "./owner.ts";
 import type { ProxyInfo } from "./proxy.ts";
 import { layoutOf } from "./layout.ts";
@@ -42,7 +44,7 @@ import { quenchVersion } from "./upgrade.ts";
 import type { Enums } from "./values.ts";
 import { coerceArgs, parseInteger, ValueError, withEnums } from "./values.ts";
 
-export type Method = "create2" | "create";
+export type Method = "create2" | "create3" | "create";
 
 export type PrepareInput = {
 	contract: string;
@@ -130,7 +132,7 @@ export type PrepareResult = {
 	/** rollups: the L1 data fee, in wei of the gas token */
 	l1Fee?: { wei: bigint; inGas: boolean };
 	warnings: string[];
-	/** CREATE2: what the constructor would hand to the factory (also in `warnings`) */
+	/** CREATE2 and CREATE3: what the constructor would hand to the factory (also in `warnings`) */
 	ownership?: string[];
 	/** bytes of code the contract would have on chain, and of init code the deployment runs */
 	size?: CodeSize;
@@ -434,7 +436,20 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	if (method === "create2" && !ctx.chain.create2) {
 		errors.push({ path: "method", message: `the CREATE2 factory (${CREATE2_FACTORY}) isn't deployed on ${ctx.chain.chain.name}` });
 	}
+	if (method === "create3" && !ctx.chain.create3) {
+		errors.push({ path: "method", message: `CreateX (${CREATEX}), which CREATE3 needs, isn't deployed on ${ctx.chain.chain.name}` });
+	}
 	let salt: Hex | undefined;
+	let create3: ReturnType<typeof create3Addresses> | undefined;
+	if (method === "create3" && from) {
+		salt = input.salt ?? lockedSalt(from, defaultSalt(label, version));
+		const guard = guardSalt(salt, from, ctx.chain.chain.id);
+		if ("error" in guard) errors.push({ path: "salt", message: guard.error });
+		else {
+			create3 = create3Addresses(guard.guarded);
+			if (guard.open) warnings.push(OPEN_SALT);
+		}
+	}
 	if (method === "create2") {
 		// a library goes where forge script would put it: salt 0, the same address on every chain
 		salt = input.salt ?? (contract.library ? LIBRARY_SALT : defaultSalt(label, version));
@@ -450,13 +465,16 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 
 	let tx: Prepared["tx"];
 	let predicted: Address;
-	if (method === "create2") {
+	if (create3) {
+		tx = { to: CREATEX, data: create3Data(salt!, initcode), value };
+		predicted = create3.address;
+	} else if (method === "create2") {
 		tx = { to: CREATE2_FACTORY, data: concat([salt!, initcode]), value };
 		predicted = getContractAddress({ opcode: "CREATE2", from: CREATE2_FACTORY, salt: salt!, bytecode: initcode });
 	} else {
 		const code = await client.getCode({ address: from });
 		if (!isEoaCode(code)) {
-			errors.push({ path: "method", message: "CREATE needs an EOA sender; this account is a smart contract. Use CREATE2." });
+			errors.push({ path: "method", message: "CREATE needs an EOA sender; this account is a smart contract. Use CREATE2 or CREATE3." });
 			return done({ label, version, method });
 		}
 		const nonce = await client.getTransactionCount({ address: from, blockTag: "pending" });
@@ -473,26 +491,35 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 			const prepared: Prepared = { id: crypto.randomUUID(), contract, args, argsEncoded, initcode, label, version, method, salt, libraries: libs, ...proxied, from, tx, predicted, createdAt: Date.now() };
 			return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, onChain: true, label, version, method, salt, libraries: libs, proxy: shown, tx, initcode, argsEncoded, predictedAddress: predicted } };
 		}
-		errors.push({ message: `${predicted} already has code but quench has no record of it` });
+		errors.push({
+			message: create3
+				? `this salt was already used: there's code at ${predicted}, and quench has no record of it. A CREATE3 address doesn't prove what was deployed there. ${codeMatches(existing, contract.deployedBytecode) ? `It looks like this build's ${contract.name}, so you can import it by its address; or use` : "Use"} another version, or another salt`
+				: `${predicted} already has code but quench has no record of it`,
+		});
 		return done({ label, version, method, salt, predictedAddress: predicted, tx });
 	}
 
 	const call = { account: from, to: tx.to ?? undefined, data: tx.data, value: tx.value };
-	// The CREATE2 factory drops revert data, so when it fails, replay the plain creation
-	// with the factory as sender (same msg.sender the constructor would see) for a reason.
-	const whyCreate2Failed = async () => {
+	const creator: Creator | undefined = create3
+		? { address: create3.proxy, name: "CREATE3 proxy (made for this deployment only)", data: initcode, override: returningProxy(create3.proxy) }
+		: method === "create2"
+			? { address: CREATE2_FACTORY, name: "CREATE2 factory", data: tx.data }
+			: undefined;
+	// The factories drop revert data, so when one fails, replay the plain creation
+	// with the same msg.sender the constructor would see, for a reason.
+	const whyFactoryFailed = async (by: Creator) => {
 		try {
-			await client.call({ account: CREATE2_FACTORY, data: initcode, value });
-			return "constructor failed";
+			await client.call({ account: by.address, data: initcode, value, ...(create3 && value ? { stateOverride: [{ address: by.address, balance: value }] } : {}) });
+			return create3 ? "CreateX can't deploy with this salt; if it was used before, take another version or salt" : "constructor failed";
 		} catch (err) {
 			return describeRevert(err, through);
 		}
 	};
 	try {
 		const res = await client.call(call);
-		if (method === "create2") {
+		if (creator) {
 			const returned = res.data && res.data.length >= 42 ? getAddress(`0x${res.data.slice(-40)}`) : undefined;
-			if (returned !== predicted) errors.push({ message: `simulation: ${await whyCreate2Failed()}` });
+			if (returned !== predicted) errors.push({ message: `simulation: ${await whyFactoryFailed(creator)}` });
 		}
 	} catch (err) {
 		if (isInsufficientFunds(err)) {
@@ -501,7 +528,8 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 			errors.push({ message: `the sender has ${has === undefined ? "less" : `${formatEther(has)} ${symbol}, less`} than the ${formatEther(value)} ${symbol} this sends` });
 			return done({ label, version, method, salt, predictedAddress: predicted, tx });
 		}
-		const reason = method === "create2" && !revertData(err) ? await whyCreate2Failed() : describeRevert(err, through);
+		// (CreateX always reverts with its own error)
+		const reason = creator && (create3 || !revertData(err)) ? await whyFactoryFailed(creator) : describeRevert(err, through);
 		errors.push({ message: `simulation: ${reason}` });
 	}
 
@@ -512,8 +540,8 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	else warnings.push(...tooBig.map((m) => `${m}, but ${ctx.chain.chain.name} accepted it in the simulation`));
 
 	let ownership: string[] | undefined;
-	if (!errors.length && method === "create2") {
-		ownership = await factoryOwnership(client, through.abi, tx, from);
+	if (!errors.length && creator) {
+		ownership = await factoryOwnership(client, through.abi, creator, value, from);
 		warnings.push(...ownership);
 	}
 	const { gas, fees, cost, l1Fee: l1Cost } = errors.length ? {} : await estimateCosts(client, call, tx, from, through, errors, warnings);
@@ -649,8 +677,15 @@ export async function finalize(ctx: Context, p: Prepared, hash: Hex, { timeout =
 	const code = await client.getCode({ address: p.predicted, blockNumber: receipt.blockNumber }).catch(() => client.getCode({ address: p.predicted }));
 	if (!code || code === "0x") throw new QuenchError(`no code at ${p.predicted} after ${hash}`);
 
-	const block = await client.getBlock({ blockNumber: receipt.blockNumber });
 	const c = p.contract;
+	// a CREATE3 address says nothing about the code: it's proven by the transaction prepared here having
+	// made it, or (a smart account's, inside another transaction) by the code itself
+	if (p.method === "create3") {
+		const sent = tx.to?.toLowerCase() === CREATEX.toLowerCase() && tx.input.toLowerCase() === p.tx.data.toLowerCase();
+		if (!sent && !codeMatches(code, c.deployedBytecode)) throw new QuenchError(`the code at ${p.predicted} after ${hash} isn't ${c.name}'s`);
+	}
+
+	const block = await client.getBlock({ blockNumber: receipt.blockNumber });
 	const record: DeploymentRecord = {
 		address: p.predicted,
 		abi: p.abi ?? c.abi,

@@ -8,6 +8,7 @@ import type { Abi, Address, Hex } from "viem";
 import { decodeAbiParameters, encodeAbiParameters, getAddress, getContractAddress, isAddress, isHex } from "viem";
 import type { AbiConstructor, CompilerInfo, Contract } from "./artifacts.ts";
 import { CREATE2_FACTORY } from "./chain.ts";
+import { create3Addresses, CREATEX, guardSalt, readCreate3 } from "./createx.ts";
 import { codeMatches } from "./check.ts";
 import { codeHash, metadataTrailer } from "./codehash.ts";
 import type { Context } from "./deploy.ts";
@@ -502,15 +503,20 @@ type Creation = {
 	value?: bigint;
 	block?: bigint;
 	/** the deployment transaction's own: absent when a contract created it from inside a call */
-	method?: "create" | "create2";
+	method?: "create" | "create2" | "create3";
 	initcode?: Hex;
 	salt?: Hex;
 };
 
 /** The init code and method, when `tx` itself created `address`. */
-function createdBy(tx: { from: Address; to: Address | null; nonce: number; input: Hex }, address: Address): Pick<Creation, "method" | "initcode" | "salt"> | undefined {
+function createdBy(tx: { from: Address; to: Address | null; nonce: number; input: Hex }, address: Address, chainId: number): Pick<Creation, "method" | "initcode" | "salt"> | undefined {
 	const same = (a: Address) => a.toLowerCase() === address.toLowerCase();
 	if (!tx.to) return same(getContractAddress({ from: tx.from, nonce: BigInt(tx.nonce) })) ? { method: "create", initcode: tx.input } : undefined;
+	if (tx.to.toLowerCase() === CREATEX.toLowerCase()) {
+		const call = readCreate3(tx.input);
+		const guard = call && guardSalt(call.salt, tx.from, chainId);
+		return call && guard && !("error" in guard) && same(create3Addresses(guard.guarded).address) ? { method: "create3", ...call } : undefined;
+	}
 	if (tx.to.toLowerCase() !== CREATE2_FACTORY.toLowerCase() || tx.input.length <= 66) return undefined;
 	const salt = tx.input.slice(0, 66) as Hex;
 	const initcode = `0x${tx.input.slice(66)}` as Hex;
@@ -530,7 +536,7 @@ async function creationOf(ctx: Context, f: Found): Promise<Creation> {
 		block = f.block === undefined ? await creationBlock(patientClient(client), f.address) : BigInt(f.block);
 		if (block === undefined) return {};
 		const b = await ask(() => client.getBlock({ blockNumber: block!, includeTransactions: true })).catch(() => undefined);
-		hash = b?.transactions.find((t) => createdBy(t, f.address))?.hash;
+		hash = b?.transactions.find((t) => createdBy(t, f.address, ctx.chain.chain.id))?.hash;
 		if (!hash) return { block };
 	}
 	const made = hash;
@@ -542,7 +548,7 @@ async function creationOf(ctx: Context, f: Found): Promise<Creation> {
 	// a file can name one that never made it (replaced by another, say): look for the real one
 	if (!tx) return f.transactionHash ? creationOf(ctx, { ...f, transactionHash: undefined }) : {};
 	if (receipt.status !== "success") throw new QuenchError(`transaction ${hash} reverted, so it didn't deploy ${f.address}`);
-	const created = createdBy(tx, f.address);
+	const created = createdBy(tx, f.address, ctx.chain.chain.id);
 	// named by hand, it has to be the one; a file's may have created it from inside a call
 	if (f.kind === "address" && f.transactionHash && !created) throw new QuenchError(`transaction ${hash} didn't deploy ${f.address} itself`);
 	return {

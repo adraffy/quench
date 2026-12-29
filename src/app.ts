@@ -7,6 +7,7 @@ import type { AnvilProcess } from "./anvil.ts";
 import { spawnAnvil } from "./anvil.ts";
 import { lastStale, loadArtifacts } from "./artifacts.ts";
 import { findChain, resolveChain } from "./chain.ts";
+import { CREATEX, LOCAL_CREATEX_CODE } from "./createx.ts";
 import type { Context } from "./deploy.ts";
 import { loadProject } from "./project.ts";
 import type { ServerOptions } from "./server.ts";
@@ -86,6 +87,10 @@ export async function createContext(opts: AppOptions = {}): Promise<AppContext> 
 		const forkUrl = info.forkConfig?.forkUrl ?? null;
 		const forkName = forkUrl ? (findChain(id)?.name ?? `chain ${id}`) : null;
 		chain.chain = { ...chain.chain, name: forkName ? `${forkName} fork` : "Anvil", blockExplorers: undefined };
+		if (proc && !forkUrl && !chain.create3) {
+			await chain.client.request({ method: "anvil_setCode", params: [CREATEX, LOCAL_CREATEX_CODE] } as never);
+			chain.create3 = true;
+		}
 		const accounts = ((await chain.client.request({ method: "eth_accounts" } as never)) as string[]).map((a) => getAddress(a));
 		const dir = mkdtempSync(join(tmpdir(), "quench-anvil-"));
 		tmp.push(dir);
