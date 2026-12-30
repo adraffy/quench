@@ -459,7 +459,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 								{method === "create2" ? (
 									<Input id="record-salt" className="font-mono text-xs" placeholder={contract.library ? "default: 0 (same as forge script)" : "default: keccak256(abi.encode(label, version))"} value={draft.salt} onChange={(e) => setDraft({ salt: e.target.value })} />
 								) : (
-									<Input id="record-salt" className="font-mono text-xs" placeholder="default: your address, 00, keccak256(abi.encode(label, version))" value={draft.salt3 ?? ""} onChange={(e) => setDraft({ salt3: e.target.value })} />
+									<Input id="record-salt" className="font-mono text-xs" placeholder="default: address ++ 00 ++ keccak256(abi.encode(label, version))" value={draft.salt3 ?? ""} onChange={(e) => setDraft({ salt3: e.target.value })} />
 								)}
 								{method === "create3" && proxyOn && !proxyStep && !!draft.salt3?.trim() && <p className="text-xs text-muted-foreground">This salt is for the proxy; its implementation, deployed first, gets the default one.</p>}
 								<DigSalt
