@@ -7,6 +7,8 @@ import { toEventSelector, toFunctionSelector, toFunctionSignature } from "viem";
 import type { ContractInfo, StorageLayout } from "../api.ts";
 import { api, apiBlob } from "../api.ts";
 import { saveFile } from "../lib/format.ts";
+import type { AbiError } from "../lib/signature.ts";
+import { paramText, returnsText, signature } from "../lib/signature.ts";
 import { cn } from "../lib/utils.ts";
 import { CopyButton, copyText, Natspec, ShowFile } from "./common.tsx";
 import { Badge } from "./ui/badge.tsx";
@@ -15,13 +17,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 
 type SourceFile = { path: string; category: string; license?: string; main: boolean; readable: boolean; lines?: number; changed?: boolean };
-type Doc = { notice?: string; details?: string; params?: Record<string, string>; returns?: Record<string, string> };
-type Docs = { title?: string; notice?: string; details?: string; author?: string; methods: Record<string, Doc>; events: Record<string, Doc>; errors: Record<string, Doc> };
+export type Doc = { notice?: string; details?: string; params?: Record<string, string>; returns?: Record<string, string> };
+export type Docs = { title?: string; notice?: string; details?: string; author?: string; methods: Record<string, Doc>; events: Record<string, Doc>; errors: Record<string, Doc> };
 type Detail = { id: string; abi: Abi; sources: SourceFile[]; docs: Docs };
 
 export type ContractTab = "source" | "abi" | "storage";
-
-type AbiError = Extract<Abi[number], { type: "error" }>;
 
 /** A NatSpec entry by signature (own keys only: "constructor" must not find Object's). */
 const docOf = (m: Record<string, Doc>, key: string): Doc | undefined => (Object.hasOwn(m, key) ? m[key] : undefined);
@@ -218,18 +218,6 @@ function Code({ text }: { text: string }) {
 
 // ── ABI ─────────────────────────────────────────────────────────────────────
 
-/** "IERC20 asset_", "Payee[] payees_", "uint256": the Solidity type when the ABI type hides it. */
-function paramText(p: AbiParameter) {
-	const it = (p as { internalType?: string }).internalType;
-	const named = it && /^(contract|struct|enum) /.test(it) ? it.replace(/^(contract|struct|enum) /, "").split(".").at(-1)! : p.type;
-	return p.name ? `${named} ${p.name}` : named;
-}
-
-function signature(x: AbiFunction | AbiEvent | AbiError) {
-	const params = x.inputs.map((p) => (x.type === "event" && (p as { indexed?: boolean }).indexed ? paramText(p).replace(/^(\S+)/, "$1 indexed") : paramText(p)));
-	return `${x.name}(${params.join(", ")})`;
-}
-
 /** viem's parseAbi format: "function transfer(address to, uint256 amount) returns (bool)". */
 function humanReadable(abi: Abi) {
 	const params = (ps: readonly AbiParameter[]) => ps.map((p) => (p.name ? `${p.type} ${p.name}` : p.type)).join(", ");
@@ -336,9 +324,8 @@ function AbiGroup({ title, children }: { title: string; children: React.ReactNod
 }
 
 function FnRow({ f, doc }: { f: AbiFunction; doc?: Doc }) {
-	const out = f.outputs.length ? ` → ${f.outputs.length === 1 ? paramText(f.outputs[0]!) : `(${f.outputs.map(paramText).join(", ")})`}` : "";
 	const badge = f.stateMutability === "payable" ? "payable" : f.stateMutability === "pure" ? "pure" : undefined;
-	return <AbiRow kind="function" text={`${signature(f)}${out}`} selector={toFunctionSelector(f)} badge={badge} doc={doc} />;
+	return <AbiRow kind="function" text={signature(f) + returnsText(f)} selector={toFunctionSelector(f)} badge={badge} doc={doc} />;
 }
 
 function AbiRow({ kind, text, selector, badge, doc }: { kind: string; text: string; selector?: string; badge?: string; doc?: Doc }) {
@@ -372,7 +359,7 @@ function AbiRow({ kind, text, selector, badge, doc }: { kind: string; text: stri
 // ── storage ─────────────────────────────────────────────────────────────────
 
 const layouts = new Map<string, Promise<StorageLayout>>();
-const loadLayout = (id: string) => {
+export const loadLayout = (id: string) => {
 	let p = layouts.get(id);
 	if (!p) {
 		p = api<StorageLayout>(`/api/storage?contract=${encodeURIComponent(id)}`);

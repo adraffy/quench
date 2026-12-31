@@ -80,6 +80,17 @@ export function Hex({ value, kind = "address", short = false, nowrap = false, cl
 	);
 }
 
+/** A salt shaker, for CREATE2 and CREATE3 salts (Lucide has none; this follows Tabler's, which is drawn the same way). */
+export function SaltShaker({ className }: { className?: string }) {
+	return (
+		<svg viewBox="0 0 24 24" width={24} height={24} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+			<path d="M12 13v.01M10 16v.01M14 16v.01" />
+			<path d="M7.5 8h9l-.281-2.248a2 2 0 0 0-1.985-1.752h-4.468a2 2 0 0 0-1.986 1.752z" />
+			<path d="M7.5 8l-1.612 9.671a2 2 0 0 0 1.973 2.329h8.278a2 2 0 0 0 1.973-2.329l-1.612-9.671" />
+		</svg>
+	);
+}
+
 export function Hint({ children, tip }: { children: React.ReactNode; tip: React.ReactNode }) {
 	return (
 		<Tooltip>

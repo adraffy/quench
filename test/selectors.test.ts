@@ -13,7 +13,7 @@ import type { Project } from "../src/project.ts";
 import { loadProject } from "../src/project.ts";
 import { contractSizes, pragmaOf, pragmas } from "../src/reports.ts";
 import type { SelectorEntry } from "../src/selectors.ts";
-import { canonicalSignature, hashSignature, searchSelectors, selectorIndex, selectorsMarkdown, wholeHex } from "../src/selectors.ts";
+import { canonicalSignature, hashSignature, searchSelectors, selectorIndex, selectorsMarkdown, selectorsOf, wholeHex } from "../src/selectors.ts";
 import { lookupSignatures } from "../src/signatures.ts";
 import { EXAMPLE, startAnvil, startSignatureApi, tempProject } from "./helpers.ts";
 
@@ -237,6 +237,15 @@ describe("commands", () => {
 		expect(text).toContain(`## Events\n\n| Event | Topic | Contracts |\n| --- | --- | --- |\n| \`Transfer(address,address,uint256)\` | \`${TRANSFER}\` |`);
 		expect(selectorsMarkdown(index.filter((e) => e.name === "IERC20" && e.kind === "interface"))).toStartWith("| Interface | ERC-165 id | File |");
 		expect(selectorsMarkdown(index.filter((e) => e.name === "IOnlyInherits" && e.kind === "interface"))).toContain("| `IOnlyInherits` | none |");
+	});
+
+	test("one contract's: with the interfaces it implements, and no list of contracts", () => {
+		const id = index.find((e) => e.signature === "transfer(address,uint256)")!.contracts.find((c) => c.endsWith("Token.sol:Token"))!;
+		const rows = selectorsOf(index, id);
+		expect(rows.find((e) => e.kind === "interface")).toEqual({ kind: "interface", hex: "0x36372b07", name: "IERC20", signature: "IERC20", path: "src/interfaces/IERC20.sol" });
+		expect(rows).toContainEqual({ kind: "event", hex: TRANSFER, name: "Transfer", signature: "Transfer(address,address,uint256)" });
+		expect(rows.filter((e) => e.kind !== "interface").map((e) => e.signature).sort()).toEqual(index.filter((e) => e.kind !== "interface" && e.contracts.includes(id)).map((e) => e.signature).sort());
+		expect(rows.length).toBeLessThan(index.length);
 	});
 
 	test("quench sizes and pragmas", async () => {

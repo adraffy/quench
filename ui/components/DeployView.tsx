@@ -1,5 +1,5 @@
 import {
-	AlertTriangle, Binary, BookCheck, Braces, Check, CheckCircle2, ChevronDown, ExternalLink, Eye, Hammer, Tag, Download, Hash, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck, X,
+	AlertTriangle, Binary, BookCheck, Braces, Check, CheckCircle2, ChevronDown, ExternalLink, Eye, FileText, Fingerprint, Hammer, Tag, Download, Loader2, MapPin, Parentheses, Rocket, SendHorizontal, ShieldCheck, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex as HexT } from "viem";
@@ -8,21 +8,24 @@ import type { ContractInfo, Deployment, PendingDeploy, PrepareInput, PrepareResu
 import { api, ApiError, apiBlob } from "../api.ts";
 import { useApp } from "../context.ts";
 import { useStayPut } from "../hooks/useStayPut.ts";
-import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, orList, shortAddr } from "../lib/format.ts";
+import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, nameableText, nameableVia, orList, shortAddr } from "../lib/format.ts";
 import { saveFile } from "../lib/format.ts";
 import { byteLength, CODE_LIMIT, INITCODE_LIMIT, NEAR_LIMIT } from "../../src/codesize.ts";
 import { hexcavatorUrl } from "../lib/hexcavator.ts";
 import { extraGas, fmtExtraGas } from "../lib/methodgas.ts";
+import { reportMarkdown } from "../lib/report.ts";
 import type { Refill } from "../lib/reuse.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
 import { isUserRejection, sendTransaction, switchChain, useWallet } from "../wallet.ts";
+import type { SelectorEntry } from "../../src/selectors.ts";
+import { selectorsOf } from "../../src/selectors.ts";
 import { solarProblem } from "../../src/solar.ts";
 import { withEnums } from "../../src/values.ts";
 import type { FormCtx, Param } from "./AbiForm.tsx";
 import { AbiForm, cleanValues, collectErrors, defaultValues } from "./AbiForm.tsx";
-import { ContractIcon, CopyButton, Hex, Hint, Natspec, Revealable, Row, ShowFile, Ver } from "./common.tsx";
-import { ContractButtons } from "./ContractDialog.tsx";
+import { ContractIcon, CopyButton, Hex, Natspec, Revealable, Row, SaltShaker, ShowFile, Ver } from "./common.tsx";
+import { ContractButtons, loadDetail, loadLayout } from "./ContractDialog.tsx";
 import { LabelVersions } from "./LabelHistory.tsx";
 import type { LibraryPick } from "./Libraries.tsx";
 import { chosenLibraries, LibrariesSection } from "./Libraries.tsx";
@@ -248,7 +251,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 
 	// behind an ownable proxy, the proxy's owner() answers, whatever the contract has
 	const ownableProxy = proxyOn && kind === "ownable";
-	const nameable = ownableProxy ? ["Ownable", ...(contract.nameable ?? []).filter((v) => v !== "Ownable")] : contract.nameable;
+	const nameable = nameableVia(contract.nameable, ownableProxy);
 
 	const formCtx: FormCtx = { candidates: app.candidates, me: w.account, serverErrors, showAll, refreshKey: app.refreshKey };
 
@@ -504,6 +507,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						phase={phase}
 						price={price}
 						ens={nameable && <Nameable via={nameable} proxy={ownableProxy} />}
+						onVersion={(v) => setDraft({ version: String(v) })}
 					/>
 					{target && phase.kind !== "done" && (skipLayout || !!layoutError || preview?.errors.some((e) => e.path === "layout")) && (
 						<label className="flex items-start gap-2 rounded-md border border-destructive/40 px-3 py-2 text-sm">
@@ -543,7 +547,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 	);
 }
 
-function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, needsWallet, simulatedWithoutWallet, phase, price, ens }: {
+function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, needsWallet, simulatedWithoutWallet, phase, price, ens, onVersion }: {
 	contract: ContractInfo;
 	preview?: PrepareResult;
 	previewing: boolean;
@@ -555,8 +559,10 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	simulatedWithoutWallet: boolean;
 	phase: Phase;
 	price: ReturnType<typeof useApp>["price"];
-	/** whether it can get an ENS name: a row among the others, a line of its own while there are none */
+	/** whether it can get an ENS name: under the address (and salt) */
 	ens?: React.ReactNode;
+	/** fills in the Version box */
+	onVersion(version: number): void;
 }) {
 	const { session } = useApp();
 	const sym = session.chain.nativeCurrency.symbol;
@@ -573,6 +579,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					<CheckCircle2 className="size-4" /> <b>{r.label}</b> <Ver n={r.version} /> {up ? "upgraded" : r.adopted ? "recorded" : "deployed"}
 				</div>
 				<Block icon={<MapPin />} label={up ? "Proxy address" : "Deployed address"}><Hex value={r.address} nowrap="sm" className="text-success" /></Block>
+				{ens}
 				{up && <Row wide label="Upgrade"><Implementation u={up} /></Row>}
 				{up ? (
 					<Row wide label="Transaction"><Hex value={up.transactionHash} kind="tx" short /></Row>
@@ -589,7 +596,6 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 					)}
 				</Row>
 				{!session.anvil && <Row wide label="Verify"><VerifyStatus d={r} /></Row>}
-				{ens && <Row wide label="ENS">{ens}</Row>}
 			</div>
 		);
 	}
@@ -640,13 +646,10 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 	}
 	return (
 		<div className="grid gap-2.5">
-			{unplaced.map((e, i) => (
-				<div key={i} className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive [overflow-wrap:anywhere]"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {e.message}</div>
-			))}
-			{placed.length > 0 && <p className="text-sm text-destructive">Fix the highlighted field{placed.length === 1 ? "" : "s"}.</p>}
 			{p.upgrade && p.predictedAddress && (
 				<>
 					<Block icon={<MapPin />} label="Proxy address"><Hex value={p.predictedAddress} nowrap="sm" /></Block>
+					{ens}
 					<Row label="Upgrade"><Implementation u={p.upgrade} /></Row>
 					{p.upgrade.call && <Row label="Then calls"><span className="font-mono text-xs">{p.upgrade.call}</span></Row>}
 					<SectionDivider />
@@ -654,34 +657,34 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 			)}
 			{p.predictedAddress && !p.upgrade && (
 				<>
-					<Block
-						icon={<MapPin />}
-						label={
-							<>
-								Predicted address via{" "}
-								<Hint
-									tip={p.method === "create2"
-										? "The address is fixed by the deployer, the salt and the init code (bytecode + constructor args), so it's known before you sign, and it's the same on every chain."
-										: p.method === "create3"
-											? "CreateX creates the contract through a small proxy, so the address depends only on the salt, not on the code or its arguments. A salt that starts with your address can only be used by you."
-											: "The address depends on your account's nonce. Sending any other transaction first changes it."}
-								>
-									{p.method?.toUpperCase()}
-								</Hint>
-							</>
-						}
-					>
+					<Block icon={<MapPin />} label="Predicted address">
 						<Hex value={p.predictedAddress} nowrap="sm" className="text-warning" />
-						{p.salt && (
-							<span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-								<Hash className="size-3" /> Salt <span className="font-mono" title={p.salt}>{shortAddr(p.salt)}</span>
-								<CopyButton text={p.salt} />
-							</span>
-						)}
 					</Block>
+					{p.salt && (
+						<div className="-mt-1.5 flex items-start gap-1.5 text-xs text-muted-foreground" title="the salt">
+							<SaltShaker className="-mx-px size-4 shrink-0" />
+							<span className="min-w-0 font-mono break-all">
+								<span className="sr-only">Salt </span>{p.salt} <CopyButton text={p.salt} className="-my-1 align-middle" />
+							</span>
+						</div>
+					)}
+					{ens}
 					<SectionDivider />
 				</>
 			)}
+			{unplaced.map((e, i) => (
+				<div key={i} className="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+					<AlertTriangle className="mt-0.5 size-4 shrink-0" />
+					<div className="grid min-w-0 flex-1 gap-0.5 [overflow-wrap:anywhere]">
+						{e.title && <b className="font-semibold">{e.title}</b>}
+						<span>{e.message}</span>
+						{p.nextVersion !== undefined && i === 0 && (
+							<Button variant="outline" size="xs" className="mt-1.5 justify-self-start text-foreground" title="set the version to this one" onClick={() => onVersion(p.nextVersion!)}>Use <Ver n={p.nextVersion} /></Button>
+						)}
+					</div>
+				</div>
+			))}
+			{placed.length > 0 && <p className="text-sm text-destructive">Fix the highlighted field{placed.length === 1 ? "" : "s"}.</p>}
 			{p.label && p.version !== undefined && <Row label="Record">{p.label} <Ver n={p.version} /></Row>}
 			{p.proxy?.owner && <Row label="Owner"><Hex value={p.proxy.owner} short /></Row>}
 			{Object.entries(p.libraries ?? {}).map(([fqn, a]) => (
@@ -718,7 +721,7 @@ function PreviewBody({ contract, preview: p, previewing, localErrors, noWallet, 
 				<Row label="Calldata">{byteLength(p.tx.data).toLocaleString("en-US")} bytes</Row>
 			)}
 			{p.size && <Row label="Code size"><CodeSize size={p.size} /></Row>}
-			{ens && <Row label="ENS">{ens}</Row>}
+			{!p.predictedAddress && ens}
 			{p.warnings.map((x, i) => (
 				<div key={i} className="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {x}</div>
 			))}
@@ -785,7 +788,7 @@ function Nameable({ via, proxy = false }: { via: string[]; /** behind an ownable
 		<div className="flex items-baseline gap-1.5 text-sm">
 			<Icon className={cn("size-3.5 shrink-0 self-center", ok ? "text-success" : "text-warning")} />
 			{ok ? (
-				<span className="text-success" title="how ENS checks who can set its primary name (ENSv2 reverse resolution)">Nameable via {orList(via.map((v) => (proxy && v === "Ownable" ? "Ownable (the proxy's owner)" : v)))}</span>
+				<span className="text-success" title="how ENS checks who can set its primary name (ENSv2 reverse resolution)">Nameable via {nameableText(via, proxy)}</span>
 			) : (
 				<a href={NAMING_DOCS} target="_blank" rel="noreferrer" title="it has no owner(), isContractNamer() or hasRole(), so ENS would let no one but the contract itself set its primary name" className="text-warning underline underline-offset-2 hover:text-foreground">
 					Contract is not nameable
@@ -831,19 +834,32 @@ function CodeSize({ size }: { size: { code: number; initcode: number } }) {
 }
 
 function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: PrepareResult }) {
+	const { session, price, explorer } = useApp();
 	const [busy, setBusy] = useState<string>();
 	const name = p.label ? `${p.label}-v${p.version}` : contract.name;
-	const fetchFile = async (path: string, file: string) => {
+	const fetchFile = (path: string, file: string) => save(file, async () => saveFile(await apiBlob(`${path}?contract=${encodeURIComponent(contract.id)}`), file));
+	const hex = (data: string | undefined, file: string) => data && saveFile(data + "\n", file, "text/plain");
+	const save = async (file: string, make: () => Promise<void>) => {
 		setBusy(file);
 		try {
-			saveFile(await apiBlob(`${path}?contract=${encodeURIComponent(contract.id)}`), file);
+			await make();
 		} catch (err) {
 			alert((err as Error).message);
 		} finally {
 			setBusy(undefined);
 		}
 	};
-	const hex = (data: string | undefined, file: string) => data && saveFile(data + "\n", file, "text/plain");
+	const loadSelectors = async () => selectorsOf(await api<SelectorEntry[]>("/api/selectors"), contract.id);
+	const saveSelectors = async () => saveFile(`${JSON.stringify(await loadSelectors(), null, 2)}\n`, `${contract.name}.selectors.json`);
+	const saveReport = async () => {
+		const [{ abi, docs }, selectors, storage] = await Promise.all([
+			loadDetail(contract.id),
+			loadSelectors(),
+			loadLayout(contract.id).catch((err) => ({ error: (err as Error).message })),
+		]);
+		const usd = price && "usd" in price ? price.usd : undefined;
+		saveFile(reportMarkdown({ contract, preview: p, abi, docs, selectors, storage, chain: session.chain, usd, explorer, date: new Date() }), `${name}.md`, "text/markdown");
+	};
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
@@ -851,6 +867,7 @@ function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: 
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-72">
 				<DropdownMenuLabel className="text-xs text-muted-foreground">This deployment</DropdownMenuLabel>
+				<DropdownMenuItem onClick={() => save("report", saveReport)}><FileText /> Report <span className="ml-auto text-xs text-muted-foreground">Markdown, all of it</span></DropdownMenuItem>
 				<DropdownMenuItem onClick={() => hex(p.tx?.data, `${name}.${p.upgrade ? "upgrade" : "calldata"}.txt`)}>
 					<SendHorizontal /> Transaction data <span className="ml-auto text-xs text-muted-foreground">{p.upgrade ? "upgradeToAndCall" : p.method === "create2" ? "salt + init" : p.method === "create3" ? "deployCreate3" : "init"}</span>
 				</DropdownMenuItem>
@@ -865,6 +882,7 @@ function Downloads({ contract, preview: p }: { contract: ContractInfo; preview: 
 				<DropdownMenuSeparator />
 				<DropdownMenuLabel className="text-xs text-muted-foreground">{contract.name}</DropdownMenuLabel>
 				<DropdownMenuItem onClick={() => fetchFile("/api/abi", `${contract.name}.abi.json`)}><Braces /> ABI <span className="ml-auto text-xs text-muted-foreground">JSON</span></DropdownMenuItem>
+				<DropdownMenuItem onClick={() => save("selectors", saveSelectors)}><Fingerprint /> Selectors <span className="ml-auto text-xs text-muted-foreground">JSON</span></DropdownMenuItem>
 				<DropdownMenuItem onClick={() => fetchFile("/api/artifact", `${contract.name}.json`)}><Hammer /> Forge artifact <span className="ml-auto text-xs text-muted-foreground">ABI, bytecode</span></DropdownMenuItem>
 				<DropdownMenuItem onClick={() => fetchFile("/api/standard-json", `${contract.name}.standard-input.json`)}>
 					<ShieldCheck /> Standard JSON input <span className="ml-auto text-xs text-muted-foreground">for verifying</span>
@@ -943,17 +961,19 @@ function Action({ phase, ready, label, verb = "Deploy", onDeploy, onAgain, onSho
 	);
 }
 
-/** A full-width preview row: label line on top, value below (for long values like addresses). */
+/** A full-width preview row for long values like addresses: the label on top, or beside it when the panel is wide (below the form). */
 function Block({ icon, label, note, action, children }: { icon?: React.ReactNode; label: React.ReactNode; note?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }) {
 	return (
-		<div className="grid gap-1 text-sm">
-			<div className="flex items-center gap-1.5 text-muted-foreground [&_svg]:size-3.5">
-				{icon}
-				<span>{label}</span>
-				{note && <span className="text-xs">· {note}</span>}
-				{action && <span className="ml-auto">{action}</span>}
+		<div className="@container text-sm">
+			<div className="grid gap-1 @xl:grid-cols-[auto_1fr] @xl:items-center @xl:gap-3">
+				<div className="flex items-center gap-1.5 [&_svg]:size-3.5">
+					{icon}
+					<span>{label}</span>
+					{note && <span className="text-xs text-muted-foreground">· {note}</span>}
+					{action && <span className="ml-auto">{action}</span>}
+				</div>
+				<div className="min-w-0">{children}</div>
 			</div>
-			<div className="min-w-0">{children}</div>
 		</div>
 	);
 }

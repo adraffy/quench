@@ -64,7 +64,7 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		await page.see("holder: ", { in: "Preview" });
 		await page.fill("decimals_", "18");
 		await page.click("my address", { in: "Constructor" });
-		const predicted = (await page.see(/Predicted address via CREATE2 (0x[0-9a-fA-F]{40})/, { in: "Preview" }))[1];
+		const predicted = (await page.see(/Predicted address (0x[0-9a-fA-F]{40})/, { in: "Preview" }))[1];
 		expect(await send(/^Deploy Token v1/, "Token v1 deployed")).toBe(predicted as Address);
 		expect(await read(rpcUrl(), predicted as Address, call("totalSupply"))).toBe(15n * 10n ** 17n);
 
@@ -104,6 +104,37 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 	test("what makes a contract nameable is listed", async () => {
 		await pick("Guestbook");
 		await page.see("Nameable via Ownable or IContractNamer", { in: "Preview" });
+	}, T);
+
+	test("Download: the contract's selectors, and a report of it all", async () => {
+		await pick("Guestbook");
+		await page.fill("owner_", q.ctx.anvil!.accounts[0]!, { in: "Constructor" });
+		await page.fill("namer_", q.ctx.anvil!.accounts[0]!, { in: "Constructor" });
+		await page.evaluate("void (URL.createObjectURL = (b) => { window.__saved = b.text(); return 'blob:none'; }, HTMLAnchorElement.prototype.click = function () { window.__savedAs = this.download; })");
+		const download = async (item: RegExp, file: string) => {
+			await page.click("Download", { in: "Preview" });
+			await page.click(item);
+			await page.until("the file", async () => (await page.evaluate<string>("window.__savedAs")) === file);
+			await page.until("the menu to close", () => page.evaluate<boolean>("!document.querySelector('[role=menu]')"));
+			return page.evaluate<string>("window.__saved");
+		};
+		const rows = JSON.parse(await download(/^Selectors JSON/, "Guestbook.selectors.json")) as { signature: string; hex: string }[];
+		expect(rows.find((r) => r.signature === "owner()")?.hex).toBe("0x8da5cb5b");
+		expect(rows.map((r) => r.signature)).not.toContain("transfer(address,uint256)");
+		const text = await download(/^Report Markdown/, "Guestbook-v1.md");
+		expect(text).toStartWith("# Guestbook v1\n");
+		for (const part of ["**Predicted address**", "## Constructor arguments", "`0x8da5cb5b`", "| `IContractNamer` |", "## Storage"]) expect(text).toContain(part);
+	}, T);
+
+	test("a version that's taken: the address and salt as usual, and that the address is in use", async () => {
+		await pick("BoxV2");
+		const address = (await page.see(/Predicted address (0x[0-9a-fA-F]{40})/, { in: "Preview" }))[1];
+		await send(/^Deploy BoxV2 v1/, "BoxV2 v1 deployed");
+		await page.click("Deploy another");
+		await page.fill("Version", "1", { in: "Record" });
+		expect((await page.see(/Predicted address (0x[0-9a-fA-F]{40}).*Address in use BoxV2 v1 is already deployed here\./, { in: "Preview" }))[1]).toBe(address!);
+		await page.click("Use v2", { in: "Preview" });
+		await page.see("Deploy BoxV2 v2", { in: "Preview" });
 	}, T);
 
 	test("ticking the proxy box adds a section above it, and the box stays where it is", async () => {
@@ -256,12 +287,13 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 	test("CREATE3: the address before and after, and the Hexcavator links", async () => {
 		const link = () => page.evaluate<string>(`document.querySelector("a[href*=hexcavator]")?.href`);
 		await pick("CounterFactory");
-		await page.see(/Predicted address via CREATE2/, { in: "Preview" });
+		await page.see(/Predicted address/, { in: "Preview" });
 		expect(await link()).toMatch(/#create2=0x4e59b44847b379578588920cA78FbF26c0B4956C&hash=0x[0-9a-f]{64}$/);
 		await page.see(/CREATE2 .*\+900 gas/, { in: "Record" });
 		await page.see(/CREATE3 .*\+41,500 gas/, { in: "Record" });
 		await page.click(/^CREATE3/, { in: "Record" });
-		const predicted = (await page.see(/Predicted address via CREATE3 (0x[0-9a-fA-F]{40})/, { in: "Preview" }))[1];
+		// its salt starts with the account: until then it's the CREATE2 preview
+		const predicted = (await page.see(new RegExp(`Predicted address (0x[0-9a-f]{40}).*${q.ctx.anvil!.accounts[0]}00`, "i"), { in: "Preview" }))[1];
 		expect(await link()).toEndWith(`#create3=${q.ctx.anvil!.accounts[0]}`);
 		expect(await send(/^Deploy CounterFactory v1/, "CounterFactory v1 deployed")).toBe(predicted as Address);
 		expect(q.ctx.store.get("CounterFactory", 1)).toMatchObject({ method: "create3", address: predicted });

@@ -110,7 +110,7 @@ This line comes from the ABI alone, so it doesn't say who the owner is. Librarie
 The preview updates as you type: the predicted address, gas, fee and cost (with the rollup L1 fee, and in USD; see [Costs](#costs-in-usd)), any warnings (such as the [CREATE2 ownership check](#deployments)), and:
 
 - **Code size**, against the 24,576-byte limit ([EIP-170](https://eips.ethereum.org/EIPS/eip-170)): amber from 90%, red over. Over it (or with init code over 49,152 bytes, [EIP-3860](https://eips.ethereum.org/EIPS/eip-3860)), the simulation fails and quench says why; on a chain that allows more, it's only a warning.
-- **Download**, above the Deploy button: the transaction data your wallet will send, the init code, the encoded constructor arguments, the ABI, forge's artifact, or the standard JSON input for verifying anywhere.
+- **Download**, above the Deploy button: a **Report** (one Markdown document with all of it, for a review or a pull request: address, salt, costs, arguments by name, warnings, compiler settings, every function, event and error with its selector and NatSpec, the interfaces it implements, and its storage layout), the transaction data your wallet will send, the init code, the encoded constructor arguments, the ABI, the contract's selectors as JSON, forge's artifact, or the standard JSON input for verifying anywhere.
 
 ### Libraries
 

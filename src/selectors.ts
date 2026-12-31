@@ -154,6 +154,10 @@ const TABLES: Record<SelectorKind, { title: string; head: [string, string, strin
 	error: { title: "Errors", head: ["Error", "Selector", "Contracts"] },
 };
 
+/** One contract's: its functions, events and errors, and the interfaces it has every function of. */
+export const selectorsOf = (entries: readonly SelectorEntry[], id: string): Omit<SelectorEntry, "contracts" | "functions">[] =>
+	entries.filter((e) => e.contracts.includes(id)).map(({ contracts: _, functions: __, ...e }) => e);
+
 /** Entries as Markdown: a table for each kind there is, titled when there are several. */
 export function selectorsMarkdown(entries: readonly SelectorEntry[]): string {
 	const kinds = KINDS.filter((k) => entries.some((e) => e.kind === k));
