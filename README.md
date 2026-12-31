@@ -94,7 +94,7 @@ The list on the left shows every deployable contract and library, by folder or b
 - **Constructor arguments** get a field per parameter, checked as you type. Numbers take `123`, `1e18`, `1.5 ether`, `2 gwei` or `0x…`; a `bytes32` has *Compute from…* (keccak256, namehash, text, or a number). A payable constructor also gets a **Value** field.
 - An **enum** is a menu of its members, such as `Allowlist (1)`. The names come from your source files. If a file is missing or was edited since the build, the field takes the number instead.
 - Address fields suggest earlier deployments, filtered by interface when the parameter is typed (e.g. `IERC20 token`).
-- The *Record* section sets the label and version, and the salt or CREATE for the creation method (see [Deployments](#deployments)).
+- The *Record* section sets the label and version, whether it goes [behind a proxy](#behind-a-proxy), the [creation method](#creation-method), and where to [verify](#verification) it.
 
 ### ENS primary name
 
@@ -107,7 +107,7 @@ This line comes from the ABI alone, so it doesn't say who the owner is. Librarie
 
 ### The preview
 
-The preview updates as you type: the predicted address, gas, fee and cost (with the rollup L1 fee, and in USD; see [Costs](#costs-in-usd)), any warnings (such as the [CREATE2 ownership check](#deployments)), and:
+The preview updates as you type: the predicted address, gas, fee and cost (with the rollup L1 fee, and in USD; see [Costs](#costs-in-usd)), any warnings (such as the [ownership check](#creation-method)), and:
 
 - **Code size**, against the 24,576-byte limit ([EIP-170](https://eips.ethereum.org/EIPS/eip-170)): amber from 90%, red over. Over it (or with init code over 49,152 bytes, [EIP-3860](https://eips.ethereum.org/EIPS/eip-3860)), the simulation fails and quench says why; on a chain that allows more, it's only a warning.
 - **Download**, above the Deploy button: a **Report** (one Markdown document with all of it, for a review or a pull request: address, salt, costs, arguments by name, warnings, compiler settings, every function, event and error with its selector and NatSpec, the interfaces it implements, and its storage layout), the transaction data your wallet will send, the init code, the encoded constructor arguments, the ABI, the contract's selectors as JSON, forge's artifact, or the standard JSON input for verifying anywhere.
@@ -199,7 +199,7 @@ quench deploy/example.ts --chain base --from 0xYourSafe
 
 quench recognizes the Safe (it shows its owners and threshold) and simulates the plan as the Safe would run it. Nothing is signed in the browser. Instead:
 
-1. **Export for Safe** downloads the plan as one batch for the Safe app's *Transaction Builder* (raw calls, in order; deployments go through the CREATE2 deployer, so their addresses are the ones you reviewed).
+1. **Export for Safe** downloads the plan as one batch for the Safe app's *Transaction Builder* (raw calls, in order; deployments go through the CREATE2 deployer or CreateX, so their addresses are the ones you reviewed).
 2. In the Safe app, load the file in the Transaction Builder, then have the owners sign and execute it.
 3. Run quench again (or click **Simulate again**). It finds the Safe's transaction and shows the plan as executed by the Safe. Click **Record** to write the deployments, with that transaction and the Safe as deployer.
 
@@ -226,17 +226,28 @@ Type an ENS name where an address goes, and quench shows the address it resolves
 
 Each deployment is saved as `deployments/<chainId>/<label>/v<N>.json`. The record is a superset of a [hardhat-deploy](https://github.com/wighawag/hardhat-deploy) record (`address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, …) plus quench's fields (the quench version that wrote it, label, version, salt, method, linked libraries, code hash, compiler settings, verification status).
 
-- **Label** defaults to the contract name. **Version** defaults to the next one; versions must increase.
-- Deploys go through the CREATE2 deterministic deployer by default, with salt `keccak256(abi.encode(label, version))`, so the address is known before signing. The **Salt** field takes another one. Under *Creation Method* in the *Record* section there are two others: CREATE3, and plain CREATE for EOA wallets.
-- **CREATE3** goes through [CreateX](https://github.com/pcaversaccio/createx). The address depends on your account and the salt, not on the code or its arguments, so it stays the same when those change, on every chain. The default salt starts with your address, so only you can use it; quench warns about one that anyone could. Code at a CREATE3 address doesn't prove what it is, so quench can't recognize an unrecorded deployment there: [import](#deployments) it instead.
-- The form shows about how much more gas CREATE2 and CREATE3 use than CREATE. For 1,000 bytes of code that's 1,000 with CREATE2 and 42,000 with CREATE3; for 10,000 bytes, 4,500 and 66,000. On a chain that charges for new state (EIP-8037, as Sepolia does), CREATE3's figure is about 177,000 higher, and so is the one shown.
-- For a **nicer address**, the link under the salt opens [Hexcavator](https://raffy.xyz/hexcavator/), which digs for a salt in your browser. It's filled in with what the address depends on. With CREATE2 that includes the code and arguments, so finish those first. [Tacit](https://tacit.finance/shop/#addresses) sells addresses too, but as tokens that deploy through its own contract on Ethereum, not as salts for quench.
-- With CREATE2 and CREATE3, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
-- If the contract is already at its CREATE2 address but there's no record (records not committed, or someone else deployed the same version), quench recognizes it: the address proves it's the same code and arguments. The picker offers **Record** instead of **Deploy**, and plans record it without sending anything.
+- **Label** defaults to the contract name.
+- **Version** defaults to the next one; versions must increase. If you type one that's taken, the preview says so and offers the next.
 
 Commit the `deployments/` folder to keep the records.
 
 Once you've signed, quench (not the page) waits for the transaction and writes the record, so you can switch views or reload. A deployment that's still confirming is saved in `deployments/<chainId>/.pending/` until it's recorded; if quench stops first, it finishes recording it the next time it starts.
+
+### Creation method
+
+Three ways to create the contract, chosen in the *Record* section:
+
+- **CREATE2** (the default) goes through the deterministic deployer. The address depends on the salt, the code and its arguments, so it's known before you sign, and the same on every chain. The salt is `keccak256(abi.encode(label, version))` unless you fill in **Salt**.
+- **CREATE3** goes through [CreateX](https://github.com/pcaversaccio/createx). The address depends on your account and the salt, not on the code or its arguments, so it stays the same when those change, on every chain. The default salt starts with your address, so only you can use it; quench warns about one that anyone could.
+- **CREATE** is a plain deployment, for EOA wallets only. The address depends on your account's nonce.
+
+**Extra gas.** The form shows about how much more gas CREATE2 and CREATE3 use than CREATE. For 1,000 bytes of code that's 1,000 with CREATE2 and 42,000 with CREATE3; for 10,000 bytes, 4,500 and 66,000. On a chain that charges for new state (EIP-8037, as Sepolia does), CREATE3's figure is about 177,000 higher, and so is the one shown.
+
+**Who owns the contract.** With CREATE2 and CREATE3, `msg.sender` in the constructor is the deployer contract, not you. If a constructor sets `owner = msg.sender` (Ownable) or grants itself `DEFAULT_ADMIN_ROLE` (AccessControl), the factory would own the contract and nobody could use its admin functions. quench checks before you sign, in the preview and in plans, and warns: pass the owner as an argument, or deploy with CREATE.
+
+**Already deployed.** If the contract is already at its CREATE2 address but there's no record (records not committed, or someone else deployed the same version), quench recognizes it: the address proves it's the same code and arguments. The picker offers **Record** instead of **Deploy**, and plans record it without sending anything. A CREATE3 address doesn't prove what's there, so [import](#import-export-check) that one instead.
+
+**A nicer address.** The link under the salt opens [Hexcavator](https://raffy.xyz/hexcavator/), which digs for a salt in your browser. It's filled in with what the address depends on. With CREATE2 that includes the code and arguments, so finish those first. [Tacit](https://tacit.finance/shop/#addresses) sells addresses too, but as tokens that deploy through its own contract on Ethereum, not as salts for quench.
 
 ### Import, export, check
 
