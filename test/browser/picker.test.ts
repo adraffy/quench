@@ -258,6 +258,8 @@ describe.skipIf(skipBrowser)("the picker, on --anvil", () => {
 		await pick("CounterFactory");
 		await page.see(/Predicted address via CREATE2/, { in: "Preview" });
 		expect(await link()).toMatch(/#create2=0x4e59b44847b379578588920cA78FbF26c0B4956C&hash=0x[0-9a-f]{64}$/);
+		await page.see(/CREATE2 .*\+900 gas/, { in: "Record" });
+		await page.see(/CREATE3 .*\+41,500 gas/, { in: "Record" });
 		await page.click(/^CREATE3/, { in: "Record" });
 		const predicted = (await page.see(/Predicted address via CREATE3 (0x[0-9a-fA-F]{40})/, { in: "Preview" }))[1];
 		expect(await link()).toEndWith(`#create3=${q.ctx.anvil!.accounts[0]}`);

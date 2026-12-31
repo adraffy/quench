@@ -104,6 +104,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   lib/tree.ts         the contract list's folders, and which start open
   lib/reuse.ts        "Use these arguments": a record's arguments as the Deploy form holds them
   lib/hexcavator.ts   the link to dig for a salt with a nicer address
+  lib/methodgas.ts    how much more gas CREATE2 and CREATE3 use than CREATE, by init code size
   lib/docs.ts         the docs sections the page links to (`HelpLink`)
   lib/theme.ts        light/dark (follows the system until picked); lib/utils.ts cn()
   api.ts              fetch wrapper + JSON types mirroring the server

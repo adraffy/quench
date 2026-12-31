@@ -84,6 +84,8 @@ export type Session = {
 	create2: boolean;
 	/** CreateX is on this chain, for CREATE3 */
 	create3: boolean;
+	/** the chain charges for new state (EIP-8037), so CREATE3's extra contract costs more */
+	stateGas: boolean;
 	factory: Address;
 	/** null = available, otherwise why not. */
 	verifiers: Record<Verifier, string | null>;
@@ -131,6 +133,8 @@ export type ContractInfo = {
 	links?: string[];
 	/** bytes of code it would have on chain */
 	codeSize: number;
+	/** bytes of its creation code, without constructor arguments */
+	creationSize: number;
 	/** NatSpec: the contract's @title, @notice and @dev, and its constructor's (@param by name) */
 	natspec?: {
 		title?: string;

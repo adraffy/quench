@@ -12,6 +12,7 @@ import { compilerLabel, fmtFee, fmtGwei, fmtNative, fmtUnits, fmtUsd, orList, sh
 import { saveFile } from "../lib/format.ts";
 import { byteLength, CODE_LIMIT, INITCODE_LIMIT, NEAR_LIMIT } from "../../src/codesize.ts";
 import { hexcavatorUrl } from "../lib/hexcavator.ts";
+import { extraGas, fmtExtraGas } from "../lib/methodgas.ts";
 import type { Refill } from "../lib/reuse.ts";
 import { storage } from "../lib/storage.ts";
 import { cn } from "../lib/utils.ts";
@@ -160,6 +161,9 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 				: collectErrors(params, draft.args),
 		[params, draft.args, proxyStep, newOwnable, owner, initParams, initArgs],
 	);
+	const factoryLink = session.create2 ? app.explorer("address", session.factory) : undefined;
+	// what the previewed transaction deploys (a proxy, say); until there's a preview, the contract without its arguments
+	const initcodeSize = preview?.size?.initcode ?? contract.creationSize;
 	const method = draft.method === "create" || (draft.method === "create3" ? session.create3 : session.create2) ? draft.method : session.create2 ? "create2" : "create";
 	const canCreate = !w.smartAccount;
 
@@ -406,7 +410,7 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						<p className="text-xs text-muted-foreground">
 							{session.anvil
 								? "On anvil, records are kept in a temp folder until quench exits (not saved to deployments/)."
-								: <>Saved to <span className="font-mono">deployments/{session.chain.id}/{label}/v{version}.json</span></>}
+								: <>Saved to <span className="font-mono break-all">deployments/{session.chain.id}/{label}/v{version}.json</span></>}
 						</p>
 						<SectionDivider title="Proxy" help="proxy" />
 						<label className="flex items-start gap-2 text-sm">
@@ -434,21 +438,30 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						<SectionDivider title="Creation Method" help="creation" />
 						<div className="grid gap-1.5">
 							<div className="grid gap-2 text-sm">
-								<label className={cn("flex items-center gap-2", !canCreate && "opacity-50")}>
-									<input type="radio" name="method" disabled={!canCreate} checked={method === "create"} onChange={() => setDraft({ method: "create" })} />
-									CREATE <span className="text-muted-foreground">EOA only; address depends on your nonce</span>
+								<label className={cn("flex items-start gap-2", !canCreate && "opacity-50")}>
+									<input type="radio" name="method" className="mt-1" disabled={!canCreate} checked={method === "create"} onChange={() => setDraft({ method: "create" })} />
+									<span>CREATE <span className="text-muted-foreground">EOA only; address depends on your nonce</span></span>
 								</label>
-								<label className={cn("flex items-center gap-2", !session.create2 && "opacity-50")}>
-									<input type="radio" name="method" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
-									CREATE2 <span className="text-muted-foreground">via the deterministic deployer; address depends on the code</span>
+								<label className={cn("flex items-start gap-2", !session.create2 && "opacity-50")}>
+									<input type="radio" name="method" className="mt-1" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
+									<span>
+										CREATE2 {session.create2 && <><ExtraGas method="create2" initcode={initcodeSize} />{" "}</>}
+										<span className="text-muted-foreground">
+											via the{" "}
+											{factoryLink ? <a href={factoryLink} target="_blank" rel="noreferrer" title={`${session.factory} on ${session.chain.name}`} className="underline underline-offset-2 hover:text-foreground">deterministic deployer</a> : "deterministic deployer"}
+											; address depends on the code
+										</span>
+									</span>
 								</label>
-								<label className={cn("flex items-center gap-2", !session.create3 && "opacity-50")} title={session.create3 ? undefined : `CreateX isn't deployed on ${session.chain.name}`}>
-									<input type="radio" name="method" disabled={!session.create3} checked={method === "create3"} onChange={() => setDraft({ method: "create3" })} />
-									CREATE3{" "}
-									<span className="text-muted-foreground">
-										via{" "}
-										<a href="https://createx.rocks/" target="_blank" rel="noreferrer" title="the factory, and the chains it's on" className="underline underline-offset-2 hover:text-foreground">CreateX</a>
-										; address depends on you, not the code
+								<label className={cn("flex items-start gap-2", !session.create3 && "opacity-50")} title={session.create3 ? undefined : `CreateX isn't deployed on ${session.chain.name}`}>
+									<input type="radio" name="method" className="mt-1" disabled={!session.create3} checked={method === "create3"} onChange={() => setDraft({ method: "create3" })} />
+									<span>
+										CREATE3 {session.create3 && <><ExtraGas method="create3" initcode={initcodeSize} />{" "}</>}
+										<span className="text-muted-foreground">
+											via{" "}
+											<a href="https://createx.rocks/" target="_blank" rel="noreferrer" title="the factory, and the chains it's on" className="underline underline-offset-2 hover:text-foreground">CreateX</a>
+											; address depends on you, not the code
+										</span>
 									</span>
 								</label>
 							</div>
@@ -728,7 +741,22 @@ function Implementation({ u }: { u: UpgradeInfo }) {
 	);
 }
 
-/** Where to find a salt with a nicer address: Hexcavator, filled in with what this deployment's depends on. */
+/** What deploying this way costs over CREATE, about. */
+function ExtraGas({ method, initcode }: { method: "create2" | "create3"; initcode: number }) {
+	const { session } = useApp();
+	const gas = extraGas(method, initcode, session.stateGas);
+	const why = method === "create2" ? "the call through the deployer, and hashing the code" : "mostly the one-off proxy that CreateX creates to deploy it";
+	return (
+		<span className="cursor-help rounded bg-gas/10 px-1 py-0.5 text-xs whitespace-nowrap text-gas" title={`about ${gas.toLocaleString("en-US")} more gas than CREATE, once: ${why}`}>
+			{fmtExtraGas(gas)}
+		</span>
+	);
+}
+
+/**
+ * Where to get a nicer address: Hexcavator digs for a salt, filled in with what this deployment's address
+ * depends on. Tacit sells addresses, as tokens that deploy through its own contract rather than salts for here.
+ */
 function DigSalt({ url, needs }: { url?: string; needs: string }) {
 	return (
 		<p className="text-xs text-muted-foreground">
@@ -740,6 +768,10 @@ function DigSalt({ url, needs }: { url?: string; needs: string }) {
 			) : (
 				<span className="cursor-help underline decoration-dotted" title={needs}>Hexcavator</span>
 			)}
+			, or buy an address on{" "}
+			<a href="https://tacit.finance/shop/#addresses" target="_blank" rel="noreferrer" title="sold as a token that deploys one contract to that address, on Ethereum, through Tacit; it isn't a salt to use here" className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline">
+				Tacit <ExternalLink className="size-3 opacity-60" />
+			</a>
 			.
 		</p>
 	);
