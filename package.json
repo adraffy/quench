@@ -1,6 +1,6 @@
 {
   "name": "@adraffy/quench",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Browser-signed deployments for Foundry projects",
   "type": "module",
   "bin": {
