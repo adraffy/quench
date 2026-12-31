@@ -439,34 +439,27 @@ export function DeployView({ contract }: { contract: ContractInfo }) {
 						)}
 						{proxyOn && !upgradeChosen && <ProxyKindChoice kind={kind} owner={owner} contract={contract.name} upgradesItself={defaultKind(writes?.fns) === "erc1967"} hasOwner={contract.nameable?.includes("Ownable") ?? false} className={proxies.length ? "pl-12" : "pl-6"} onChange={setProxy} ctx={formCtx} />}
 						<SectionDivider title="Creation Method" help="creation" />
-						<div className="grid gap-1.5">
-							<div className="grid gap-2 text-sm">
-								<label className={cn("flex items-start gap-2", !canCreate && "opacity-50")}>
-									<input type="radio" name="method" className="mt-1" disabled={!canCreate} checked={method === "create"} onChange={() => setDraft({ method: "create" })} />
-									<span>CREATE <span className="text-muted-foreground">EOA only; address depends on your nonce</span></span>
-								</label>
-								<label className={cn("flex items-start gap-2", !session.create2 && "opacity-50")}>
-									<input type="radio" name="method" className="mt-1" disabled={!session.create2} checked={method === "create2"} onChange={() => setDraft({ method: "create2" })} />
-									<span>
-										CREATE2 {session.create2 && <><ExtraGas method="create2" initcode={initcodeSize} />{" "}</>}
-										<span className="text-muted-foreground">
-											via the{" "}
-											{factoryLink ? <a href={factoryLink} target="_blank" rel="noreferrer" title={`${session.factory} on ${session.chain.name}`} className="underline underline-offset-2 hover:text-foreground">deterministic deployer</a> : "deterministic deployer"}
-											; address depends on the code
-										</span>
-									</span>
-								</label>
-								<label className={cn("flex items-start gap-2", !session.create3 && "opacity-50")} title={session.create3 ? undefined : `CreateX isn't deployed on ${session.chain.name}`}>
-									<input type="radio" name="method" className="mt-1" disabled={!session.create3} checked={method === "create3"} onChange={() => setDraft({ method: "create3" })} />
-									<span>
-										CREATE3 {session.create3 && <><ExtraGas method="create3" initcode={initcodeSize} />{" "}</>}
-										<span className="text-muted-foreground">
-											via{" "}
-											<a href="https://createx.rocks/" target="_blank" rel="noreferrer" title="the factory, and the chains it's on" className="underline underline-offset-2 hover:text-foreground">CreateX</a>
-											; address depends on you, not the code
-										</span>
-									</span>
-								</label>
+						<div role="radiogroup" aria-label="Creation method" className="@container">
+							<div className="grid gap-1.5 @xl:grid-cols-3 @xl:gap-2">
+								<MethodCard name="CREATE" checked={method === "create"} onPick={() => setDraft({ method: "create" })} unavailable={canCreate ? undefined : "this account is a smart contract, which can't send a CREATE"} via="EOA only" address="address from your nonce" />
+								<MethodCard
+									name="CREATE2"
+									checked={method === "create2"}
+									onPick={() => setDraft({ method: "create2" })}
+									unavailable={session.create2 ? undefined : `the deterministic deployer isn't on ${session.chain.name}`}
+									cost={<ExtraGas method="create2" initcode={initcodeSize} />}
+									via={<>via {factoryLink ? <a href={factoryLink} target="_blank" rel="noreferrer" title={`${session.factory} on ${session.chain.name}`} className="underline underline-offset-2 hover:text-foreground">deterministic deployer</a> : "deterministic deployer"}</>}
+									address="address from the code"
+								/>
+								<MethodCard
+									name="CREATE3"
+									checked={method === "create3"}
+									onPick={() => setDraft({ method: "create3" })}
+									unavailable={session.create3 ? undefined : `CreateX isn't deployed on ${session.chain.name}`}
+									cost={<ExtraGas method="create3" initcode={initcodeSize} />}
+									via={<>via <a href="https://createx.rocks/" target="_blank" rel="noreferrer" title="the factory, and the chains it's on" className="underline underline-offset-2 hover:text-foreground">CreateX</a></>}
+									address="address from you, not code"
+								/>
 							</div>
 						</div>
 						{method !== "create" && (
@@ -741,6 +734,27 @@ function Implementation({ u }: { u: UpgradeInfo }) {
 			<span className="text-muted-foreground">→</span>
 			{u.implementationLabel && u.implementationVersion !== undefined ? <span>{u.implementationLabel} <Ver n={u.implementationVersion} /></span> : <Hex value={u.to} short />}
 		</span>
+	);
+}
+
+/** One way to create the contract: a radio button as a card, the whole of it to click. Where the three don't fit side by side, a slim row. */
+function MethodCard({ name, checked, onPick, unavailable, cost, via, address }: { name: string; checked: boolean; onPick(): void; /** why it can't be picked here */ unavailable?: string; cost?: React.ReactNode; via: React.ReactNode; address: string }) {
+	return (
+		<label
+			title={unavailable}
+			className={cn(
+				"relative grid content-start gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-sm transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 @min-[29.5rem]:grid-cols-[9.75rem_1fr] @min-[29.5rem]:items-center @xl:grid-cols-1 @xl:py-2.5",
+				checked ? "border-primary bg-primary/10" : unavailable ? "opacity-50" : "cursor-pointer hover:bg-muted/50",
+			)}
+		>
+			<input type="radio" name="method" className="sr-only" disabled={!!unavailable} checked={checked} onChange={onPick} />
+			<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+				<span className="font-medium">{name}</span> {!unavailable && cost}
+			</span>
+			<span className="text-xs text-muted-foreground">
+				<span className="inline-block @xl:block">{via}<span className="@xl:hidden">,</span></span> <span className="inline-block @xl:block">{address}</span>
+			</span>
+		</label>
 	);
 }
 
