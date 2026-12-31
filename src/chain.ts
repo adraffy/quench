@@ -145,6 +145,18 @@ export async function resolveChain(opts: {
 	return { chain, rpcUrl, rpcSource, client, create2, create3 };
 }
 
+/**
+ * Whether the chain charges for the state a transaction adds (EIP-8037; Sepolia does), which makes creating a
+ * contract cost several times more: an empty one takes about 208,000 gas there, and 53,000 elsewhere.
+ */
+export async function chargesForState(client: PublicClient): Promise<boolean> {
+	try {
+		return (await client.estimateGas({ account: "0x000000000000000000000000000000000000dEaD", data: "0x00" })) > 120_000n;
+	} catch {
+		return false; // it only decides an approximate figure on the page
+	}
+}
+
 /** How often to poll a node on this machine (for receipts, new blocks). */
 export const LOCAL_POLLING_MS = 100;
 

@@ -7,7 +7,7 @@ import type { Contract } from "./artifacts.ts";
 import { findContracts } from "./artifacts.ts";
 import type { Explorer } from "./blockscout.ts";
 import { BLOCKSCOUT_KEY, blockscoutExplorer, blockscoutTarget, linkExplorer } from "./blockscout.ts";
-import { CREATE2_FACTORY, redact } from "./chain.ts";
+import { chargesForState, CREATE2_FACTORY, redact } from "./chain.ts";
 import { checkRecords } from "./check.ts";
 import type { Context, Prepared, PrepareInput } from "./deploy.ts";
 import { adopt, finalize, prepare } from "./deploy.ts";
@@ -179,6 +179,8 @@ function contractInfo(c: Contract, deployments: number) {
 		links: c.links,
 		/** bytes of code on chain (linking and immutables don't change it) */
 		codeSize: byteLength(c.deployedBytecode),
+		/** bytes of creation code, without constructor arguments */
+		creationSize: byteLength(c.bytecode),
 		/** NatSpec: the contract's @title/@notice/@dev, and its constructor's (with @param) */
 		natspec: natspecOf(c),
 		/** what would let someone give it an ENS name (a library has no use for one) */
@@ -426,6 +428,7 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 	// this chain's Blockscout explorer, looked up once (the session waits for it)
 	let blockscout: Explorer | undefined;
 	const blockscoutReady = ctx.anvil ? Promise.resolve() : blockscoutExplorer(ctx.chain.chain.id).then((u) => void (blockscout = u));
+	const stateGas = chargesForState(ctx.chain.client);
 	const docs = installedDocsUrl();
 	const verifiers = () => {
 		if (ctx.anvil) return Object.fromEntries(VERIFIERS.map((v) => [v, "not available on a local anvil chain"])) as Record<Verifier, string>;
@@ -506,6 +509,8 @@ export function startServer(ctx: Context, opts: ServerOptions = {}): QuenchServe
 				rpc: { url: redact(ctx.chain.rpcUrl), source: ctx.chain.rpcSource },
 				create2: ctx.chain.create2,
 				create3: ctx.chain.create3,
+				/** the chain charges for new state (EIP-8037), so CREATE3's extra contract costs more */
+				stateGas: await stateGas,
 				factory: CREATE2_FACTORY,
 				verifiers: verifiers(),
 				anvil: ctx.anvil ? { fork: ctx.anvil.fork, forkBlock: ctx.anvil.forkBlock, spawned: ctx.anvil.spawned, accounts: ctx.anvil.accounts } : null,
