@@ -351,7 +351,9 @@ export type PrepareResult = {
 	warnings: string[];
 	/** CREATE2 and CREATE3: what the constructor would hand to the factory (also in warnings) */
 	ownership?: string[];
-	errors: { path?: string; message: string }[];
+	/** when `version` is taken: one to use instead */
+	nextVersion?: number;
+	errors: { path?: string; /** what's wrong in a few words */ title?: string; message: string }[];
 };
 
 // plan mode: same shapes as src/script/engine.ts (JSON)

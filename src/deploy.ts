@@ -138,7 +138,10 @@ export type PrepareResult = {
 	size?: CodeSize;
 	/** CREATE2: this exact deployment is already at the address with no record; `adopt` records it */
 	onChain?: boolean;
-	errors: { path?: string; message: string }[];
+	/** when `version` is taken: one to use instead */
+	nextVersion?: number;
+	/** `title`: what's wrong in a few words, when the message needs one */
+	errors: { path?: string; title?: string; message: string }[];
 };
 
 export type AnvilInfo = {
@@ -429,6 +432,7 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 
 	const label = input.label?.trim() || found.name;
 	const version = input.version ?? ctx.store.nextVersion(label);
+	const recorded = ctx.store.get(label, version);
 	const versionError = ctx.store.checkNewVersion(label, version);
 	if (versionError) errors.push({ path: "version", message: versionError });
 
@@ -457,7 +461,8 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 	}
 
 	const libs = contract.links?.length ? libraries : undefined;
-	if (errors.length || !from) return done({ label, version, method, salt, libraries: libs });
+	// a version that can't be used still has an address to show (and maybe the reason: it's the recorded one)
+	if (errors.some((e) => e.path !== "version") || !from) return done({ label, version, method, salt, libraries: libs });
 
 	const initcode = encodeDeployData({ abi: contract.abi, bytecode: contract.bytecode, args } as Parameters<typeof encodeDeployData>[0]);
 	const argsEncoded = `0x${initcode.slice(contract.bytecode.length)}` as Hex;
@@ -483,6 +488,18 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 		warnings.push("the address depends on your account's nonce; sending any other transaction first changes it");
 	}
 
+	if (errors.length) {
+		if (recorded) {
+			const here = recorded.address.toLowerCase() === predicted.toLowerCase();
+			errors.splice(0, errors.length, {
+				path: "version",
+				title: here ? "Address in use" : "Version in use",
+				message: here ? `${label} v${version} is already deployed here.` : `${label} v${version} is already deployed, at ${recorded.address}.`,
+			});
+		}
+		return done({ label, version, nextVersion: ctx.store.latest(label) && ctx.store.nextVersion(label), method, salt, libraries: libs, proxy: shown, initcode, predictedAddress: predicted });
+	}
+
 	const existing = await client.getCode({ address: predicted });
 	if (existing && existing !== "0x") {
 		// a CREATE2 address commits to the salt and the exact init code (constructor args included),
@@ -492,11 +509,13 @@ export async function prepare(ctx: Context, input: PrepareInput): Promise<{ resu
 			return { prepared, result: { ok: true, prepareId: prepared.id, warnings, errors, onChain: true, label, version, method, salt, libraries: libs, proxy: shown, tx, initcode, argsEncoded, predictedAddress: predicted } };
 		}
 		errors.push({
+			title: "Address in use",
 			message: create3
 				? `this salt was already used: there's code at ${predicted}, and quench has no record of it. A CREATE3 address doesn't prove what was deployed there. ${codeMatches(existing, contract.deployedBytecode) ? `It looks like this build's ${contract.name}, so you can import it by its address; or use` : "Use"} another version, or another salt`
 				: `${predicted} already has code but quench has no record of it`,
 		});
-		return done({ label, version, method, salt, predictedAddress: predicted, tx });
+		// the default salt has the version in it
+		return done({ label, version, nextVersion: create3 && !input.salt ? version + 1 : undefined, method, salt, predictedAddress: predicted, tx });
 	}
 
 	const call = { account: from, to: tx.to ?? undefined, data: tx.data, value: tx.value };

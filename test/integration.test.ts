@@ -210,6 +210,18 @@ describe("deploy flow", () => {
 		expect(record.method).toBe("create");
 	});
 
+	test("a version already recorded: the address it would have, and whether that's the one in use", async () => {
+		const at = async (extra: object) => (await api("/api/prepare", { args: [], from: ALICE, contract: "A", label: "Taken", version: 1, ...extra })).data;
+		const { record, prep } = await deploy({ contract: "A", label: "Taken" });
+		const same = await at({});
+		expect(same).toMatchObject({ ok: false, predictedAddress: record.address, salt: prep.salt, nextVersion: 2 });
+		expect(same.tx).toBeUndefined();
+		expect(same.errors).toEqual([{ path: "version", title: "Address in use", message: "Taken v1 is already deployed here." }]);
+		const other = await at({ salt: `0x${"11".repeat(32)}` });
+		expect(other.predictedAddress).not.toBe(record.address);
+		expect(other.errors).toEqual([{ path: "version", title: "Version in use", message: `Taken v1 is already deployed, at ${record.address}.` }]);
+	});
+
 	test("custom label + versions must increase", async () => {
 		await deploy({ contract: "A", label: "Other", version: 3 });
 		const { data } = await api("/api/prepare", { from: ALICE, contract: "A", label: "Other", version: 2 });

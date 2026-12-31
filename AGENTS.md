@@ -102,6 +102,8 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   lib/graph.ts        layered layout of a plan's units (tested in test/graph.test.ts)
   lib/format.ts       amounts (fmtUnits, fmtNative, fmtFee, fmtUsd, fmtGwei); lib/ens.ts primary names; lib/storage.ts per-browser preferences
   lib/tree.ts         the contract list's folders, and which start open
+  lib/report.ts       Download → Report: a deployment and its contract as one Markdown document
+  lib/signature.ts    a function, event or error as Solidity writes it (the ABI tab and the report)
   lib/reuse.ts        "Use these arguments": a record's arguments as the Deploy form holds them
   lib/hexcavator.ts   the link to dig for a salt with a nicer address
   lib/methodgas.ts    how much more gas CREATE2 and CREATE3 use than CREATE, by init code size

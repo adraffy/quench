@@ -72,3 +72,9 @@ const OR = new Intl.ListFormat("en", { type: "disjunction" });
 
 /** "X", "X or Y", "X, Y, or Z" */
 export const orList = (items: string[]) => OR.format(items);
+
+/** What lets someone name it: "Ownable or IContractNamer". Behind an ownable proxy, the proxy's owner() answers. */
+export const nameableText = (via: string[], proxy = false) => orList(via.map((v) => (proxy && v === "Ownable" ? "Ownable (the proxy's owner)" : v)));
+
+/** A contract's `nameable`, with what an ownable proxy adds to it. */
+export const nameableVia = (own: string[] | undefined, ownableProxy: boolean) => (ownableProxy ? ["Ownable", ...(own ?? []).filter((v) => v !== "Ownable")] : own);
