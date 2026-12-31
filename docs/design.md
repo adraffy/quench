@@ -18,12 +18,11 @@ Transparent proxies (UUPS and ownable proxies deploy and upgrade; see What's nex
 
 ## CLI
 
-[cli.md](cli.md) has every command and option. The reasoning behind some of them:
+[cli.md](cli.md) has every command and option. How some of them work:
 
-- **RPC resolution:** `--rpc` → `foundry.toml` `[rpc_endpoints]` entry for that chain → the one saved with `quench rpc` (`QUENCH_RPC_<id>`) → the chain's public RPC (viem's chain list). A `foundry.toml` entry that needs an unset `${VAR}` falls through to the saved one. With only `--rpc`, the chain comes from `eth_chainId`; with `--chain` too, they must agree.
 - **Named chains** are a short list (`NAMED_CHAINS` in `src/chain.ts`); any other chain viem knows works by id.
-- `--anvil` starts a throwaway anvil: fresh, or a fork of `--chain`/`--rpc` when given. An `--rpc` that points at an anvil is detected via `anvil_nodeInfo` and treated the same way. On anvil: the page gets a built-in wallet backed by anvil's unlocked test accounts (no browser wallet needed), records go to a temp folder that's deleted on exit (on a fork, the real chain's records are shown read-only), and verification is off.
-- `--from <address>` is just an address (or an ENS name, resolved on Ethereum, or Sepolia for Sepolia), never a key: the sender impersonated on the simulation fork (`anvil_impersonateAccount`), so access-controlled calls simulate correctly. Without it: `QUENCH_FROM_<chainId>` (from the environment or a `.env`; e.g. the chain's Safe), else the last deployer on record, else a funded placeholder (the plan says which). In the browser, the plan is re-simulated as the connected wallet. A sender without ether for gas is still simulated (its transactions at no fee, as for a Safe), and the plan says how much it has and about how much it needs; sending value it doesn't have is an error.
+- `--anvil` starts a throwaway anvil: fresh, or a fork of `--chain`/`--rpc` when given. An `--rpc` that points at an anvil is detected via `anvil_nodeInfo` and treated the same way ([what changes on anvil](../README.md#on-anvil)).
+- `--from <address>` is just an address (or an ENS name, resolved on Ethereum, or Sepolia for Sepolia), never a key: the sender impersonated on the simulation fork (`anvil_impersonateAccount`), so access-controlled calls simulate correctly. In the browser, the plan is re-simulated as the connected wallet. A sender without ether for gas is still simulated (its transactions at no fee, as for a Safe), and the plan says how much it has and about how much it needs; sending value it doesn't have is an error.
 - **Remote machines:** quench prints the URL and runs until Ctrl-C. It opens a browser only when running locally (not over SSH; `--open`/`--no-open` override). Over SSH it prints an `ssh -N -L <port>:127.0.0.1:<port> <host>` hint, so the page is still served from localhost (a secure context, and the Host check stays on). `--lan` (or `--host 0.0.0.0`) listens on all interfaces instead; then only the URL token protects the API.
 - **Builds:** `forge build` runs at startup. quench doesn't watch sources, but it notices when something else rebuilds `out/` and the page offers to rebuild with quench's profile.
 - **Chain:** the UI shows the target chain prominently and asks the wallet to switch to it before anything can be signed.
@@ -73,7 +72,7 @@ Not really. The closest things:
 | Hardhat Ignition | `ignition/deployments/chain-<id>/deployed_addresses.json` + `journal.jsonl` | Journal only | Tied to Ignition's module/future model. |
 | Foundry | `broadcast/<Script>/<chainId>/run-<ts>.json`, `run-latest.json` | Yes, per script run | Transactions/receipts, not a per-contract registry. |
 
-**Decision:** own layout, one immutable file per **label + version**, where each record is a **superset of a hardhat-deploy record** (same field names for `address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, `deployedBytecode`, `metadata`). Later: `quench export --hardhat-deploy` writes the latest version per label in hardhat-deploy's layout.
+**Decision:** own layout, one immutable file per **label + version**, where each record is a **superset of a hardhat-deploy record** (same field names for `address`, `abi`, `args`, `transactionHash`, `receipt`, `bytecode`, `deployedBytecode`, `metadata`).
 
 ### Layout
 
@@ -105,7 +104,7 @@ deployments/
   "label": "PublicResolver", "version": 2,
   "artifact": "src/PublicResolver.sol:PublicResolver",
   "chainId": 1, "block": 21000000, "txIndex": 42, "timestamp": "2026-11-28T11:02:51Z",
-  "deployer": "0x…", "method": "create2", "salt": "0x…",
+  "deployer": "0x…", "method": "create2", "salt": "0x…",   // or "create3", "create" (no salt)
   "proxy": { "kind": "erc1967", "implementation": "0x…", "implementationLabel": "BoxImpl", "implementationVersion": 1, "initializer": "initialize(address,uint256)" },   // optional: an ERC-1967 proxy (its abi is the implementation's)
   // in "proxy": "layout": { "storage": [...], "types": {...} }, solc's storage layout, to check upgrades against
   "upgrades": [{ "from": "0x…", "to": "0x…", "implementationLabel": "BoxImpl", "implementationVersion": 2, "call": "migrate(uint256)", "transactionHash": "0x…", "block": 21000100, "timestamp": "…" }],   // optional: a proxy's upgrades; abi and proxy follow the latest
@@ -154,8 +153,8 @@ The `codeHash` ignores the metadata hash, so editing comments or moving/renaming
    - enum — a menu of its members, or a number when their names aren't known.
    - `bool` checkbox, `string` text, `bytes`/`bytesN` hex with length check (+ *Compute from…*: keccak, namehash, text, a number).
    - `T[]` / `T[N]` add/remove rows; `tuple` nested fieldset; `payable` → value field.
-4. **Label + version.** Label defaults to the contract name (editable); version defaults to the next unused one. The label's recorded versions are listed, with a history dialog.
-5. **Preview** — predicted address, gas, cost, code size (against EIP-170), warnings, downloads. **Deploy** → status → recorded as `<label>/v<N>.json` (or **Record**, when it's already at its CREATE2 address). **Verify** checkboxes.
+4. **Label + version.** Label defaults to the contract name (editable); version defaults to the next unused one. The label's recorded versions are listed, with a history dialog. Below them, the creation method and its salt.
+5. **Preview** — predicted address, salt, whether it can have an ENS name, gas, cost, code size (against EIP-170), warnings, downloads. **Deploy** → status → recorded as `<label>/v<N>.json` (or **Record**, when it's already at its CREATE2 address). **Verify** checkboxes.
 
 Details in [picker.md](picker.md).
 

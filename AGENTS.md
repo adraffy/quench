@@ -26,7 +26,7 @@ Run `bun run check` and `bun test` before calling work done. When trying the app
 
 ```
 src/
-  cli.ts              arg parsing, commands (new, types, rpc, etherscan, export, check, import, interfaces, find, sizes, pragmas, upgrade, version), banner
+  cli.ts              arg parsing, commands (new, types, rpc, etherscan, blockscout, export, check, import, interfaces, find, sizes, pragmas, upgrade, version), banner
   app.ts              createContext: project + artifacts + chain + store (+ anvil detection)
   project.ts          foundry.toml discovery, forge config/build, profiles, .env loading
   artifacts.ts        out/ → Contract[] (stale-artifact dedupe)
@@ -111,6 +111,7 @@ ui/                   React 19 + Tailwind v4 + shadcn/ui (components/ui/), bundl
   lib/theme.ts        light/dark (follows the system until picked); lib/utils.ts cn()
   api.ts              fetch wrapper + JSON types mirroring the server
   wallet.ts           EIP-6963 discovery, built-in anvil wallet, sendTransaction, EIP-5792 batches
+vendor/erc1967/       the bundled proxies, source and compiled (see Proxies below)
 test/
   example/            Foundry project used by tests and `bun run try` (Token, Vault, Registry, Splitter, Counter + CounterFactory in one file, legacy/Counter, Treasury: owner = msg.sender, Guestbook: nameable via Ownable and IContractNamer, Ledger linking the Stats library and inlining Percent; Box, a UUPS contract to deploy behind a proxy, and BoxV2 to upgrade it to; test/mocks/Rejector, a helper in a second top folder; deploy/example.ts, deploy/libraries.ts, deploy/proxy.ts, deploy/ownable.ts and deploy/upgrade.ts plans)
   fixtures/project/   a minimal Foundry project (tempProject's default)
@@ -124,7 +125,7 @@ test/
 - **The server is authoritative.** The page prepares through `/api/prepare` and signs; the server waits for receipts, checks them, and writes records, so the page can reload or navigate mid-deploy. In a plan run the server drives: the page polls `/api/run` and signs the `request` it finds.
 - **Polling.** viem polls for receipts every 4s; a client for a node on this machine (`isLocalRpc` in `src/chain.ts`: `--anvil`, a plan's fork, the tests' anvils) polls every 100ms, since anvil mines at once. The page asks the server about pending deploys every 1.5s and a run every second, or every 250ms on anvil.
 - **Anvil** (`--anvil`, or an `--rpc` that answers `anvil_nodeInfo`): built-in wallet over `/api/dev/rpc`, records in a temp store (`ephemeral`), verification off. On a fork, real records are shown read-only.
-- **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`, or 0 for a library (where `forge script` puts it).
+- **CREATE2** through the deterministic deployer by default; salt `keccak256(abi.encode(label, version))`, or 0 for a library (where `forge script` puts it). CREATE3 (CreateX) and plain CREATE are the other two methods.
 - **Proxies** (`src/proxy.ts`): `prepare` with `proxy: { implementation, initializer, args }` deploys the proxy (the build's ERC1967Proxy, else `vendor/erc1967`, appended to every build as a `bundled` contract hidden from lists) and records it with the implementation's ABI. With an `owner` in it, that's `OwnableProxy` (`proxy.kind: "ownable"`), and the record's ABI has the proxy's own functions too (`abiBehind`). `prepare` with `upgrade: { label, implementation, call, args }` goes to `prepareUpgrade` (`src/proxyupgrade.ts`): a call to the proxy's `upgradeToAndCall`; `finalize` then updates the proxy's record in place (ABI, `proxy`, `upgrades`), the one change a record gets besides `verified`. Plans: `.upgrade()`, whose unit has two steps like a proxy deploy (implementation, then the upgrade call). The bundled proxy's artifact in `vendor/erc1967/out/` is committed: rebuild it with `forge build` there after editing its source (`test/proxy.test.ts` checks they match).
 - **Libraries** are linked in `prepare`: the record holds the linked code and `libraries`; anything comparing a record with the build links the build first (`sameCode`). Plans link the same way (`Runner.libraries` resolves them, then `prepare`).
 - **Artifacts are loaded once.** `ctx.contracts` is the build quench loaded; `OutWatch` compares `out/` with it on a timer, and only `/api/rebuild` replaces it (a plan simulated before that can't run).
